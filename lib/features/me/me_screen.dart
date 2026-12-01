@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
 import '../../app/providers.dart';
+import '../account/account.dart';
+import '../account/account_card.dart';
 
 /// The backend services and their health checks, through the gateway.
 const services = <(String, String)>[
@@ -31,8 +33,8 @@ class MeScreen extends ConsumerWidget {
           Text(config.appName, style: theme.textTheme.headlineSmall),
           const SizedBox(height: 4),
           Text('Build: ${config.flavor.name} · Backend: $api'),
-          const SizedBox(height: 8),
-          const Text('Accounts, your tracks and settings come here.'),
+          const SizedBox(height: 16),
+          const AccountCard(),
           if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
           const Divider(height: 32),
           Text('Credits', style: theme.textTheme.titleMedium),
@@ -78,6 +80,23 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
     setState(() {
       _address.text = ref.read(apiBaseUrlProvider);
       _addressError = null;
+    });
+  }
+
+  String? _jwt;
+
+  /// What the services would see: the JWT's expiry and login time (signature checked by them).
+  Future<void> _showJwt() async {
+    final token = await ref.read(accountProvider.notifier).jwt(fresh: true);
+    setState(() {
+      if (token == null) {
+        _jwt = 'No JWT: log in first.';
+        return;
+      }
+      final expires = jwtExpiry(token);
+      _jwt =
+          'JWT for aret-api, ${token.length} characters, expires '
+          '${expires == null ? '?' : expires.toLocal().toString().substring(11, 19)}.';
     });
   }
 
@@ -131,6 +150,9 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
             ),
           ],
         ),
+        const SizedBox(height: 8),
+        OutlinedButton(onPressed: _showJwt, child: const Text('Session JWT')),
+        if (_jwt != null) Text(_jwt!, style: theme.textTheme.bodySmall),
         for (final (name, _) in services)
           if (_status[name] != null)
             ListTile(

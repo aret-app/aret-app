@@ -1,0 +1,256 @@
+/// The account: signing up, verifying the email, logging in and out, recovery, changing the
+/// username or password, and deleting the account (ADR-0008, ADR-0020, ADR-0021).
+library;
+
+import 'dart:convert';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+
+import '../../app/providers.dart';
+import 'kratos.dart';
+
+/// Where a native session token is kept between launches (phones: Keychain / Keystore).
+abstract class SessionStore {
+  Future<String?> read();
+  Future<void> write(String token);
+  Future<void> delete();
+}
+
+/// The platform's secure storage.
+class SecureSessionStore implements SessionStore {
+  static const _key = 'kratos.sessionToken';
+  final _storage = const FlutterSecureStorage();
+
+  @override
+  Future<String?> read() => _storage.read(key: _key);
+
+  @override
+  Future<void> write(String token) => _storage.write(key: _key, value: token);
+
+  @override
+  Future<void> delete() => _storage.delete(key: _key);
+}
+
+/// Where session tokens are kept (overridden in tests).
+final sessionStoreProvider = Provider<SessionStore>((ref) => SecureSessionStore());
+
+/// Kratos: browser flows on the web, native flows elsewhere.
+final kratosProvider = Provider<KratosClient>(
+  (ref) => KratosClient(ref.watch(dioProvider), browser: kIsWeb),
+);
+
+/// A privileged action (changing the password, deleting the account) needs the password again:
+/// the last one was entered more than 15 minutes ago.
+class NeedsFreshLogin implements Exception {
+  const NeedsFreshLogin();
+}
+
+/// The signed-in account, or null.
+final accountProvider = AsyncNotifierProvider<AccountController, KratosSession?>(
+  AccountController.new,
+);
+
+/// Everything an account can do.
+class AccountController extends AsyncNotifier<KratosSession?> {
+  KratosClient get _kratos => ref.read(kratosProvider);
+  SessionStore get _store => ref.read(sessionStoreProvider);
+
+  String? _jwt;
+  DateTime? _jwtExpires;
+
+  /// The verification flow that has the latest emailed code.
+  String? verificationFlowId;
+
+  @override
+  Future<KratosSession?> build() async {
+    final kratos = ref.watch(kratosProvider);
+    if (!kratos.browser) kratos.sessionToken ??= await _store.read();
+    return kratos.whoami();
+  }
+
+  Future<void> _signedIn() async {
+    final token = _kratos.sessionToken;
+    if (!_kratos.browser && token != null) await _store.write(token);
+    _jwt = null;
+    state = AsyncData(await _kratos.whoami());
+  }
+
+  /// Creates an account and signs in; Kratos emails a verification code.
+  Future<KratosResult> register({
+    required String email,
+    required String username,
+    required String password,
+  }) async {
+    final flow = await _kratos.start('registration');
+    final result = await _kratos.submit(flow, {
+      'method': 'password',
+      // Usernames are lowercase (ADR-0021): fold what was typed rather than refuse it
+      'traits': {'email': email.trim(), 'username': username.trim().toLowerCase()},
+      'password': password,
+    });
+    if (result.ok) {
+      verificationFlowId = result.continueWith('show_verification_ui');
+      await _signedIn();
+    }
+    return result;
+  }
+
+  /// Logs in with email or username. With [refresh], checks the password again for the current
+  /// session (updating its login time) without logging out.
+  Future<KratosResult> login(String identifier, String password, {bool refresh = false}) async {
+    final flow = await _kratos.start('login', query: {if (refresh) 'refresh': 'true'});
+    final result = await _kratos.submit(flow, {
+      'method': 'password',
+      'identifier': identifier.trim().toLowerCase(),
+      'password': password,
+    });
+    if (result.ok) await _signedIn();
+    return result;
+  }
+
+  /// Logs out on this device.
+  Future<void> logout() async {
+    await _kratos.logout();
+    await _store.delete();
+    _jwt = null;
+    verificationFlowId = null;
+    state = const AsyncData(null);
+  }
+
+  /// Emails a new verification code.
+  Future<KratosResult> sendVerificationCode() async {
+    final email = state.value?.email;
+    final flow = await _kratos.start('verification');
+    final result = await _kratos.submit(flow, {'method': 'code', 'email': email});
+    if (result.ok) verificationFlowId = result.json['id'] as String?;
+    return result;
+  }
+
+  /// Verifies the email with the emailed code; true when done.
+  Future<KratosResult> verify(String code) async {
+    final id = verificationFlowId;
+    final KratosFlow flow;
+    if (id != null) {
+      flow = await _kratos.fetch('verification', id);
+    } else {
+      final sent = await sendVerificationCode();
+      if (!sent.ok) return sent;
+      flow = KratosFlow('verification', sent.json);
+    }
+    final result = await _kratos.submit(flow, {'method': 'code', 'code': code.trim()});
+    if (result.state == 'passed_challenge') state = AsyncData(await _kratos.whoami());
+    return result;
+  }
+
+  /// Recovery, step 1: emails a code if the address has an account (the answer is the same for
+  /// unknown addresses). Returns the flow for step 2.
+  Future<(KratosResult, KratosFlow?)> recoverySendCode(String email) async {
+    final flow = await _kratos.start('recovery');
+    final result = await _kratos.submit(flow, {'method': 'code', 'email': email.trim()});
+    return (result, result.ok ? KratosFlow('recovery', result.json) : null);
+  }
+
+  /// Recovery, step 2: the code signs in; returns the settings flow for the new password (null if
+  /// the code was wrong; after 5 wrong codes Kratos starts a new flow, needing a new code).
+  Future<(KratosResult, String?)> recoveryCheckCode(KratosFlow flow, String code) async {
+    final result = await _kratos.submit(flow, {'method': 'code', 'code': code.trim()});
+    final settings = result.continueWith('show_settings_ui');
+    if (settings != null) await _signedIn();
+    return (result, settings);
+  }
+
+  /// Sets a new password (after recovery, or from the account screen). Other sessions are
+  /// signed out (Kratos hook `revoke_active_sessions`).
+  Future<KratosResult> setPassword(String password, {String? settingsFlowId}) async {
+    final flow = settingsFlowId != null
+        ? await _kratos.fetch('settings', settingsFlowId)
+        : await _settingsFlow();
+    final result = await _kratos.submit(flow, {'method': 'password', 'password': password});
+    _checkPrivileged(result);
+    return result;
+  }
+
+  /// Changes the username (at most once every 30 days, ADR-0021; identity-svc's web hook explains
+  /// a refusal next to the field).
+  Future<KratosResult> changeUsername(String username) async {
+    final email = state.value?.email;
+    final flow = await _settingsFlow();
+    final result = await _kratos.submit(flow, {
+      'method': 'profile',
+      'traits': {'email': email, 'username': username.trim().toLowerCase()},
+    });
+    _checkPrivileged(result);
+    if (result.state == 'success') state = AsyncData(await _kratos.whoami());
+    return result;
+  }
+
+  Future<KratosFlow> _settingsFlow() async {
+    try {
+      return await _kratos.start('settings');
+    } on KratosException catch (error) {
+      if (error.result.errorId == 'session_refresh_required') throw const NeedsFreshLogin();
+      rethrow;
+    }
+  }
+
+  void _checkPrivileged(KratosResult result) {
+    if (result.errorId == 'session_refresh_required' || result.status == 403) {
+      throw const NeedsFreshLogin();
+    }
+  }
+
+  /// A JWT for Aret's services, renewed 30 seconds before it expires; null when signed out.
+  Future<String?> jwt({bool fresh = false}) async {
+    final expires = _jwtExpires;
+    if (!fresh &&
+        _jwt != null &&
+        expires != null &&
+        DateTime.now().isBefore(expires.subtract(const Duration(seconds: 30)))) {
+      return _jwt;
+    }
+    _jwt = await _kratos.jwt();
+    _jwtExpires = _jwt == null ? null : jwtExpiry(_jwt!);
+    return _jwt;
+  }
+
+  /// Deletes the account (ADR-0020): disabled at once, erased with all its data after 30 days.
+  /// Returns when it will be erased. Throws [NeedsFreshLogin] when the password must be entered
+  /// again first.
+  Future<DateTime?> deleteAccount() async {
+    // Always a new JWT: it carries the login time identity-svc checks
+    final token = await jwt(fresh: true);
+    if (token == null) throw StateError('not signed in');
+    try {
+      final answer = await ref
+          .read(aretApiProvider)
+          .account
+          .deleteAccount(options: Options(headers: {'Authorization': 'Bearer $token'}));
+      await _store.delete();
+      _kratos.sessionToken = null;
+      _jwt = null;
+      verificationFlowId = null;
+      state = const AsyncData(null);
+      return answer.eraseAfter;
+    } on DioException catch (error) {
+      if (error.response?.statusCode == 403) throw const NeedsFreshLogin();
+      rethrow;
+    }
+  }
+}
+
+/// When a JWT expires (its `exp` claim), or null if unreadable. The services check the signature;
+/// the app only reads the time.
+DateTime? jwtExpiry(String jwt) {
+  final parts = jwt.split('.');
+  if (parts.length != 3) return null;
+  try {
+    final payload = String.fromCharCodes(base64Url.decode(base64Url.normalize(parts[1])));
+    final exp = RegExp(r'"exp"\s*:\s*(\d+)').firstMatch(payload)?.group(1);
+    return exp == null ? null : DateTime.fromMillisecondsSinceEpoch(int.parse(exp) * 1000);
+  } on FormatException {
+    return null;
+  }
+}

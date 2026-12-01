@@ -71,8 +71,13 @@ config/                     dev and prod build settings
     time slider and the source's credit);
   - **rain along the way** under tour and planner cards: start time and pace, the chance of rain and
     thunderstorms where and when you get there (never a promise of dry weather; DEMO data is labelled);
-  - developer tools (backend address, service health).
-- **Next:** login (Kratos), tracks.
+  - **accounts** (Ory Kratos): sign up (email, username), verify the email with a code, log in with
+    email or username, forgot password (code), change username or password, log out, delete the
+    account (30-day grace period; asks for the password again when the last login is over 15 minutes
+    old). Web: Kratos browser flows (session cookie, CSRF); phones: native flows (session token in the
+    Keychain/Keystore). Codes arrive in Mailpit locally (http://127.0.0.1:8025);
+  - developer tools (backend address, service health, session JWT).
+- **Next:** tracks.
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.
 

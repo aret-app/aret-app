@@ -1,9 +1,12 @@
 import 'package:aret/app/app.dart';
 import 'package:aret/app/providers.dart';
+import 'package:aret/features/account/account.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_kratos.dart';
 
 Future<void> pumpApp(WidgetTester tester, {Map<String, Object> saved = const {}}) async {
   SharedPreferences.setMockInitialValues(saved);
@@ -11,7 +14,12 @@ Future<void> pumpApp(WidgetTester tester, {Map<String, Object> saved = const {}}
   // The map needs a platform view, so tests open on "Me"
   await tester.pumpWidget(
     ProviderScope(
-      overrides: [sharedPreferencesProvider.overrideWithValue(preferences)],
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        // A signed-out Kratos and no secure storage: no network or plugins in tests
+        dioProvider.overrideWithValue(FakeKratos().api.dio()),
+        sessionStoreProvider.overrideWithValue(MemorySessionStore()),
+      ],
       child: const AretApp(initialLocation: '/me'),
     ),
   );
@@ -25,6 +33,8 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is Banner && w.message == 'DEV'), findsOneWidget);
     expect(find.text('Developer tools'), findsOneWidget);
     expect(find.textContaining('Backend: http://127.0.0.1:8080'), findsOneWidget);
+    expect(find.text('Log in'), findsOneWidget);
+    expect(find.text('Create an account'), findsOneWidget);
   });
 
   testWidgets('has the four sections', (tester) async {
