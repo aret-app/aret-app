@@ -4,6 +4,7 @@ library;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../features/account/account_forms.dart';
 import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
@@ -11,13 +12,23 @@ import '../features/record/record_screen.dart';
 
 /// One section of the app.
 class Section {
-  const Section(this.path, this.label, this.icon, this.selectedIcon, this.screen);
+  const Section(
+    this.path,
+    this.label,
+    this.icon,
+    this.selectedIcon,
+    this.screen, {
+    this.routes = const [],
+  });
 
   final String path;
   final String label;
   final IconData icon;
   final IconData selectedIcon;
   final Widget Function() screen;
+
+  /// Screens inside the section (e.g. `/me/login`).
+  final List<RouteBase> routes;
 }
 
 /// The sections, in navigation order.
@@ -31,7 +42,21 @@ final sections = <Section>[
     Icons.fiber_manual_record,
     RecordScreen.new,
   ),
-  Section('/me', 'Me', Icons.person_outline, Icons.person, MeScreen.new),
+  Section(
+    '/me',
+    'Me',
+    Icons.person_outline,
+    Icons.person,
+    MeScreen.new,
+    routes: [
+      GoRoute(path: 'login', builder: (_, _) => const LoginScreen()),
+      GoRoute(path: 'register', builder: (_, _) => const RegisterScreen()),
+      GoRoute(path: 'verify', builder: (_, _) => const VerifyScreen()),
+      GoRoute(path: 'recover', builder: (_, _) => const RecoverScreen()),
+      GoRoute(path: 'username', builder: (_, _) => const ChangeScreen.username()),
+      GoRoute(path: 'password', builder: (_, _) => const ChangeScreen.password()),
+    ],
+  ),
 ];
 
 /// The router, starting at [initialLocation].
@@ -43,7 +68,13 @@ GoRouter buildRouter({String initialLocation = '/map'}) => GoRouter(
       branches: [
         for (final section in sections)
           StatefulShellBranch(
-            routes: [GoRoute(path: section.path, builder: (context, state) => section.screen())],
+            routes: [
+              GoRoute(
+                path: section.path,
+                builder: (context, state) => section.screen(),
+                routes: section.routes,
+              ),
+            ],
           ),
       ],
     ),
