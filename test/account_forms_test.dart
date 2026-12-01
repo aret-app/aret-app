@@ -1,18 +1,23 @@
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:aret/features/account/account_forms.dart';
+import 'package:aret/features/me/mailpit.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_kratos.dart';
 
 void main() {
   Future<FakeKratos> pump(WidgetTester tester, Widget screen) async {
     final kratos = FakeKratos();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
           dioProvider.overrideWithValue(kratos.api.dio()),
           sessionStoreProvider.overrideWithValue(MemorySessionStore()),
         ],
@@ -44,5 +49,15 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     expect(find.textContaining('credentials are invalid'), findsOneWidget);
+  });
+
+  test('Mailpit is on the backend\'s host, port 8025', () {
+    expect(mailpitUrl('http://127.0.0.1:8080').toString(), 'http://127.0.0.1:8025/');
+    expect(mailpitUrl('http://192.168.1.20:8080').toString(), 'http://192.168.1.20:8025/');
+  });
+
+  testWidgets('the verify screen links to Mailpit in dev builds', (tester) async {
+    await pump(tester, const VerifyScreen());
+    expect(find.textContaining('Open Mailpit'), findsOneWidget);
   });
 }

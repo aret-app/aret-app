@@ -8,6 +8,7 @@ import '../../app/api_errors.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
+import 'mailpit.dart';
 
 /// The backend services and their health checks, through the gateway.
 const services = <(String, String)>[
@@ -152,6 +153,7 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
         ),
         const SizedBox(height: 8),
         OutlinedButton(onPressed: _showJwt, child: const Text('Session JWT')),
+        const MailpitButton(),
         if (_jwt != null) Text(_jwt!, style: theme.textTheme.bodySmall),
         for (final (name, _) in services)
           if (_status[name] != null)

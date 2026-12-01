@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../me/mailpit.dart';
 import 'account.dart';
 import 'kratos.dart';
 
@@ -280,6 +281,7 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
         const SizedBox(height: 8),
         FilledButton(onPressed: busy ? null : _submit, child: const Text('Verify')),
         TextButton(onPressed: busy ? null : _resend, child: const Text('Send a new code')),
+        const MailpitButton(),
         TextButton(onPressed: () => context.go('/me'), child: const Text('Later')),
       ],
     );
@@ -366,6 +368,7 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
         ),
         FormMessage(message, good: messageGood),
         FilledButton(onPressed: busy ? null : _checkCode, child: const Text('Check code')),
+        const MailpitButton(),
         TextButton(
           onPressed: () => setState(() => _flow = null),
           child: const Text('Use another address'),
