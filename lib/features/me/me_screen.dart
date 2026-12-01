@@ -1,0 +1,149 @@
+/// The "Me" section: the build, the backend in use and, in dev builds, developer tools.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../app/api_errors.dart';
+import '../../app/providers.dart';
+
+/// The backend services and their health checks, through the gateway.
+const services = <(String, String)>[
+  ('aret-identity', '/api/identity/health'),
+  ('aret-tracks', '/api/tracks/health'),
+  ('aret-places', '/api/places/health'),
+  ('aret-weather', '/api/weather/health'),
+];
+
+/// The me section.
+class MeScreen extends ConsumerWidget {
+  const MeScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final config = ref.watch(appConfigProvider);
+    final api = ref.watch(apiBaseUrlProvider);
+    final theme = Theme.of(context);
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Text(config.appName, style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 4),
+          Text('Build: ${config.flavor.name} · Backend: $api'),
+          const SizedBox(height: 8),
+          const Text('Accounts, your tracks and settings come here.'),
+          if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
+          const Divider(height: 32),
+          Text('Credits', style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          const Text(
+            'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
+            'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dev builds only: which backend to use, and whether its services answer.
+class DeveloperTools extends ConsumerStatefulWidget {
+  const DeveloperTools({super.key});
+
+  @override
+  ConsumerState<DeveloperTools> createState() => _DeveloperToolsState();
+}
+
+class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
+  late final _address = TextEditingController(text: ref.read(apiBaseUrlProvider));
+  final _status = <String, String>{};
+  String? _addressError;
+  bool _checking = false;
+
+  @override
+  void dispose() {
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final saved = await ref.read(apiBaseUrlProvider.notifier).set(_address.text);
+    setState(() => _addressError = saved ? null : 'Not an http(s) address');
+    if (saved) _address.text = ref.read(apiBaseUrlProvider);
+  }
+
+  Future<void> _reset() async {
+    await ref.read(apiBaseUrlProvider.notifier).reset();
+    setState(() {
+      _address.text = ref.read(apiBaseUrlProvider);
+      _addressError = null;
+    });
+  }
+
+  Future<void> _check() async {
+    setState(() {
+      _checking = true;
+      _status.clear();
+    });
+    final dio = ref.read(dioProvider);
+    for (final (name, path) in services) {
+      String result;
+      try {
+        final response = await dio.get<Map<String, Object?>>(path);
+        result = 'up, v${response.data?['version'] ?? '?'}';
+      } on Exception catch (error) {
+        result = describeApiError(error);
+      }
+      if (!mounted) return;
+      setState(() => _status[name] = result);
+    }
+    setState(() => _checking = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Developer tools', style: theme.textTheme.titleMedium),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _address,
+          keyboardType: TextInputType.url,
+          decoration: InputDecoration(
+            labelText: 'Backend address',
+            helperText: 'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
+            errorText: _addressError,
+          ),
+          onSubmitted: (_) => _save(),
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          children: [
+            FilledButton(onPressed: _save, child: const Text('Use this address')),
+            OutlinedButton(onPressed: _reset, child: const Text('Back to the build\'s')),
+            OutlinedButton(
+              onPressed: _checking ? null : _check,
+              child: const Text('Check services'),
+            ),
+          ],
+        ),
+        for (final (name, _) in services)
+          if (_status[name] != null)
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(
+                _status[name]!.startsWith('up') ? Icons.check_circle : Icons.error,
+                color: _status[name]!.startsWith('up') ? Colors.green : theme.colorScheme.error,
+              ),
+              title: Text(name),
+              subtitle: Text(_status[name]!),
+            ),
+      ],
+    );
+  }
+}
