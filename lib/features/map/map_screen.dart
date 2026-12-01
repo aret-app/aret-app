@@ -20,9 +20,9 @@ import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
+import 'compass_button.dart';
 import 'explore.dart';
 import 'layers_button.dart';
-import 'map_layers.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
 import 'route_flow.dart';
@@ -38,6 +38,13 @@ class MapScreen extends ConsumerStatefulWidget {
 
 class _MapScreenState extends ConsumerState<MapScreen> {
   RouteLayers? _layers;
+  final _bearing = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _bearing.dispose();
+    super.dispose();
+  }
 
   LatLng _at(List<num> position) => LatLng(position[1].toDouble(), position[0].toDouble());
 
@@ -84,45 +91,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// Shows or hides the relief and the pre-built routes.
-  Future<void> _applyLayers(MapLayers switches) async {
-    final layers = _layers;
-    if (layers == null) return;
-    await layers.setVisible(RouteLayers.reliefLayers, switches.relief);
-    await layers.setVisible(RouteLayers.routeLayers, switches.routes);
-  }
-
-  /// Loads new radar frames into the map, or shows another frame.
-  Future<void> _applyRadar(RadarState? before, RadarState now) async {
-    final layers = _layers;
-    if (layers == null) return;
-    final answer = now.answer?.value;
-    if (answer == null) {
-      if (before?.answer?.value != null) await layers.clearRadar();
-      return;
-    }
-    if (before?.answer?.value != answer) {
-      final base = ref.read(apiBaseUrlProvider);
-      await layers.setRadarFrames(
-        [for (final frame in answer.frames) '$base/api/weather/${frame.tiles}'],
-        minZoom: answer.minZoom,
-        maxZoom: answer.maxZoom,
-        bounds: [for (final b in answer.bounds) b.toDouble()],
-        attribution: '${answer.data.attribution} (${answer.data.license})',
-      );
-    }
-    await layers.showRadarFrame(now.index);
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen(exploreProvider, (_, next) => _draw(next));
-    ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
-    ref.listen(radarProvider, _applyRadar);
     final state = ref.watch(exploreProvider);
     final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     return MapWithPanel(
       map: AretMap(
+        bearing: _bearing,
         // Which way the open tour goes
         flow: switch (state.tour?.value?.tour) {
           // An out-and-back's dots go there and back (A/R)
@@ -134,9 +110,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onReady: (layers) async {
           _layers = layers;
+          // Tapping a tour's line in the list opens it, as tapping its row does
+          layers.onRouteTapped = (index) {
+            final state = ref.read(exploreProvider);
+            final tours = state.tours?.value?.tours;
+            if (state.tour == null && tours != null && index < tours.length) {
+              ref.read(exploreProvider.notifier).openTour(tours[index]);
+            }
+          };
           await _draw(ref.read(exploreProvider));
-          await _applyLayers(ref.read(mapLayersProvider));
-          await _applyRadar(null, ref.read(radarProvider));
         },
       ),
       overlay: SafeArea(
@@ -159,7 +141,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      const LayersButton(),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LayersButton(),
+                          CompassButton(
+                            bearing: _bearing,
+                            onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                   if (radarOn) const RadarBar(),
@@ -268,7 +259,9 @@ class _ToursPanel extends ConsumerWidget {
             child: Text('No tours from a car park or village reach this place.'),
           ),
           AsyncData(:final value) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text('Tap a tour on the map or in the list.', style: theme.textTheme.bodySmall),
               for (final (i, tour) in value.tours.indexed)
                 ListTile(
                   contentPadding: EdgeInsets.zero,

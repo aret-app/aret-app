@@ -3,9 +3,13 @@
 library;
 
 import 'package:flutter/scheduler.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/providers.dart';
+import '../weather/radar.dart';
+import 'map_layers.dart';
 import 'route_flow.dart';
 import 'route_layers.dart';
 
@@ -22,9 +26,10 @@ final pilotBounds = LatLngBounds(
 /// Time between dot updates: about 15 a second, smooth enough and light on batteries.
 const _frame = Duration(milliseconds: 66);
 
-/// A map of the pilot region; [onReady] gets its layers once the style has loaded.
-class AretMap extends StatefulWidget {
-  const AretMap({super.key, required this.onReady, this.onTap, this.flow});
+/// A map of the pilot region; [onReady] gets its layers once the style has loaded. Every map follows
+/// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]).
+class AretMap extends ConsumerStatefulWidget {
+  const AretMap({super.key, required this.onReady, this.onTap, this.flow, this.bearing});
 
   final ValueChanged<RouteLayers> onReady;
 
@@ -34,11 +39,14 @@ class AretMap extends StatefulWidget {
   /// The selected route's lines in walking order: dots travel along them. Null for none.
   final List<List<LatLng>>? flow;
 
+  /// Kept up to date with the map's rotation, for our own compass ([CompassButton]).
+  final ValueNotifier<double>? bearing;
+
   @override
-  State<AretMap> createState() => _AretMapState();
+  ConsumerState<AretMap> createState() => _AretMapState();
 }
 
-class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
+class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStateMixin {
   RouteLayers? _layers;
   MapLibreMapController? _map;
   FlowPath? _path;
@@ -101,8 +109,40 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
     }
   }
 
+  /// Shows or hides the relief and the pre-built routes.
+  Future<void> _applyLayers(MapLayers switches) async {
+    final layers = _layers;
+    if (layers == null) return;
+    await layers.setVisible(RouteLayers.reliefLayers, switches.relief);
+    await layers.setVisible(RouteLayers.routeLayers, switches.routes);
+  }
+
+  /// Loads new radar frames into this map, or shows another frame.
+  Future<void> _applyRadar(RadarState? before, RadarState now) async {
+    final layers = _layers;
+    if (layers == null) return;
+    final answer = now.answer?.value;
+    if (answer == null) {
+      if (before?.answer?.value != null) await layers.clearRadar();
+      return;
+    }
+    if (before?.answer?.value != answer) {
+      final base = ref.read(apiBaseUrlProvider);
+      await layers.setRadarFrames(
+        [for (final frame in answer.frames) '$base/api/weather/${frame.tiles}'],
+        minZoom: answer.minZoom,
+        maxZoom: answer.maxZoom,
+        bounds: [for (final b in answer.bounds) b.toDouble()],
+        attribution: '${answer.data.attribution} (${answer.data.license})',
+      );
+    }
+    await layers.showRadarFrame(now.index);
+  }
+
   @override
   Widget build(BuildContext context) {
+    ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
+    ref.listen(radarProvider, _applyRadar);
     // Reduced motion (an accessibility setting): no travelling dots
     final still = MediaQuery.disableAnimationsOf(context);
     if (still && _ticker.isActive) {
@@ -117,6 +157,9 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
       cameraTargetBounds: CameraTargetBounds(pilotBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
       trackCameraPosition: true,
+      // Our own compass sits under the layers button: the built-in one is in the same corner
+      compassEnabled: false,
+      onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;
         _layers = RouteLayers(map);
@@ -125,6 +168,9 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
         final layers = _layers;
         if (layers == null) return;
         await layers.install();
+        // Switches set before this map existed (e.g. the radar turned on in another section)
+        await _applyLayers(ref.read(mapLayersProvider));
+        await _applyRadar(null, ref.read(radarProvider));
         widget.onReady(layers);
       },
       onCameraMoveStarted: (_) => _moving = true,

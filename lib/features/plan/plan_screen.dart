@@ -10,6 +10,8 @@ import '../../app/api_errors.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
+import '../map/compass_button.dart';
+import '../map/layers_button.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
 import '../route/credit.dart';
@@ -17,6 +19,8 @@ import '../route/format.dart';
 import '../route/grades.dart';
 import '../route/route_card.dart';
 import '../route/route_view.dart';
+import '../weather/radar.dart';
+import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
 
@@ -30,6 +34,14 @@ class PlanScreen extends ConsumerStatefulWidget {
 
 class _PlanScreenState extends ConsumerState<PlanScreen> {
   RouteLayers? _layers;
+  final _bearing = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _bearing.dispose();
+    super.dispose();
+  }
+
   bool _picking = false;
 
   Future<void> _draw(PlannerState state) async {
@@ -62,6 +74,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final planned = ref.watch(plannerProvider);
     return MapWithPanel(
       map: AretMap(
+        bearing: _bearing,
         // Which way the planned route goes
         flow: switch (planned.route?.value?.route) {
           final route? => RouteView.fromPlan(route, title: planned.title).lines,
@@ -74,6 +87,30 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         onTap: (at) {
           if (_picking) ref.read(plannerProvider.notifier).add(PlanPoint.picked(at));
         },
+      ),
+      // Relief, routes and the rain radar, as on the map section
+      overlay: SafeArea(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  const LayersButton(),
+                  CompassButton(
+                    bearing: _bearing,
+                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                  ),
+                  if (ref.watch(radarProvider.select((radar) => radar.on))) const RadarBar(),
+                ],
+              ),
+            ),
+          ),
+        ),
       ),
       panel: _PlannerPanel(
         picking: _picking,
