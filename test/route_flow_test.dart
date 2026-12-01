@@ -61,4 +61,33 @@ void main() {
       isFalse,
     );
   });
+
+  test('a restarted animation draws at once (the bug when changing route)', () {
+    final clock = FlowClock(const Duration(milliseconds: 66));
+    expect(clock.due(Duration.zero), isTrue);
+    expect(clock.due(const Duration(milliseconds: 30)), isFalse);
+    expect(clock.due(const Duration(seconds: 50)), isTrue);
+    // A new route: the ticker counts from zero again
+    expect(clock.due(const Duration(milliseconds: 70)), isFalse, reason: 'without a restart');
+    clock.restart();
+    expect(clock.due(Duration.zero), isTrue);
+  });
+
+  test('an out-and-back goes there and back (A/R)', () {
+    final up = [
+      [a, b],
+      [b, c],
+    ];
+    final there = FlowPath(flowLines(up, outAndBack: false));
+    final andBack = FlowPath(flowLines(up, outAndBack: true));
+    expect(andBack.length, closeTo(there.length * 2, 1));
+    expect(andBack.at(0), a);
+    expect(andBack.at(andBack.length / 2), c, reason: 'turns at the end of the way up');
+    expect(andBack.at(andBack.length), a, reason: 'back at the start');
+    // Some dots on the way up, some on the way down
+    final dots = andBack.dots(0, 500);
+    expect(dots.length, 9);
+    expect(dots[3].latitude, lessThan(dots[4].latitude));
+    expect(dots[5].latitude, lessThan(dots[4].latitude));
+  });
 }

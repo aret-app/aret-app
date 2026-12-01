@@ -95,6 +95,35 @@ class FlowPath {
   }
 }
 
+/// When the next dot update is due, at most one every [frame]. A ticker counts its time from
+/// zero each time it starts, so [restart] must be called with it (else the first update would
+/// wait until the new count passes the old one).
+class FlowClock {
+  FlowClock(this.frame);
+
+  final Duration frame;
+  Duration? _last;
+
+  /// Whether an update is due at [elapsed]; if so, remembers it.
+  bool due(Duration elapsed) {
+    final last = _last;
+    if (last != null && elapsed - last < frame) return false;
+    _last = elapsed;
+    return true;
+  }
+
+  /// The ticker started again.
+  void restart() => _last = null;
+}
+
+/// A route's lines for the dots: an out-and-back gets its way back too (the same lines in
+/// reverse), so the dots go there and back.
+List<List<LatLng>> flowLines(List<List<LatLng>> lines, {required bool outAndBack}) => [
+  ...lines,
+  if (outAndBack)
+    for (final line in lines.reversed) line.reversed.toList(),
+];
+
 /// Where the dots are [elapsed] into the animation, for [path] seen at [zoom].
 List<LatLng> flowDots(FlowPath path, Duration elapsed, double zoom) {
   final spacing = flowSpacingPx * metresPerPixel(zoom, path.latitude);

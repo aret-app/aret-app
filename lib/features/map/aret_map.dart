@@ -45,7 +45,7 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
   double _zoom = 9;
   bool _moving = false;
   bool _drawing = false;
-  Duration _drawn = Duration.zero;
+  final _clock = FlowClock(_frame);
 
   // A ticker stops by itself when the section is hidden or the app is in the background
   late final Ticker _ticker = createTicker(_tick);
@@ -72,12 +72,19 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
 
   void _setFlow(List<List<LatLng>>? lines) {
     _path = lines == null ? null : FlowPath(lines);
+    // The previous route's dots go at once
+    _layers?.showFlow(const []);
     if (_path == null) {
       if (_ticker.isActive) _ticker.stop();
-      _layers?.showFlow(const []);
-    } else if (!_ticker.isActive) {
-      _ticker.start();
+    } else {
+      _start();
     }
+  }
+
+  void _start() {
+    if (_ticker.isActive) return;
+    _clock.restart();
+    _ticker.start();
   }
 
   Future<void> _tick(Duration elapsed) async {
@@ -85,8 +92,7 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
     final layers = _layers;
     // Still while the map moves; no overlapping updates; at most one every _frame
     if (path == null || layers == null || _moving || _drawing) return;
-    if (elapsed - _drawn < _frame) return;
-    _drawn = elapsed;
+    if (!_clock.due(elapsed)) return;
     _drawing = true;
     try {
       await layers.showFlow(flowDots(path, elapsed, _zoom));
@@ -102,8 +108,8 @@ class _AretMapState extends State<AretMap> with SingleTickerProviderStateMixin {
     if (still && _ticker.isActive) {
       _ticker.stop();
       _layers?.showFlow(const []);
-    } else if (!still && _path != null && !_ticker.isActive) {
-      _ticker.start();
+    } else if (!still && _path != null) {
+      _start();
     }
     return MapLibreMap(
       styleString: mapStyle,
