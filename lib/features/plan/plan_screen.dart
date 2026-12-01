@@ -10,6 +10,7 @@ import '../../app/api_errors.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
+import '../map/compass_button.dart';
 import '../map/layers_button.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
@@ -33,6 +34,14 @@ class PlanScreen extends ConsumerStatefulWidget {
 
 class _PlanScreenState extends ConsumerState<PlanScreen> {
   RouteLayers? _layers;
+  final _bearing = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _bearing.dispose();
+    super.dispose();
+  }
+
   bool _picking = false;
 
   Future<void> _draw(PlannerState state) async {
@@ -65,6 +74,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final planned = ref.watch(plannerProvider);
     return MapWithPanel(
       map: AretMap(
+        bearing: _bearing,
         // Which way the planned route goes
         flow: switch (planned.route?.value?.route) {
           final route? => RouteView.fromPlan(route, title: planned.title).lines,
@@ -91,6 +101,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   const LayersButton(),
+                  CompassButton(
+                    bearing: _bearing,
+                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                  ),
                   if (ref.watch(radarProvider.select((radar) => radar.on))) const RadarBar(),
                 ],
               ),

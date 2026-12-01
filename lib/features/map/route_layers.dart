@@ -6,6 +6,7 @@ library;
 import 'dart:math' as math;
 
 import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:material_ui/material_ui.dart' show ValueChanged;
 
 /// One colour per tour in a list (as in the backend's test console); a selected route has one colour.
 const tourColors = [
@@ -26,11 +27,20 @@ class RouteLayers {
   final MapLibreMapController map;
   bool _installed = false;
 
+  /// Called with a route's index (in the list given to [showLines]) when its line is tapped.
+  ValueChanged<int>? onRouteTapped;
+
   static const _lines = 'aret-lines';
   static const _places = 'aret-places';
   static const _points = 'aret-points';
   static const _mark = 'aret-mark';
   static const _flow = 'aret-flow';
+
+  /// A wide, invisible line over the routes: a finger hits it more easily than the 4 px line.
+  static const _tapArea = 'aret-lines-tap';
+
+  /// Line features get the id `route × idsPerRoute + line`: MapLibre GL JS keeps only numeric ids.
+  static const idsPerRoute = 1000;
 
   /// Adds the sources and layers (once).
   Future<void> install() async {
@@ -60,6 +70,16 @@ class RouteLayers {
         lineCap: 'round',
       ),
     );
+    await map.addLineLayer(
+      _lines,
+      _tapArea,
+      const LineLayerProperties(lineColor: '#000000', lineOpacity: 0, lineWidth: 22),
+    );
+    map.onFeatureTapped.add((point, coordinates, id, layerId, annotation) {
+      if (layerId != _tapArea) return;
+      final feature = int.tryParse(id) ?? double.tryParse(id)?.toInt();
+      if (feature != null) onRouteTapped?.call(feature ~/ idsPerRoute);
+    });
     // The direction dots: on the route line, under the numbered places
     await map.addCircleLayer(
       _flow,
@@ -116,10 +136,11 @@ class RouteLayers {
     await map.setGeoJsonSource(_lines, {
       'type': 'FeatureCollection',
       'features': [
-        for (final route in routes)
-          for (final line in route.lines)
+        for (final (r, route) in routes.indexed)
+          for (final (l, line) in route.lines.indexed)
             {
               'type': 'Feature',
+              'id': r * idsPerRoute + l,
               'properties': {'color': route.color},
               'geometry': {
                 'type': 'LineString',

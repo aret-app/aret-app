@@ -20,6 +20,7 @@ import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
+import 'compass_button.dart';
 import 'explore.dart';
 import 'layers_button.dart';
 import 'place_icons.dart';
@@ -37,6 +38,13 @@ class MapScreen extends ConsumerStatefulWidget {
 
 class _MapScreenState extends ConsumerState<MapScreen> {
   RouteLayers? _layers;
+  final _bearing = ValueNotifier<double>(0);
+
+  @override
+  void dispose() {
+    _bearing.dispose();
+    super.dispose();
+  }
 
   LatLng _at(List<num> position) => LatLng(position[1].toDouble(), position[0].toDouble());
 
@@ -90,6 +98,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     return MapWithPanel(
       map: AretMap(
+        bearing: _bearing,
         // Which way the open tour goes
         flow: switch (state.tour?.value?.tour) {
           // An out-and-back's dots go there and back (A/R)
@@ -101,6 +110,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onReady: (layers) async {
           _layers = layers;
+          // Tapping a tour's line in the list opens it, as tapping its row does
+          layers.onRouteTapped = (index) {
+            final state = ref.read(exploreProvider);
+            final tours = state.tours?.value?.tours;
+            if (state.tour == null && tours != null && index < tours.length) {
+              ref.read(exploreProvider.notifier).openTour(tours[index]);
+            }
+          };
           await _draw(ref.read(exploreProvider));
         },
       ),
@@ -124,7 +141,16 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      const LayersButton(),
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const LayersButton(),
+                          CompassButton(
+                            bearing: _bearing,
+                            onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                   if (radarOn) const RadarBar(),
@@ -233,7 +259,9 @@ class _ToursPanel extends ConsumerWidget {
             child: Text('No tours from a car park or village reach this place.'),
           ),
           AsyncData(:final value) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text('Tap a tour on the map or in the list.', style: theme.textTheme.bodySmall),
               for (final (i, tour) in value.tours.indexed)
                 ListTile(
                   contentPadding: EdgeInsets.zero,

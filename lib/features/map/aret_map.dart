@@ -29,7 +29,7 @@ const _frame = Duration(milliseconds: 66);
 /// A map of the pilot region; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]).
 class AretMap extends ConsumerStatefulWidget {
-  const AretMap({super.key, required this.onReady, this.onTap, this.flow});
+  const AretMap({super.key, required this.onReady, this.onTap, this.flow, this.bearing});
 
   final ValueChanged<RouteLayers> onReady;
 
@@ -38,6 +38,9 @@ class AretMap extends ConsumerStatefulWidget {
 
   /// The selected route's lines in walking order: dots travel along them. Null for none.
   final List<List<LatLng>>? flow;
+
+  /// Kept up to date with the map's rotation, for our own compass ([CompassButton]).
+  final ValueNotifier<double>? bearing;
 
   @override
   ConsumerState<AretMap> createState() => _AretMapState();
@@ -154,6 +157,9 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       cameraTargetBounds: CameraTargetBounds(pilotBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
       trackCameraPosition: true,
+      // Our own compass sits under the layers button: the built-in one is in the same corner
+      compassEnabled: false,
+      onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;
         _layers = RouteLayers(map);
