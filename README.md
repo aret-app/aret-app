@@ -137,11 +137,12 @@ config/                     dev and prod build settings
     account (30-day grace period; asks for the password again when the last login is over 15 minutes
     old). Web: Kratos browser flows (session cookie, CSRF); phones: native flows (session token in the
     Keychain/Keystore). Codes arrive in Mailpit locally (http://127.0.0.1:8025);
-  - developer tools (backend address, service health, session JWT).
+  - developer tools (backend address, service health, session JWT, and a log of the latest calls: method,
+    address, answer, time; never headers or bodies, and tokens and codes in addresses are hidden).
   - **tracks** (signed in): your hikes on Aret's server, newest first with *Load more*; a track on the
     map with its direction dots and steepness chart. Tracks will come from recording on the phone (after
     the background-GPS spike); hikers don't import or export GPX files.
-- **Next:** the request log in the developer tools.
+- **Next:** everything the backend's test console did is here, so the console can go (aret-backend#46).
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.
 
