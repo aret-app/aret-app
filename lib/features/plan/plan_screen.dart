@@ -1,18 +1,217 @@
-/// Planning: tours to a place and "plan your own route" (places-svc `/v1/tours`, `/v1/plan`).
+/// Plan your own route (ADR-0006): a start, points to pass and a destination, from the place
+/// search or picked on the map, over every path, track and road.
 library;
 
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/placeholder.dart';
+import '../../app/api_errors.dart';
+import '../../app/map_with_panel.dart';
+import '../../app/save_file.dart';
+import '../map/aret_map.dart';
+import '../map/place_search_field.dart';
+import '../map/route_layers.dart';
+import '../route/credit.dart';
+import '../route/format.dart';
+import '../route/grades.dart';
+import '../route/route_card.dart';
+import '../route/route_view.dart';
+import 'planner.dart';
 
-/// The plan section; the screens come next.
-class PlanScreen extends StatelessWidget {
+/// The plan section.
+class PlanScreen extends ConsumerStatefulWidget {
   const PlanScreen({super.key});
 
   @override
-  Widget build(BuildContext context) => const SectionPlaceholder(
-    icon: Icons.route,
-    title: 'Plan',
-    text: 'Tours to a place and planning your own route come next.',
-  );
+  ConsumerState<PlanScreen> createState() => _PlanScreenState();
+}
+
+class _PlanScreenState extends ConsumerState<PlanScreen> {
+  RouteLayers? _layers;
+  bool _picking = false;
+
+  Future<void> _draw(PlannerState state) async {
+    final layers = _layers;
+    if (layers == null) return;
+    await layers.mark(null);
+    await layers.showPlanPoints([for (final p in state.points) p.position]);
+    final route = state.route?.value?.route;
+    if (route == null) {
+      await layers.showLines([]);
+      await layers.showPlaces([]);
+      if (state.points.length == 1) {
+        await layers.map.animateCamera(
+          CameraUpdate.newLatLngZoom(state.points.single.position, 13),
+        );
+      }
+      return;
+    }
+    final view = RouteView.fromPlan(route, title: state.title);
+    await layers.showLines([(lines: view.lines, color: routeColor)]);
+    await layers.showPlaces([
+      for (final p in view.placesPassed) LatLng(p.position[1].toDouble(), p.position[0].toDouble()),
+    ]);
+    await layers.fit(view.lines.expand((line) => line));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(plannerProvider, (_, next) => _draw(next));
+    return MapWithPanel(
+      map: AretMap(
+        onReady: (layers) {
+          _layers = layers;
+          _draw(ref.read(plannerProvider));
+        },
+        onTap: (at) {
+          if (_picking) ref.read(plannerProvider.notifier).add(PlanPoint.picked(at));
+        },
+      ),
+      panel: _PlannerPanel(
+        picking: _picking,
+        onPicking: (on) => setState(() => _picking = on),
+        onMark: (spot) => _layers?.mark(spot),
+      ),
+    );
+  }
+}
+
+class _PlannerPanel extends ConsumerWidget {
+  const _PlannerPanel({required this.picking, required this.onPicking, required this.onMark});
+
+  final bool picking;
+  final ValueChanged<bool> onPicking;
+  final ValueChanged<LatLng?> onMark;
+
+  Future<void> _gpx(BuildContext context, WidgetRef ref, String title) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref.read(plannerProvider.notifier).gpx();
+      await saveFile(bytes, name: gpxFileName(title), mimeType: 'application/gpx+xml');
+    } on Exception catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final state = ref.watch(plannerProvider);
+    final planner = ref.read(plannerProvider.notifier);
+    final points = state.points;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('Plan your own route', style: theme.textTheme.titleLarge)),
+            if (points.isNotEmpty)
+              TextButton(onPressed: planner.clear, child: const Text('Start again')),
+          ],
+        ),
+        const SizedBox(height: 8),
+        PlaceSearchField(
+          hint: 'Add a place',
+          clearOnSelect: true,
+          onSelected: (place) => planner.add(
+            PlanPoint(
+              place.name ?? place.id,
+              LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
+            ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        FilterChip(
+          avatar: const Icon(Icons.touch_app, size: 18),
+          label: Text(picking ? 'Tap the map to add points' : 'Pick on the map'),
+          selected: picking,
+          onSelected: onPicking,
+        ),
+        if (points.isNotEmpty)
+          ReorderableListView(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            buildDefaultDragHandles: false,
+            onReorderItem: planner.move,
+            children: [
+              for (final (i, point) in points.indexed)
+                ListTile(
+                  key: ValueKey('$i ${point.name}'),
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    radius: 13,
+                    backgroundColor: const Color(0xFF222222),
+                    child: Text(
+                      i == 0 ? 'S' : '$i',
+                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                    ),
+                  ),
+                  title: Text(point.name),
+                  subtitle: Text(switch (i) {
+                    0 => 'start',
+                    _ when i == points.length - 1 =>
+                      state.roundTrip ? 'turning point' : 'destination',
+                    _ => 'via',
+                  }),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: 'Remove',
+                        icon: const Icon(Icons.close),
+                        onPressed: () => planner.remove(i),
+                      ),
+                      ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Back to the start'),
+          subtitle: const Text('By another way where there is one'),
+          value: state.roundTrip,
+          onChanged: planner.setRoundTrip,
+        ),
+        DropdownButtonFormField<int?>(
+          initialValue: state.maxSac,
+          decoration: const InputDecoration(labelText: 'Difficulty'),
+          items: [
+            for (final (maxSac, label) in sacLimits)
+              DropdownMenuItem(value: maxSac, child: Text(label)),
+          ],
+          onChanged: planner.setMaxSac,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Any path may be used unless you choose to avoid harder ones; the route always shows '
+          'the hardest grade on it.',
+          style: theme.textTheme.bodySmall,
+        ),
+        const SizedBox(height: 12),
+        if (!state.canPlan)
+          Text(
+            points.isEmpty
+                ? 'Add a start and a destination: search a place or pick on the map.'
+                : 'Add one more point.',
+          )
+        else
+          switch (state.route) {
+            AsyncData(:final value) => RouteCard(
+              route: RouteView.fromPlan(value.route, title: state.title),
+              credit: routeCredit(value.data),
+              onMark: onMark,
+              onGpx: () => _gpx(context, ref, state.title),
+            ),
+            AsyncError(:final error) => Text(
+              describeApiError(error),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+            _ => const LinearProgressIndicator(),
+          },
+      ],
+    );
+  }
 }

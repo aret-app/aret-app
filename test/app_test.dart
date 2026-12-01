@@ -32,9 +32,10 @@ void main() {
     for (final label in ['Map', 'Plan', 'Record', 'Me']) {
       expect(find.text(label), findsWidgets);
     }
-    await tester.tap(find.text('Plan'));
+    // Map and Plan need a platform view for the map, so the test switches to Record
+    await tester.tap(find.text('Record'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('planning your own route come next'), findsOneWidget);
+    expect(find.textContaining('GPS in the background'), findsOneWidget);
   });
 
   testWidgets('the backend address can be changed and is remembered', (tester) async {

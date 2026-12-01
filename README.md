@@ -59,9 +59,16 @@ config/                     dev and prod build settings
 ```
 
 ## Status
-- **Done:** dev/prod configuration, navigation (bottom bar on phones, side rail on wide screens), the map
-  with our tiles and place search, developer tools (backend address, service health).
-- **Next:** tours and route planning, weather (radar, rain along the way), login (Kratos), tracks.
+- **Done:**
+  - dev/prod configuration; navigation (bottom bar on phones, side rail on wide screens);
+  - the map with our tiles and place search;
+  - **tours**: from a place to the tours from car parks and villages, then one tour's card;
+  - **plan your own route**: points by search or picked on the map, reorder, round trip, optional
+    difficulty limit;
+  - the shared **route card**: stats, km per grade, elevation chart coloured by steepness that marks the
+    spot on the map, climbs and descents, numbered places along the way, GPX;
+  - developer tools (backend address, service health).
+- **Next:** weather (radar, rain along the way), login (Kratos), tracks.
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.
 

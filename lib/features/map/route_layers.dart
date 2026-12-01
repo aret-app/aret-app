@@ -1,0 +1,193 @@
+/// Aret's own layers over the base map: tour lines, the selected route, numbered places, planner
+/// points and a marker. Sources and layers are added once, when the style has loaded; afterwards
+/// only their GeoJSON changes.
+library;
+
+import 'dart:math' as math;
+
+import 'package:maplibre_gl/maplibre_gl.dart';
+
+/// One colour per tour in a list (as in the backend's test console); a selected route has one colour.
+const tourColors = [
+  '#e6194b', '#3cb44b', '#4363d8', '#f58231', '#911eb4', //
+  '#00a3a3', '#f032e6', '#9a6324', '#808000', '#000075',
+];
+
+/// The selected tour or planned route.
+const routeColor = '#2a6fdb';
+
+const _font = ['Noto Sans Regular'];
+const _empty = <String, dynamic>{'type': 'FeatureCollection', 'features': <Object>[]};
+
+/// Draws on one map; call [install] from the map's `onStyleLoadedCallback`.
+class RouteLayers {
+  RouteLayers(this.map);
+
+  final MapLibreMapController map;
+  bool _installed = false;
+
+  static const _lines = 'aret-lines';
+  static const _places = 'aret-places';
+  static const _points = 'aret-points';
+  static const _mark = 'aret-mark';
+
+  /// Adds the sources and layers (once).
+  Future<void> install() async {
+    if (_installed) return;
+    _installed = true;
+    for (final source in [_lines, _places, _points, _mark]) {
+      await map.addGeoJsonSource(source, _empty);
+    }
+    await map.addLineLayer(
+      _lines,
+      '$_lines-casing',
+      const LineLayerProperties(
+        lineColor: '#ffffff',
+        lineWidth: 7,
+        lineJoin: 'round',
+        lineCap: 'round',
+      ),
+      enableInteraction: false,
+    );
+    await map.addLineLayer(
+      _lines,
+      _lines,
+      const LineLayerProperties(
+        lineColor: ['get', 'color'],
+        lineWidth: 4,
+        lineJoin: 'round',
+        lineCap: 'round',
+      ),
+    );
+    for (final source in [_places, _points]) {
+      await map.addCircleLayer(
+        source,
+        source,
+        CircleLayerProperties(
+          circleRadius: source == _points ? 11 : 9,
+          circleColor: source == _points ? '#222222' : routeColor,
+          circleStrokeColor: '#ffffff',
+          circleStrokeWidth: 2,
+        ),
+      );
+      await map.addSymbolLayer(
+        source,
+        '$source-labels',
+        const SymbolLayerProperties(
+          textField: ['get', 'label'],
+          textFont: _font,
+          textSize: 11,
+          textColor: '#ffffff',
+          textAllowOverlap: true,
+          textIgnorePlacement: true,
+        ),
+        enableInteraction: false,
+      );
+    }
+    await map.addCircleLayer(
+      _mark,
+      _mark,
+      const CircleLayerProperties(
+        circleRadius: 7,
+        circleColor: '#000000',
+        circleStrokeColor: '#ffffff',
+        circleStrokeWidth: 3,
+      ),
+      enableInteraction: false,
+    );
+  }
+
+  /// Shows [routes] (each a set of lines, e.g. a tour's way up and down), each in its colour.
+  Future<void> showLines(List<({List<List<LatLng>> lines, String color})> routes) async {
+    if (!_installed) return;
+    await map.setGeoJsonSource(_lines, {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final route in routes)
+          for (final line in route.lines)
+            {
+              'type': 'Feature',
+              'properties': {'color': route.color},
+              'geometry': {
+                'type': 'LineString',
+                'coordinates': [
+                  for (final p in line) [p.longitude, p.latitude],
+                ],
+              },
+            },
+      ],
+    });
+  }
+
+  /// Numbered places along the selected route.
+  Future<void> showPlaces(List<LatLng> places) => _numbered(_places, places);
+
+  /// The planner's points: S for the start, then 1, 2… and the destination last.
+  Future<void> showPlanPoints(List<LatLng> points) => _numbered(_points, points, start: true);
+
+  Future<void> _numbered(String source, List<LatLng> points, {bool start = false}) async {
+    if (!_installed) return;
+    await map.setGeoJsonSource(source, {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final (i, p) in points.indexed)
+          {
+            'type': 'Feature',
+            'properties': {'label': start && i == 0 ? 'S' : '${start ? i : i + 1}'},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [p.longitude, p.latitude],
+            },
+          },
+      ],
+    });
+  }
+
+  /// Marks one spot (e.g. under the chart's cursor), or clears it.
+  Future<void> mark(LatLng? spot) async {
+    if (!_installed) return;
+    await map.setGeoJsonSource(_mark, {
+      'type': 'FeatureCollection',
+      'features': [
+        if (spot != null)
+          {
+            'type': 'Feature',
+            'properties': <String, Object>{},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [spot.longitude, spot.latitude],
+            },
+          },
+      ],
+    });
+  }
+
+  /// Clears everything Aret drew.
+  Future<void> clear() async {
+    for (final source in [_lines, _places, _points, _mark]) {
+      if (_installed) await map.setGeoJsonSource(source, _empty);
+    }
+  }
+
+  /// Fits the camera to [points].
+  Future<void> fit(Iterable<LatLng> points) async {
+    final all = points.toList();
+    if (all.isEmpty) return;
+    var (south, west, north, east) = (90.0, 180.0, -90.0, -180.0);
+    for (final p in all) {
+      south = math.min(south, p.latitude);
+      north = math.max(north, p.latitude);
+      west = math.min(west, p.longitude);
+      east = math.max(east, p.longitude);
+    }
+    await map.animateCamera(
+      CameraUpdate.newLatLngBounds(
+        LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
+        left: 40,
+        top: 80,
+        right: 40,
+        bottom: 40,
+      ),
+    );
+  }
+}

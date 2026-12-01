@@ -1,0 +1,64 @@
+/// The map section's state: a place found, the tours to it, one tour's detail.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../api/generated/aret_api.dart';
+import '../../app/providers.dart';
+
+/// What the map section shows.
+class ExploreState {
+  const ExploreState({this.place, this.tours, this.tour});
+
+  /// The place found by search, if any.
+  final PlaceHit? place;
+
+  /// The tours to [place], once asked for.
+  final AsyncValue<ToursAnswer>? tours;
+
+  /// One tour's detail, once opened.
+  final AsyncValue<TourDetailAnswer>? tour;
+}
+
+/// The map section's state.
+final exploreProvider = NotifierProvider<Explore, ExploreState>(Explore.new);
+
+/// Moves between a place, its tours and one tour; late answers to an earlier step are dropped.
+class Explore extends Notifier<ExploreState> {
+  @override
+  ExploreState build() => const ExploreState();
+
+  AretApi get _api => ref.read(aretApiProvider);
+
+  /// Shows [place] (and forgets any tours).
+  void select(PlaceHit place) => state = ExploreState(place: place);
+
+  /// Back to nothing selected.
+  void clear() => state = const ExploreState();
+
+  /// Loads the tours to the selected place.
+  Future<void> loadTours() async {
+    final place = state.place;
+    if (place == null) return;
+    state = ExploreState(place: place, tours: const AsyncLoading());
+    final tours = await AsyncValue.guard(() => _api.tours.toursTo(to: place.id));
+    if (state.place != place) return;
+    state = ExploreState(place: place, tours: tours);
+  }
+
+  /// Opens one tour's detail.
+  Future<void> openTour(TourSummary tour) async {
+    final place = state.place;
+    final tours = state.tours;
+    if (place == null || tours == null) return;
+    state = ExploreState(place: place, tours: tours, tour: const AsyncLoading());
+    final detail = await AsyncValue.guard(
+      () => _api.tours.tourDetail(to: place.id, from: tour.start.id),
+    );
+    if (state.place != place || state.tours != tours) return;
+    state = ExploreState(place: place, tours: tours, tour: detail);
+  }
+
+  /// From a tour back to the list.
+  void closeTour() => state = ExploreState(place: state.place, tours: state.tours);
+}
