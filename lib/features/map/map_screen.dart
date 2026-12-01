@@ -1,10 +1,14 @@
-/// The map: find a place, see the tours to it from car parks and villages, open one.
+/// The map: find a place, see the tours to it from car parks and villages, open one; tap a
+/// pre-built route for its details.
 library;
+
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
@@ -25,6 +29,7 @@ import 'explore.dart';
 import 'layers_button.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
+import 'prebuilt_route.dart';
 import 'route_flow.dart';
 import 'route_layers.dart';
 
@@ -56,6 +61,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 100));
     final layers = _layers;
     if (layers == null) return;
+    await layers.highlightPrebuiltRoute(state.route?.osmId);
     final place = state.place;
     // The place itself is a plain dot; numbers are for places along a route
     await layers.mark(state.tour == null && place != null ? _at(place.position) : null);
@@ -91,6 +97,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
+  /// A tap on a pre-built route opens its details; a tap beside it closes them. While tours are
+  /// shown, their lines take the taps (as [RouteLayers.onRouteTapped]).
+  Future<void> _tapped(Point<double> point) async {
+    final layers = _layers;
+    if (layers == null || ref.read(exploreProvider).tours != null) return;
+    final route = await layers.prebuiltRouteAt(point);
+    final explore = ref.read(exploreProvider.notifier);
+    if (route != null) {
+      explore.openRoute(route);
+    } else if (ref.read(exploreProvider).route != null) {
+      explore.clear();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(exploreProvider, (_, next) => _draw(next));
@@ -120,6 +140,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           };
           await _draw(ref.read(exploreProvider));
         },
+        onTap: (point, _) => _tapped(point),
       ),
       overlay: SafeArea(
         child: Align(
@@ -160,7 +181,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           ),
         ),
       ),
-      panel: state.place == null ? null : _panel(state),
+      panel: switch (state) {
+        ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
+        ExploreState(place: null) => null,
+        _ => _panel(state),
+      },
     );
   }
 
@@ -345,6 +370,90 @@ class _TourPanel extends ConsumerWidget {
           AsyncError(:final error) => Text(describeApiError(error)),
           _ => const LinearProgressIndicator(),
         },
+      ],
+    );
+  }
+}
+
+/// A pre-built route's details: numbers and data only, as the route tiles carry them.
+class _PrebuiltRoutePanel extends ConsumerWidget {
+  const _PrebuiltRoutePanel({required this.route});
+
+  final PrebuiltRoute route;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final ascent = route.ascentM;
+    final descent = route.descentM;
+    final highest = route.eleMax;
+    final up = route.durationMin;
+    final down = route.durationReverseMin;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Icon(Icons.signpost_outlined),
+            const SizedBox(width: 8),
+            Expanded(child: Text(route.title, style: theme.textTheme.titleLarge)),
+            if (route.name != null && route.ref != null) ...[
+              Chip(label: Text(route.ref!), visualDensity: VisualDensity.compact),
+              const SizedBox(width: 4),
+            ],
+            IconButton(
+              tooltip: 'Close',
+              icon: const Icon(Icons.close),
+              onPressed: ref.read(exploreProvider.notifier).clear,
+            ),
+          ],
+        ),
+        const SizedBox(height: 4),
+        Text(
+          [
+            km(route.lengthM),
+            route.difficulty == 'unknown' ? 'difficulty unknown' : 'difficulty ${route.difficulty}',
+            ?route.networkScope,
+          ].join(' · '),
+        ),
+        if (ascent != null && descent != null)
+          Text(
+            [
+              '↗ ${metresText(ascent)}',
+              '↘ ${metresText(descent)}',
+              if (highest != null) 'highest ${metresText(highest)}',
+            ].join(' · '),
+          ),
+        // A route is drawn from its lower end: "up" starts in the valley
+        if (up != null && down != null)
+          Text('⏱ ~${hoursMinutes(up)} up · ~${hoursMinutes(down)} down'),
+        if (!route.complete) ...[
+          const SizedBox(height: 8),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.warning_amber, size: 18, color: theme.colorScheme.error),
+              const SizedBox(width: 6),
+              const Expanded(
+                child: Text('Incomplete in OpenStreetMap: shown in pieces, gaps are not joined.'),
+              ),
+            ],
+          ),
+        ],
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: () => launchUrl(route.osmUrl, webOnlyWindowName: '_blank'),
+          icon: const Icon(Icons.open_in_new),
+          label: const Text('View on OpenStreetMap'),
+        ),
+        Text(
+          [
+            '© OpenStreetMap contributors (ODbL-1.0)',
+            'elevation TINITALY/INGV, CC BY 4.0',
+            if (up != null) 'times DIN 33466, no breaks',
+          ].join(' · '),
+          style: theme.textTheme.bodySmall,
+        ),
       ],
     );
   }

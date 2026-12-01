@@ -84,7 +84,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           _layers = layers;
           _draw(ref.read(plannerProvider));
         },
-        onTap: (at) {
+        onTap: (_, at) {
           if (_picking) ref.read(plannerProvider.notifier).add(PlanPoint.picked(at));
         },
       ),

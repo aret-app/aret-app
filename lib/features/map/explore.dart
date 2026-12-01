@@ -1,14 +1,16 @@
-/// The map section's state: a place found, the tours to it, one tour's detail.
+/// The map section's state: a place found, the tours to it, one tour's detail; or a pre-built route
+/// tapped on the map.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/providers.dart';
+import 'prebuilt_route.dart';
 
 /// What the map section shows.
 class ExploreState {
-  const ExploreState({this.place, this.tours, this.tour});
+  const ExploreState({this.place, this.tours, this.tour, this.route});
 
   /// The place found by search, if any.
   final PlaceHit? place;
@@ -18,6 +20,9 @@ class ExploreState {
 
   /// One tour's detail, once opened.
   final AsyncValue<TourDetailAnswer>? tour;
+
+  /// A pre-built route tapped on the map (with no place selected).
+  final PrebuiltRoute? route;
 }
 
 /// The map section's state.
@@ -32,6 +37,9 @@ class Explore extends Notifier<ExploreState> {
 
   /// Shows [place] (and forgets any tours).
   void select(PlaceHit place) => state = ExploreState(place: place);
+
+  /// Shows a pre-built route's details (and forgets any place).
+  void openRoute(PrebuiltRoute route) => state = ExploreState(route: route);
 
   /// Back to nothing selected.
   void clear() => state = const ExploreState();
