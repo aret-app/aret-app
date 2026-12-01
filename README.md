@@ -67,8 +67,12 @@ config/                     dev and prod build settings
     difficulty limit;
   - the shared **route card**: stats, km per grade, elevation chart coloured by steepness that marks the
     spot on the map, climbs and descents, numbered places along the way, GPX;
+  - **map layers**: relief, pre-built routes and the **rain radar** (last two hours, animated, with a
+    time slider and the source's credit);
+  - **rain along the way** under tour and planner cards: start time and pace, the chance of rain and
+    thunderstorms where and when you get there (never a promise of dry weather; DEMO data is labelled);
   - developer tools (backend address, service health).
-- **Next:** weather (radar, rain along the way), login (Kratos), tracks.
+- **Next:** login (Kratos), tracks.
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.
 

@@ -16,8 +16,13 @@ import '../route/credit.dart';
 import '../route/format.dart';
 import '../route/route_card.dart';
 import '../route/route_view.dart';
+import '../weather/radar.dart';
+import '../weather/radar_bar.dart';
+import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
 import 'explore.dart';
+import 'layers_button.dart';
+import 'map_layers.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
 import 'route_layers.dart';
@@ -37,6 +42,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   /// Draws what the state shows: tours in their colours, or one tour with its places.
   Future<void> _draw(ExploreState state) async {
+    // Opening or closing the panel resizes the map in the same frame: move the camera only once
+    // the map has its new size, or the move lands somewhere else
+    await WidgetsBinding.instance.endOfFrame;
+    await Future<void>.delayed(const Duration(milliseconds: 100));
     final layers = _layers;
     if (layers == null) return;
     final place = state.place;
@@ -74,25 +83,78 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
+  /// Shows or hides the relief and the pre-built routes.
+  Future<void> _applyLayers(MapLayers switches) async {
+    final layers = _layers;
+    if (layers == null) return;
+    await layers.setVisible(RouteLayers.reliefLayers, switches.relief);
+    await layers.setVisible(RouteLayers.routeLayers, switches.routes);
+  }
+
+  /// Loads new radar frames into the map, or shows another frame.
+  Future<void> _applyRadar(RadarState? before, RadarState now) async {
+    final layers = _layers;
+    if (layers == null) return;
+    final answer = now.answer?.value;
+    if (answer == null) {
+      if (before?.answer?.value != null) await layers.clearRadar();
+      return;
+    }
+    if (before?.answer?.value != answer) {
+      final base = ref.read(apiBaseUrlProvider);
+      await layers.setRadarFrames(
+        [for (final frame in answer.frames) '$base/api/weather/${frame.tiles}'],
+        minZoom: answer.minZoom,
+        maxZoom: answer.maxZoom,
+        bounds: [for (final b in answer.bounds) b.toDouble()],
+        attribution: '${answer.data.attribution} (${answer.data.license})',
+      );
+    }
+    await layers.showRadarFrame(now.index);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(exploreProvider, (_, next) => _draw(next));
+    ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
+    ref.listen(radarProvider, _applyRadar);
     final state = ref.watch(exploreProvider);
+    final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     return MapWithPanel(
       map: AretMap(
-        onReady: (layers) {
+        onReady: (layers) async {
           _layers = layers;
-          _draw(ref.read(exploreProvider));
+          await _draw(ref.read(exploreProvider));
+          await _applyLayers(ref.read(mapLayersProvider));
+          await _applyRadar(null, ref.read(radarProvider));
         },
       ),
       overlay: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
+            constraints: const BoxConstraints(maxWidth: 560),
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: PlaceSearchField(onSelected: ref.read(exploreProvider.notifier).select),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: PlaceSearchField(
+                          onSelected: ref.read(exploreProvider.notifier).select,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      const LayersButton(),
+                    ],
+                  ),
+                  if (radarOn) const RadarBar(),
+                ],
+              ),
             ),
           ),
         ),
@@ -264,11 +326,18 @@ class _TourPanel extends ConsumerWidget {
           label: const Text('All tours'),
         ),
         switch (tour) {
-          AsyncData(:final value) => RouteCard(
-            route: RouteView.fromTour(value.tour),
-            credit: routeCredit(value.data),
-            onMark: onMark,
-            onGpx: () => _gpx(context, ref, value),
+          AsyncData(:final value) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              RouteCard(
+                route: RouteView.fromTour(value.tour),
+                credit: routeCredit(value.data),
+                onMark: onMark,
+                onGpx: () => _gpx(context, ref, value),
+              ),
+              const Divider(height: 32),
+              RainAlongTheWay(key: ValueKey(value.tour.id), route: RouteView.fromTour(value.tour)),
+            ],
           ),
           AsyncError(:final error) => Text(describeApiError(error)),
           _ => const LinearProgressIndicator(),
