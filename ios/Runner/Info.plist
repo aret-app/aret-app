@@ -66,5 +66,14 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Aret Dev talks to the Aret backend running on a computer on your network (development only).</string>
+	<!-- Plain HTTP only to local addresses (a developer's Mac on the same Wi-Fi); everything on the
+	     internet stays HTTPS. For dev builds; moves to the dev flavour once there are native flavours. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>
