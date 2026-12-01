@@ -162,6 +162,82 @@ class RouteLayers {
     });
   }
 
+  /// The base style's layers, by what they show (assets/map/style.json).
+  static const reliefLayers = ['hillshade'];
+
+  /// The pre-built routes' layers.
+  static const routeLayers = ['routes', 'routes-incomplete', 'route-refs', 'route-selected'];
+
+  /// Shows or hides base style layers.
+  Future<void> setVisible(List<String> layerIds, bool visible) async {
+    for (final id in layerIds) {
+      await map.setLayerVisibility(id, visible);
+    }
+  }
+
+  int _radarFrames = 0;
+  int? _radarShown;
+
+  /// Loads radar frames as raster layers, all invisible: [tileUrls] oldest first, each with
+  /// `{z}/{x}/{y}`. Under the routes and labels, over the relief.
+  Future<void> setRadarFrames(
+    List<String> tileUrls, {
+    required int minZoom,
+    required int maxZoom,
+    required List<double> bounds,
+    required String attribution,
+  }) async {
+    await clearRadar();
+    for (final (i, url) in tileUrls.indexed) {
+      final id = 'aret-radar-$i';
+      await map.addSource(
+        id,
+        RasterSourceProperties(
+          tiles: [url],
+          tileSize: 256,
+          minzoom: minZoom.toDouble(),
+          maxzoom: maxZoom.toDouble(),
+          bounds: bounds,
+          attribution: i == 0 ? attribution : null,
+        ),
+      );
+      await map.addRasterLayer(
+        id,
+        id,
+        const RasterLayerProperties(rasterOpacity: 0, rasterFadeDuration: 0),
+        belowLayerId: 'routes',
+      );
+    }
+    _radarFrames = tileUrls.length;
+  }
+
+  /// Shows radar frame [index] and hides the one shown before.
+  Future<void> showRadarFrame(int index) async {
+    if (index == _radarShown || index >= _radarFrames) return;
+    final previous = _radarShown;
+    await map.setLayerProperties(
+      'aret-radar-$index',
+      const RasterLayerProperties(rasterOpacity: 0.75),
+    );
+    if (previous != null && previous < _radarFrames) {
+      await map.setLayerProperties(
+        'aret-radar-$previous',
+        const RasterLayerProperties(rasterOpacity: 0),
+      );
+    }
+    _radarShown = index;
+  }
+
+  /// Removes the radar frames.
+  Future<void> clearRadar() async {
+    for (var i = 0; i < _radarFrames; i++) {
+      await map.removeLayer('aret-radar-$i');
+      await map.removeSource('aret-radar-$i');
+    }
+    _radarFrames = 0;
+    _radarShown = null;
+  }
+
   /// Clears everything Aret drew.
   Future<void> clear() async {
     for (final source in [_lines, _places, _points, _mark]) {

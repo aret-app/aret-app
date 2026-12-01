@@ -17,6 +17,7 @@ import '../route/format.dart';
 import '../route/grades.dart';
 import '../route/route_card.dart';
 import '../route/route_view.dart';
+import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
 
 /// The plan section.
@@ -199,11 +200,22 @@ class _PlannerPanel extends ConsumerWidget {
           )
         else
           switch (state.route) {
-            AsyncData(:final value) => RouteCard(
-              route: RouteView.fromPlan(value.route, title: state.title),
-              credit: routeCredit(value.data),
-              onMark: onMark,
-              onGpx: () => _gpx(context, ref, state.title),
+            AsyncData(:final value) => Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RouteCard(
+                  route: RouteView.fromPlan(value.route, title: state.title),
+                  credit: routeCredit(value.data),
+                  onMark: onMark,
+                  onGpx: () => _gpx(context, ref, state.title),
+                ),
+                const Divider(height: 32),
+                RainAlongTheWay(
+                  // A new route starts a new check
+                  key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
+                  route: RouteView.fromPlan(value.route, title: state.title),
+                ),
+              ],
             ),
             AsyncError(:final error) => Text(
               describeApiError(error),
