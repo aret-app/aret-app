@@ -9,6 +9,7 @@ import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
 import 'mailpit.dart';
+import 'request_log_view.dart';
 
 /// The backend services and their health checks, through the gateway.
 const services = <(String, String)>[
@@ -50,7 +51,7 @@ class MeScreen extends ConsumerWidget {
   }
 }
 
-/// Dev builds only: which backend to use, and whether its services answer.
+/// Dev builds only: which backend to use, whether its services answer, and the calls made.
 class DeveloperTools extends ConsumerStatefulWidget {
   const DeveloperTools({super.key});
 
@@ -167,6 +168,8 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
               title: Text(name),
               subtitle: Text(_status[name]!),
             ),
+        const SizedBox(height: 16),
+        const RequestLogView(),
       ],
     );
   }

@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../api/generated/aret_api.dart';
 import '../features/account/account.dart';
 import 'config.dart';
+import 'request_log.dart';
 
 /// The build configuration.
 final appConfigProvider = Provider<AppConfig>((ref) => AppConfig.fromEnvironment());
@@ -48,7 +49,8 @@ class ApiBaseUrl extends Notifier<String> {
   }
 }
 
-/// The HTTP client, pointed at the backend's gateway.
+/// The HTTP client, pointed at the backend's gateway. Dev builds log its calls
+/// ([requestLogProvider]).
 final dioProvider = Provider<Dio>((ref) {
   final dio = Dio(
     BaseOptions(
@@ -57,6 +59,9 @@ final dioProvider = Provider<Dio>((ref) {
       receiveTimeout: const Duration(seconds: 30),
     ),
   );
+  if (ref.watch(appConfigProvider).isDev) {
+    dio.interceptors.add(requestLogInterceptor(ref.read(requestLogProvider.notifier)));
+  }
   ref.onDispose(dio.close);
   return dio;
 });
