@@ -2,6 +2,7 @@ import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:aret/features/weather/radar.dart';
+import 'package:aret/features/weather/radar_bar.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
 import 'package:aret/features/weather/time_format.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -86,6 +87,24 @@ void main() {
 
     radar.hide();
     expect(state().on, isFalse);
+  });
+
+  testWidgets('the radar legend shows the backend\'s colours and rates', (tester) async {
+    final answer = RadarAnswer.fromJson(fixture('radar_answer'));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: RainLegend(steps: answer.legend)),
+      ),
+    );
+    for (final rate in ['0.5', '2', '5', '10', '20', '50', '100']) {
+      expect(find.text(rate), findsOneWidget);
+    }
+    expect(find.text(' mm/h'), findsOneWidget);
+    final swatch = tester.widget<Container>(find.byType(Container).first);
+    expect(
+      swatch.color,
+      const Color(0xFFA6D8FF).withValues(alpha: answer.legend.first.opacity.toDouble()),
+    );
   });
 
   testWidgets('Rain along the way asks the backend and shows the answer', (tester) async {
