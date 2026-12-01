@@ -66,6 +66,13 @@ Free: a free Apple ID is enough to install on **your own** iPhone (the app stops
    ```bash
    flutter run -d <device id> --dart-define-from-file=config/dev.json
    ```
+   This is a **debug** build: on iOS 14 and later it only runs while `flutter run` (or Xcode) launched it,
+   and tapping its icon shows *"In iOS 14+, debug mode Flutter apps can only be launched from Flutter
+   tooling…"*. To open it from the icon, without the Mac attached, install a **release** build (still the
+   dev configuration: DEV ribbon, developer tools; no hot reload):
+   ```bash
+   flutter run --release -d <device id> --dart-define-from-file=config/dev.json
+   ```
 6. First launch: *Untrusted Developer* → *Settings → General → VPN & Device Management* → your Apple ID →
    *Trust*, then run again. Allow **local network** when asked.
 7. In the app: **Me → Developer tools** → backend address `http://<your Mac's Wi-Fi address>:8090`
