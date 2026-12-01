@@ -6,7 +6,9 @@ library;
 import 'dart:math' as math;
 
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:material_ui/material_ui.dart' show ValueChanged;
+import 'package:material_ui/material_ui.dart' show Offset, Rect, ValueChanged;
+
+import 'prebuilt_route.dart';
 
 /// One colour per tour in a list (as in the backend's test console); a selected route has one colour.
 const tourColors = [
@@ -220,6 +222,30 @@ class RouteLayers {
 
   /// The pre-built routes' layers.
   static const routeLayers = ['routes', 'routes-incomplete', 'route-refs', 'route-selected'];
+
+  /// Half the side of the square searched around a tap: a finger is wider than a 2 px route.
+  static const _tapRadius = 12.0;
+
+  /// The pre-built route drawn at [point] (logical pixels), or null. Hidden routes are not found.
+  Future<PrebuiltRoute?> prebuiltRouteAt(math.Point<double> point) async {
+    final features = await map.queryRenderedFeaturesInRect(
+      Rect.fromCenter(
+        center: Offset(point.x, point.y),
+        width: 2 * _tapRadius,
+        height: 2 * _tapRadius,
+      ),
+      const ['routes', 'routes-incomplete'],
+      null,
+    );
+    return firstPrebuiltRoute(features);
+  }
+
+  /// Highlights the pre-built route [osmId] (null: none).
+  Future<void> highlightPrebuiltRoute(int? osmId) => map.setLayerFilter('route-selected', [
+    '==',
+    ['get', 'osm_id'],
+    osmId ?? -1,
+  ]);
 
   /// Shows or hides base style layers.
   Future<void> setVisible(List<String> layerIds, bool visible) async {

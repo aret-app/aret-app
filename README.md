@@ -121,7 +121,8 @@ config/                     dev and prod build settings
 ## Status
 - **Done:**
   - dev/prod configuration; navigation (bottom bar on phones, side rail on wide screens);
-  - the map with our tiles and place search;
+  - the map with our tiles and place search; tap a **pre-built route** (CAI trail) for its details:
+    length, difficulty, climb, highest point, times up and down, gaps in OpenStreetMap, a link to it;
   - **tours**: from a place to the tours from car parks and villages, then one tour's card;
   - **plan your own route**: points by search or picked on the map, reorder, round trip, optional
     difficulty limit;
@@ -140,7 +141,7 @@ config/                     dev and prod build settings
   - **tracks** (signed in): your hikes on Aret's server, newest first with *Load more*; a track on the
     map with its direction dots and steepness chart. Tracks will come from recording on the phone (after
     the background-GPS spike); hikers don't import or export GPX files.
-- **Next:** a pre-built route's details on tap; the request log in the developer tools.
+- **Next:** the request log in the developer tools.
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.
 

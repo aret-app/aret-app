@@ -33,8 +33,8 @@ class AretMap extends ConsumerStatefulWidget {
 
   final ValueChanged<RouteLayers> onReady;
 
-  /// A tap (click) on the map, with its position.
-  final ValueChanged<LatLng>? onTap;
+  /// A tap (click) on the map: where on the screen (logical pixels) and on the ground.
+  final OnMapClickCallback? onTap;
 
   /// The selected route's lines in walking order: dots travel along them. Null for none.
   final List<List<LatLng>>? flow;
@@ -178,7 +178,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         _moving = false;
         _zoom = _map?.cameraPosition?.zoom ?? _zoom;
       },
-      onMapClick: (_, at) => widget.onTap?.call(at),
+      onMapClick: (point, at) => widget.onTap?.call(point, at),
     );
   }
 }
