@@ -25,6 +25,7 @@ import 'layers_button.dart';
 import 'map_layers.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
+import 'route_flow.dart';
 import 'route_layers.dart';
 
 /// The map section.
@@ -122,6 +123,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     return MapWithPanel(
       map: AretMap(
+        // Which way the open tour goes
+        flow: switch (state.tour?.value?.tour) {
+          // An out-and-back's dots go there and back (A/R)
+          final tour? => flowLines(
+            RouteView.fromTour(tour).lines,
+            outAndBack: tour.shape == TourShape.outAndBack,
+          ),
+          null => null,
+        },
         onReady: (layers) async {
           _layers = layers;
           await _draw(ref.read(exploreProvider));
