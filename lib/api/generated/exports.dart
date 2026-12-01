@@ -45,6 +45,7 @@ export 'tracks/tracks_client.dart';
 export 'weather/models/credit.dart';
 export 'weather/models/forecast_answer.dart';
 export 'weather/models/forecast_hour.dart';
+export 'weather/models/legend_step.dart';
 export 'weather/models/radar_answer.dart';
 export 'weather/models/radar_frame.dart';
 export 'weather/models/route_moment.dart';

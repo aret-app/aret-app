@@ -4,6 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import 'radar.dart';
 import 'time_format.dart';
@@ -49,6 +50,8 @@ class RadarBar extends ConsumerWidget {
                   Text(clock(value.frames[state.index].time), style: theme.textTheme.titleSmall),
                 ],
               ),
+              RainLegend(steps: value.legend),
+              const SizedBox(height: 4),
               if (value.stale)
                 Text(
                   'Outdated: no new radar picture in the last 15 minutes.',
@@ -68,6 +71,42 @@ class RadarBar extends ConsumerWidget {
           ),
           _ => const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
         },
+      ),
+    );
+  }
+}
+
+/// The radar's colours with the rain rate (mm/h) from which each applies, from the backend's answer.
+class RainLegend extends StatelessWidget {
+  const RainLegend({super.key, required this.steps});
+
+  final List<LegendStep> steps;
+
+  static Color _color(LegendStep step) =>
+      Color(int.parse(step.color.substring(1), radix: 16))
+          .withValues(alpha: step.opacity.toDouble());
+
+  static String _rate(num mmH) => mmH == mmH.roundToDouble() ? '${mmH.round()}' : '$mmH';
+
+  @override
+  Widget build(BuildContext context) {
+    final style = Theme.of(context).textTheme.labelSmall;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Row(
+        children: [
+          for (final step in steps)
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(height: 8, color: _color(step)),
+                  Text(_rate(step.fromMmH), style: style),
+                ],
+              ),
+            ),
+          Text(' mm/h', style: style),
+        ],
       ),
     );
   }
