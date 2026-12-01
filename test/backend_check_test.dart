@@ -40,7 +40,7 @@ void main() {
           sessionStoreProvider.overrideWithValue(MemorySessionStore()),
           onPhoneProvider.overrideWithValue(true),
         ],
-        child: const AretApp(initialLocation: '/record'),
+        child: const AretApp(initialLocation: '/me'),
       ),
     );
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));

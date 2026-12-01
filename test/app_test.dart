@@ -39,13 +39,11 @@ void main() {
 
   testWidgets('has the four sections', (tester) async {
     await pumpApp(tester);
-    for (final label in ['Map', 'Plan', 'Record', 'Me']) {
+    for (final label in ['Map', 'Plan', 'Tracks', 'Me']) {
       expect(find.text(label), findsWidgets);
     }
-    // Map and Plan need a platform view for the map, so the test switches to Record
-    await tester.tap(find.text('Record'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('GPS in the background'), findsOneWidget);
+    // Every other section shows a map, which needs a platform view: the test stays on Me
+    expect(find.text('Developer tools'), findsOneWidget);
   });
 
   testWidgets('the backend address can be changed and is remembered', (tester) async {
