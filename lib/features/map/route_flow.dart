@@ -10,7 +10,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 const flowSpacingPx = 60.0;
 
 /// Time for a dot to travel one spacing.
-const flowPeriod = Duration(milliseconds: 1500);
+const flowPeriod = Duration(milliseconds: 2200);
 
 /// Most dots drawn at once; beyond, they are spaced further apart.
 const flowMaxDots = 200;
