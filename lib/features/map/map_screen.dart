@@ -122,6 +122,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     return MapWithPanel(
       map: AretMap(
+        // Which way the open tour goes
+        flow: switch (state.tour?.value?.tour) {
+          final tour? => RouteView.fromTour(tour).lines,
+          null => null,
+        },
         onReady: (layers) async {
           _layers = layers;
           await _draw(ref.read(exploreProvider));

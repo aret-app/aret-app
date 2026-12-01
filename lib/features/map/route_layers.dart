@@ -30,12 +30,13 @@ class RouteLayers {
   static const _places = 'aret-places';
   static const _points = 'aret-points';
   static const _mark = 'aret-mark';
+  static const _flow = 'aret-flow';
 
   /// Adds the sources and layers (once).
   Future<void> install() async {
     if (_installed) return;
     _installed = true;
-    for (final source in [_lines, _places, _points, _mark]) {
+    for (final source in [_lines, _flow, _places, _points, _mark]) {
       await map.addGeoJsonSource(source, _empty);
     }
     await map.addLineLayer(
@@ -58,6 +59,18 @@ class RouteLayers {
         lineJoin: 'round',
         lineCap: 'round',
       ),
+    );
+    // The direction dots: on the route line, under the numbered places
+    await map.addCircleLayer(
+      _flow,
+      _flow,
+      const CircleLayerProperties(
+        circleRadius: 2.6,
+        circleColor: '#ffffff',
+        circleStrokeColor: routeColor,
+        circleStrokeWidth: 0.8,
+      ),
+      enableInteraction: false,
     );
     for (final source in [_places, _points]) {
       await map.addCircleLayer(
@@ -134,6 +147,25 @@ class RouteLayers {
           {
             'type': 'Feature',
             'properties': {'label': start && i == 0 ? 'S' : '${start ? i : i + 1}'},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [p.longitude, p.latitude],
+            },
+          },
+      ],
+    });
+  }
+
+  /// The direction dots (empty to hide them).
+  Future<void> showFlow(List<LatLng> dots) async {
+    if (!_installed) return;
+    await map.setGeoJsonSource(_flow, {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final p in dots)
+          {
+            'type': 'Feature',
+            'properties': <String, Object>{},
             'geometry': {
               'type': 'Point',
               'coordinates': [p.longitude, p.latitude],
@@ -240,7 +272,7 @@ class RouteLayers {
 
   /// Clears everything Aret drew.
   Future<void> clear() async {
-    for (final source in [_lines, _places, _points, _mark]) {
+    for (final source in [_lines, _flow, _places, _points, _mark]) {
       if (_installed) await map.setGeoJsonSource(source, _empty);
     }
   }

@@ -59,8 +59,14 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   @override
   Widget build(BuildContext context) {
     ref.listen(plannerProvider, (_, next) => _draw(next));
+    final planned = ref.watch(plannerProvider);
     return MapWithPanel(
       map: AretMap(
+        // Which way the planned route goes
+        flow: switch (planned.route?.value?.route) {
+          final route? => RouteView.fromPlan(route, title: planned.title).lines,
+          null => null,
+        },
         onReady: (layers) {
           _layers = layers;
           _draw(ref.read(plannerProvider));
