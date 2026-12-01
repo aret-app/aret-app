@@ -28,6 +28,57 @@ flutter run -d web-server --web-hostname 127.0.0.1 --web-port 5600 --dart-define
 ```
 Then open http://127.0.0.1:5600. Or `-d chrome` instead of `-d web-server` (same port and host).
 
+## Run it on an iPhone (against the local stack on your Mac)
+Free: a free Apple ID is enough to install on **your own** iPhone (the app stops opening after 7 days;
+`flutter run` again reinstalls it). TestFlight and the App Store need the paid Apple Developer Program.
+
+**On the Mac, once**
+1. **Xcode.** The App Store only offers the newest Xcode, which may need a newer macOS. On macOS
+   Sequoia 15.6+ use **Xcode 26.3** (the newest that runs there):
+   ```bash
+   brew install xcodesorg/made/xcodes && xcodes install 26.3
+   ```
+   ```bash
+   sudo xcode-select -s /Applications/Xcode-26.3.0.app/Contents/Developer && sudo xcodebuild -runFirstLaunch
+   ```
+   On macOS Tahoe 26.6+, the App Store's Xcode is fine. Then the iOS platform (a few GB):
+   ```bash
+   xcodebuild -downloadPlatform iOS
+   ```
+2. **Signing:** open `ios/Runner.xcworkspace` in Xcode → *Runner* target → *Signing & Capabilities* →
+   *Automatically manage signing*, *Team* → *Add Account…* (your Apple ID) → your *Personal Team*.
+   **Don't commit** what this changes in `ios/Runner.xcodeproj` (your team ID, and Xcode's upgrade of the
+   project format): it is personal to your Mac.
+
+**On the iPhone, once**
+3. Connect it by cable, unlock it, tap *Trust*. **Developer Mode** appears only after Xcode has seen the
+   phone (*Window → Devices and Simulators*): then *Settings → Privacy & Security* → (bottom)
+   *Developer Mode* → on → restart → *Turn On*. Switch it off any time in the same place.
+
+**Every time**
+4. The stack listens only on the Mac itself (`127.0.0.1:8080`). Open it to your Wi-Fi **while you test**,
+   in its own terminal (stop with Ctrl+C; anyone on the same Wi-Fi can reach your dev stack meanwhile, so
+   only on a trusted network):
+   ```bash
+   socat TCP-LISTEN:8090,fork,reuseaddr TCP:127.0.0.1:8080
+   ```
+5. Run it (phone connected and unlocked; `flutter devices` lists its id):
+   ```bash
+   flutter run -d <device id> --dart-define-from-file=config/dev.json
+   ```
+6. First launch: *Untrusted Developer* → *Settings → General → VPN & Device Management* → your Apple ID →
+   *Trust*, then run again. Allow **local network** when asked.
+7. In the app: **Me → Developer tools** → backend address `http://<your Mac's Wi-Fi address>:8090`
+   (`ipconfig getifaddr en0`) → *Use this address* → *Check services*. Read emailed codes in Mailpit on the
+   Mac (http://127.0.0.1:8025): the bridge doesn't open Mailpit to the phone.
+
+The dev build's `Info.plist` allows plain HTTP **only to local addresses** (`NSAllowsLocalNetworking`) and
+says why it uses the local network; everything on the internet stays HTTPS. On the phone, login uses
+Kratos's native flows (session token in the Keychain).
+
+**A Mac with 8 GB of RAM** is tight for Xcode, Docker and a browser together: close the browser during the
+first build, and give Colima 3 GB (`colima stop && colima start --memory 3`; the stack uses about 1 GB).
+
 ## Everyday commands
 ```bash
 flutter test                  # tests
