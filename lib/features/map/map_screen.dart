@@ -22,7 +22,6 @@ import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
 import 'explore.dart';
 import 'layers_button.dart';
-import 'map_layers.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
 import 'route_flow.dart';
@@ -84,41 +83,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// Shows or hides the relief and the pre-built routes.
-  Future<void> _applyLayers(MapLayers switches) async {
-    final layers = _layers;
-    if (layers == null) return;
-    await layers.setVisible(RouteLayers.reliefLayers, switches.relief);
-    await layers.setVisible(RouteLayers.routeLayers, switches.routes);
-  }
-
-  /// Loads new radar frames into the map, or shows another frame.
-  Future<void> _applyRadar(RadarState? before, RadarState now) async {
-    final layers = _layers;
-    if (layers == null) return;
-    final answer = now.answer?.value;
-    if (answer == null) {
-      if (before?.answer?.value != null) await layers.clearRadar();
-      return;
-    }
-    if (before?.answer?.value != answer) {
-      final base = ref.read(apiBaseUrlProvider);
-      await layers.setRadarFrames(
-        [for (final frame in answer.frames) '$base/api/weather/${frame.tiles}'],
-        minZoom: answer.minZoom,
-        maxZoom: answer.maxZoom,
-        bounds: [for (final b in answer.bounds) b.toDouble()],
-        attribution: '${answer.data.attribution} (${answer.data.license})',
-      );
-    }
-    await layers.showRadarFrame(now.index);
-  }
-
   @override
   Widget build(BuildContext context) {
     ref.listen(exploreProvider, (_, next) => _draw(next));
-    ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
-    ref.listen(radarProvider, _applyRadar);
     final state = ref.watch(exploreProvider);
     final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     return MapWithPanel(
@@ -135,8 +102,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         onReady: (layers) async {
           _layers = layers;
           await _draw(ref.read(exploreProvider));
-          await _applyLayers(ref.read(mapLayersProvider));
-          await _applyRadar(null, ref.read(radarProvider));
         },
       ),
       overlay: SafeArea(
