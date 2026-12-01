@@ -1,0 +1,57 @@
+import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/features/route/elevation_chart.dart';
+import 'package:aret/features/route/route_card.dart';
+import 'package:aret/features/route/route_view.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_api.dart';
+
+void main() {
+  testWidgets('the card shows the route\'s data and marks spots on the map', (tester) async {
+    final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);
+    final marked = <LatLng?>[];
+    var gpx = 0;
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RouteCard(
+              route: route,
+              credit: '© OpenStreetMap contributors (ODbL-1.0)',
+              onMark: marked.add,
+              onGpx: () => gpx++,
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text(route.title), findsOneWidget);
+    expect(find.textContaining('⏱ 5 h 30 · 8.0 km'), findsOneWidget);
+    expect(find.text('Difficulty along the way'), findsOneWidget);
+    expect(find.byType(ElevationChart), findsOneWidget);
+    expect(find.text('Climbs and descents'), findsOneWidget);
+    expect(find.text('Rifugio Enrico Rossi'), findsOneWidget);
+    expect(find.text('© OpenStreetMap contributors (ODbL-1.0)'), findsOneWidget);
+
+    await tester.tap(find.text('Rifugio Enrico Rossi'));
+    expect(marked.last, isNotNull);
+
+    // Touching the chart marks the spot, letting go clears it
+    final chart = tester.getRect(find.byType(ElevationChart));
+    final gesture = await tester.startGesture(chart.center);
+    await gesture.moveBy(const Offset(40, 0));
+    expect(marked.last, isNotNull);
+    await gesture.up();
+    expect(marked.last, isNull);
+
+    await tester.tap(find.text('GPX'));
+    expect(gpx, 1);
+  });
+}

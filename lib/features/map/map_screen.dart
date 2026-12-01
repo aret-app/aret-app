@@ -1,29 +1,26 @@
-/// The map: Aret's own tiles of the pilot region, relief and pre-built routes, with place search.
+/// The map: find a place, see the tours to it from car parks and villages, open one.
 library;
 
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/map_with_panel.dart';
 import '../../app/providers.dart';
+import '../../app/save_file.dart';
+import '../plan/planner.dart';
+import '../route/credit.dart';
+import '../route/format.dart';
+import '../route/route_card.dart';
+import '../route/route_view.dart';
+import 'aret_map.dart';
+import 'explore.dart';
 import 'place_icons.dart';
-
-/// The map style (as in the backend's test console): our vector tiles from aret-tiles.pages.dev,
-/// TINITALY relief and the pre-built routes in one colour.
-const mapStyle = 'assets/map/style.json';
-
-/// The pilot region (aret-maps `config/pilot-region.env`): the map stays inside it.
-final pilotBounds = LatLngBounds(
-  southwest: const LatLng(43.38, 9.29),
-  northeast: const LatLng(44.45, 11.38),
-);
-
-/// Waymark red, as the routes on the map.
-const _highlight = '#d7301f';
+import 'place_search_field.dart';
+import 'route_layers.dart';
 
 /// The map section.
 class MapScreen extends ConsumerStatefulWidget {
@@ -34,155 +31,249 @@ class MapScreen extends ConsumerStatefulWidget {
 }
 
 class _MapScreenState extends ConsumerState<MapScreen> {
-  MapLibreMapController? _map;
-  final _query = TextEditingController();
-  Timer? _debounce;
-  List<PlaceHit> _results = const [];
-  String? _error;
+  RouteLayers? _layers;
 
-  @override
-  void dispose() {
-    _debounce?.cancel();
-    _query.dispose();
-    super.dispose();
-  }
+  LatLng _at(List<num> position) => LatLng(position[1].toDouble(), position[0].toDouble());
 
-  void _onQueryChanged(String text) {
-    _debounce?.cancel();
-    if (text.trim().length < 2) {
-      setState(() {
-        _results = const [];
-        _error = null;
-      });
-      return;
+  /// Draws what the state shows: tours in their colours, or one tour with its places.
+  Future<void> _draw(ExploreState state) async {
+    final layers = _layers;
+    if (layers == null) return;
+    final place = state.place;
+    // The place itself is a plain dot; numbers are for places along a route
+    await layers.mark(state.tour == null && place != null ? _at(place.position) : null);
+    final tour = state.tour?.value?.tour;
+    final tours = state.tours?.value?.tours;
+    if (tour != null) {
+      final route = RouteView.fromTour(tour);
+      await layers.showLines([(lines: route.lines, color: routeColor)]);
+      await layers.showPlaces([for (final p in route.placesPassed) _at(p.position)]);
+      await layers.fit(route.lines.expand((line) => line));
+    } else if (tours != null) {
+      await layers.showLines([
+        for (final (i, t) in tours.indexed)
+          (
+            lines: [
+              for (final line in t.geometry.coordinates) [for (final c in line) _at(c)],
+            ],
+            color: tourColors[i % tourColors.length],
+          ),
+      ]);
+      await layers.showPlaces([]);
+      await layers.fit([
+        for (final t in tours)
+          for (final line in t.geometry.coordinates)
+            for (final c in line) _at(c),
+      ]);
+    } else {
+      await layers.showLines([]);
+      await layers.showPlaces([]);
+      if (place != null) {
+        await layers.map.animateCamera(CameraUpdate.newLatLngZoom(_at(place.position), 13));
+      }
     }
-    _debounce = Timer(const Duration(milliseconds: 300), () => _search(text.trim()));
-  }
-
-  Future<void> _search(String text) async {
-    try {
-      final answer = await ref.read(aretApiProvider).places.searchPlaces(q: text, limit: 8);
-      // Only the answer to what is typed now
-      if (!mounted || _query.text.trim() != text) return;
-      setState(() {
-        _results = answer.places;
-        _error = answer.places.isEmpty ? 'Nothing found for "$text".' : null;
-      });
-    } on Exception catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _results = const [];
-        _error = describeApiError(error);
-      });
-    }
-  }
-
-  Future<void> _show(PlaceHit place) async {
-    FocusScope.of(context).unfocus();
-    setState(() {
-      _results = const [];
-      _query.text = place.name ?? place.id;
-    });
-    final map = _map;
-    if (map == null) return;
-    final at = LatLng(place.position[1].toDouble(), place.position[0].toDouble());
-    await map.clearCircles();
-    await map.addCircle(
-      CircleOptions(
-        geometry: at,
-        circleRadius: 8,
-        circleColor: _highlight,
-        circleStrokeColor: '#ffffff',
-        circleStrokeWidth: 2,
-      ),
-    );
-    await map.animateCamera(CameraUpdate.newLatLngZoom(at, 13));
-  }
-
-  void _clear() {
-    _query.clear();
-    _onQueryChanged('');
-    _map?.clearCircles();
   }
 
   @override
   Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        MapLibreMap(
-          styleString: mapStyle,
-          initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
-          cameraTargetBounds: CameraTargetBounds(pilotBounds),
-          minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
-          onMapCreated: (map) => _map = map,
-        ),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SearchBar(
-                      controller: _query,
-                      hintText: 'Search peaks, huts, passes, villages',
-                      leading: const Icon(Icons.search),
-                      trailing: [
-                        if (_query.text.isNotEmpty)
-                          IconButton(
-                            tooltip: 'Clear',
-                            icon: const Icon(Icons.close),
-                            onPressed: _clear,
-                          ),
-                      ],
-                      onChanged: _onQueryChanged,
-                    ),
-                    if (_error != null)
-                      Card(
-                        child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
-                      ),
-                    if (_results.isNotEmpty) _Results(places: _results, onSelected: _show),
-                  ],
-                ),
-              ),
+    ref.listen(exploreProvider, (_, next) => _draw(next));
+    final state = ref.watch(exploreProvider);
+    return MapWithPanel(
+      map: AretMap(
+        onReady: (layers) {
+          _layers = layers;
+          _draw(ref.read(exploreProvider));
+        },
+      ),
+      overlay: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 520),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: PlaceSearchField(onSelected: ref.read(exploreProvider.notifier).select),
             ),
           ),
+        ),
+      ),
+      panel: state.place == null ? null : _panel(state),
+    );
+  }
+
+  Widget _panel(ExploreState state) {
+    final tour = state.tour;
+    if (tour != null) return _TourPanel(tour: tour, onMark: (spot) => _layers?.mark(spot));
+    final tours = state.tours;
+    if (tours != null) return _ToursPanel(place: state.place!, tours: tours);
+    return _PlacePanel(place: state.place!);
+  }
+}
+
+/// A found place: what it is, and what to do with it.
+class _PlacePanel extends ConsumerWidget {
+  const _PlacePanel({required this.place});
+
+  final PlaceHit place;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final explore = ref.read(exploreProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Icon(placeIcon(place.kind)),
+            const SizedBox(width: 8),
+            Expanded(child: Text(place.name ?? place.id, style: theme.textTheme.titleLarge)),
+            IconButton(tooltip: 'Close', icon: const Icon(Icons.close), onPressed: explore.clear),
+          ],
+        ),
+        Text([place.kind, if (place.ele != null) metresText(place.ele!)].join(' · ')),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            FilledButton.icon(
+              onPressed: explore.loadTours,
+              icon: const Icon(Icons.hiking),
+              label: const Text('Tours to here'),
+            ),
+            OutlinedButton.icon(
+              onPressed: () {
+                ref
+                    .read(plannerProvider.notifier)
+                    .add(
+                      PlanPoint(
+                        place.name ?? place.id,
+                        LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
+                      ),
+                    );
+                context.go('/plan');
+              },
+              icon: const Icon(Icons.add_location_alt),
+              label: const Text('Add to plan'),
+            ),
+          ],
         ),
       ],
     );
   }
 }
 
-/// The places found, best first: name, kind and elevation.
-class _Results extends StatelessWidget {
-  const _Results({required this.places, required this.onSelected});
+/// The tours to a place, each in its colour on the map.
+class _ToursPanel extends ConsumerWidget {
+  const _ToursPanel({required this.place, required this.tours});
 
-  final List<PlaceHit> places;
-  final ValueChanged<PlaceHit> onSelected;
+  final PlaceHit place;
+  final AsyncValue<ToursAnswer> tours;
 
   @override
-  Widget build(BuildContext context) {
-    return Card(
-      clipBehavior: Clip.antiAlias,
-      child: ListView(
-        shrinkWrap: true,
-        padding: EdgeInsets.zero,
-        children: [
-          for (final place in places)
-            ListTile(
-              leading: Icon(placeIcon(place.kind)),
-              title: Text(place.name ?? place.id),
-              subtitle: Text(
-                [place.kind, if (place.ele != null) '${place.ele!.round()} m'].join(' · '),
-              ),
-              onTap: () => onSelected(place),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final explore = ref.read(exploreProvider.notifier);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            IconButton(
+              tooltip: 'Back',
+              icon: const Icon(Icons.arrow_back),
+              onPressed: () => explore.select(place),
             ),
-        ],
-      ),
+            Expanded(
+              child: Text('Tours to ${place.name ?? place.id}', style: theme.textTheme.titleLarge),
+            ),
+          ],
+        ),
+        switch (tours) {
+          AsyncData(:final value) when value.tours.isEmpty => const Padding(
+            padding: EdgeInsets.all(8),
+            child: Text('No tours from a car park or village reach this place.'),
+          ),
+          AsyncData(:final value) => Column(
+            children: [
+              for (final (i, tour) in value.tours.indexed)
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    radius: 14,
+                    backgroundColor: _color(tourColors[i % tourColors.length]),
+                    child: Text('${i + 1}', style: const TextStyle(color: Colors.white)),
+                  ),
+                  title: Text(tour.title),
+                  subtitle: Text(
+                    [
+                      '⏱ ${hoursMinutes(tour.durationMin)}',
+                      km(tour.lengthM),
+                      '↗ ${metresText(tour.ascentM)}',
+                      tour.difficulty,
+                      if (tour.shape == TourShape.loop) 'loop' else 'out & back',
+                    ].join(' · '),
+                  ),
+                  onTap: () => explore.openTour(tour),
+                ),
+              Text(
+                '${value.data.attribution} (${value.data.license}) · times DIN 33466, no breaks',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
+          ),
+          AsyncError(:final error) => Text(describeApiError(error)),
+          _ => const LinearProgressIndicator(),
+        },
+      ],
+    );
+  }
+
+  static Color _color(String hex) => Color(int.parse('FF${hex.substring(1)}', radix: 16));
+}
+
+/// One tour's detail card.
+class _TourPanel extends ConsumerWidget {
+  const _TourPanel({required this.tour, required this.onMark});
+
+  final AsyncValue<TourDetailAnswer> tour;
+  final ValueChanged<LatLng?> onMark;
+
+  Future<void> _gpx(BuildContext context, WidgetRef ref, TourDetailAnswer answer) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final bytes = await ref
+          .read(aretApiProvider)
+          .tours
+          .tourGpx(to: answer.place.id, from: answer.tour.start.id);
+      await saveFile(bytes, name: gpxFileName(answer.tour.title), mimeType: 'application/gpx+xml');
+    } on Exception catch (error) {
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextButton.icon(
+          onPressed: ref.read(exploreProvider.notifier).closeTour,
+          icon: const Icon(Icons.arrow_back),
+          label: const Text('All tours'),
+        ),
+        switch (tour) {
+          AsyncData(:final value) => RouteCard(
+            route: RouteView.fromTour(value.tour),
+            credit: routeCredit(value.data),
+            onMark: onMark,
+            onGpx: () => _gpx(context, ref, value),
+          ),
+          AsyncError(:final error) => Text(describeApiError(error)),
+          _ => const LinearProgressIndicator(),
+        },
+      ],
     );
   }
 }
