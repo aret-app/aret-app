@@ -1,4 +1,5 @@
-/// The hiker's tracks on Aret's server (tracks-svc): the list, one track, GPX in and out.
+/// The hiker's tracks on Aret's server (tracks-svc): the list and one track. Tracks come from
+/// recording in the app (GPX files are not imported or exported by hikers).
 library;
 
 import 'dart:async';
@@ -6,7 +7,6 @@ import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:uuid/uuid.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/providers.dart';
@@ -102,19 +102,6 @@ class Tracks extends Notifier<TracksState> {
 
   /// Back to the list.
   void close() => state = state.copyWith(open: () => null);
-
-  /// Uploads a GPX file as a new track (id made here, so a retry never duplicates it), then
-  /// opens it. The title is the file's name without `.gpx`.
-  Future<void> importGpx(String fileName, List<int> bytes) async {
-    final id = const Uuid().v7();
-    final title = fileName.replaceAll(RegExp(r'\.gpx$', caseSensitive: false), '');
-    await _api.tracks.importGpx(id: id, title: title, body: bytes);
-    await refresh();
-    await open(id);
-  }
-
-  /// A track as GPX 1.1.
-  Future<List<int>> exportGpx(String id) => _api.tracks.exportGpx(id: id);
 }
 
 /// A track's points as a line for the map.

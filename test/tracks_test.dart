@@ -54,8 +54,6 @@ void main() {
           ],
         },
       ),
-      '/api/tracks/v1/tracks/gpx': (request) =>
-          (status: 201, body: summary(request.uri.queryParameters['id']!, 'Sentiero', '10-10')),
     });
     container = ProviderContainer(
       overrides: [
@@ -106,25 +104,6 @@ void main() {
     expect(trackStats(track), contains('recorded 3 h 30 · 8.1 km · ↗ 841 m · ↘ 845 m · 3 points'));
     tracks().close();
     expect(state().open, isNull);
-  });
-
-  test('importing a GPX file: a new id, the file name as title, then it opens', () async {
-    container.listen(tracksProvider, (_, _) {});
-    await container.read(accountProvider.future);
-    await container.read(accountProvider.notifier).login('mario', 'right-password');
-    await settle();
-    await tracks()
-        .importGpx('Sentiero del Pizzo.GPX', '<gpx/>'.codeUnits)
-        .catchError((_) {}); // the fake has no detail for the new id: opening it fails
-    final upload = kratos.api.requests.firstWhere((r) => r.path == '/api/tracks/v1/tracks/gpx');
-    expect(upload.method, 'POST');
-    expect(upload.uri.queryParameters['title'], 'Sentiero del Pizzo');
-    expect(
-      upload.uri.queryParameters['id'],
-      matches(RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$')),
-      reason: 'a UUID v7, made on the device',
-    );
-    expect(upload.headers['Authorization'], startsWith('Bearer '));
   });
 
   test('only tracks and account calls carry the login', () {

@@ -2,7 +2,6 @@
 /// comes after the background-location spike (ADR-0022) and will save here.
 library;
 
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -11,7 +10,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/map_with_panel.dart';
-import '../../app/save_file.dart';
 import '../account/account.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
@@ -118,8 +116,8 @@ class TracksPanel extends ConsumerWidget {
           Text('Your tracks', style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           const Text(
-            'Log in to keep your hikes on Aret\'s server: import GPX files now; recording on '
-            'the phone comes next.',
+            'Log in to keep your hikes on Aret\'s server. Recording hikes on the phone comes '
+            'next.',
           ),
           const SizedBox(height: 12),
           FilledButton(onPressed: () => context.go('/me/login'), child: const Text('Log in')),
@@ -136,21 +134,6 @@ class TracksPanel extends ConsumerWidget {
 class _TracksList extends ConsumerWidget {
   const _TracksList();
 
-  Future<void> _import(BuildContext context, WidgetRef ref) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final files = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: const ['gpx'],
-    );
-    if (files.isEmpty) return;
-    final file = files.first;
-    try {
-      await ref.read(tracksProvider.notifier).importGpx(file.name, await file.readAsBytes());
-    } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -159,26 +142,14 @@ class _TracksList extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          children: [
-            Expanded(child: Text('Your tracks', style: theme.textTheme.titleLarge)),
-            FilledButton.tonalIcon(
-              onPressed: () => _import(context, ref),
-              icon: const Icon(Icons.upload_file),
-              label: const Text('Import GPX'),
-            ),
-          ],
-        ),
+        Text('Your tracks', style: theme.textTheme.titleLarge),
         Text(
           'Recording hikes on the phone comes after testing GPS in the background.',
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
         if (state.items.isEmpty && state.list is AsyncData)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: Text('No tracks yet: import a GPX file of a hike.'),
-          ),
+          const Padding(padding: EdgeInsets.symmetric(vertical: 12), child: Text('No tracks yet.')),
         for (final track in state.items)
           ListTile(
             contentPadding: EdgeInsets.zero,
@@ -217,20 +188,6 @@ class _TrackDetailPanel extends ConsumerWidget {
   final AsyncValue<TrackDetail> track;
   final ValueChanged<LatLng?> onMark;
 
-  Future<void> _export(BuildContext context, WidgetRef ref, TrackDetail track) async {
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final bytes = await ref.read(tracksProvider.notifier).exportGpx(track.id);
-      await saveFile(
-        bytes,
-        name: gpxFileName(track.title.isEmpty ? 'track ${track.id}' : track.title),
-        mimeType: 'application/gpx+xml',
-      );
-    } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
-    }
-  }
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -246,20 +203,9 @@ class _TrackDetailPanel extends ConsumerWidget {
           AsyncData(:final value) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      value.title.isEmpty ? 'Untitled hike' : value.title,
-                      style: theme.textTheme.titleLarge,
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () => _export(context, ref, value),
-                    icon: const Icon(Icons.download),
-                    label: const Text('GPX'),
-                  ),
-                ],
+              Text(
+                value.title.isEmpty ? 'Untitled hike' : value.title,
+                style: theme.textTheme.titleLarge,
               ),
               Text(trackStats(value)),
               if (value.points.length >= 2) ...[

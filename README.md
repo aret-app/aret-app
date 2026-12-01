@@ -137,10 +137,9 @@ config/                     dev and prod build settings
     old). Web: Kratos browser flows (session cookie, CSRF); phones: native flows (session token in the
     Keychain/Keystore). Codes arrive in Mailpit locally (http://127.0.0.1:8025);
   - developer tools (backend address, service health, session JWT).
-  - **tracks** (signed in): your hikes on Aret's server, newest first with *Load more*; **Import GPX**
-    (the app makes each track's id, so a retried upload never duplicates it); a track on the map with its
-    direction dots and steepness chart; **Export GPX**. Recording on the phone comes after the
-    background-GPS spike.
+  - **tracks** (signed in): your hikes on Aret's server, newest first with *Load more*; a track on the
+    map with its direction dots and steepness chart. Tracks will come from recording on the phone (after
+    the background-GPS spike); hikers don't import or export GPX files.
 - **Next:** a pre-built route's details on tap; the request log in the developer tools.
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.
