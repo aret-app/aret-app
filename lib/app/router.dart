@@ -8,7 +8,7 @@ import '../features/account/account_forms.dart';
 import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
-import '../features/record/record_screen.dart';
+import '../features/tracks/tracks_screen.dart';
 
 /// One section of the app.
 class Section {
@@ -35,13 +35,7 @@ class Section {
 final sections = <Section>[
   Section('/map', 'Map', Icons.map_outlined, Icons.map, MapScreen.new),
   Section('/plan', 'Plan', Icons.route_outlined, Icons.route, PlanScreen.new),
-  Section(
-    '/record',
-    'Record',
-    Icons.fiber_manual_record_outlined,
-    Icons.fiber_manual_record,
-    RecordScreen.new,
-  ),
+  Section('/tracks', 'Tracks', Icons.timeline_outlined, Icons.timeline, TracksScreen.new),
   Section(
     '/me',
     'Me',

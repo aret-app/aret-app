@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/generated/aret_api.dart';
+import '../features/account/account.dart';
 import 'config.dart';
 
 /// The build configuration.
@@ -60,5 +61,24 @@ final dioProvider = Provider<Dio>((ref) {
   return dio;
 });
 
-/// The Aret API, generated from the backend's OpenAPI contract.
-final aretApiProvider = Provider<AretApi>((ref) => AretApi(ref.watch(dioProvider)));
+/// Whether a call to [path] needs the hiker's login: their tracks and their account.
+bool needsLogin(String path) =>
+    path.startsWith('/api/tracks/') || path.startsWith('/api/identity/');
+
+/// The Aret API, generated from the backend's OpenAPI contract. Calls that need a login carry
+/// the session JWT (10 minutes, renewed by the account).
+final aretApiProvider = Provider<AretApi>((ref) {
+  final dio = ref.watch(dioProvider);
+  final login = InterceptorsWrapper(
+    onRequest: (options, handler) async {
+      if (needsLogin(options.path) && !options.headers.containsKey('Authorization')) {
+        final token = await ref.read(accountProvider.notifier).jwt();
+        if (token != null) options.headers['Authorization'] = 'Bearer $token';
+      }
+      handler.next(options);
+    },
+  );
+  dio.interceptors.add(login);
+  ref.onDispose(() => dio.interceptors.remove(login));
+  return AretApi(dio);
+});
