@@ -1,0 +1,12 @@
+# API client generated from the backend's OpenAPI contract (ADR-0022): never edit lib/api/generated
+# by hand. Update with tool/update_api.sh (copies aret-backend/openapi/aret.json, regenerates).
+swagger_parser:
+  schema_path: api/aret.json
+  output_directory: lib/api/generated
+  generation:
+    root_api_class_name: AretApi
+    http_client: dio
+    serializer: plain
+    # New enum values from the backend must not crash older apps
+    unknown_enum_values: preserve
+    page_width: 100

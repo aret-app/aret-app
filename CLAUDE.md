@@ -1,0 +1,35 @@
+# aret-app — rules for Claude Code and other AI assistants
+
+Read [README.md](README.md), ADR-0022 (Flutter client) and the architecture spec
+(https://github.com/aret-app/aret-docs/blob/main/docs/architecture.md) before changing code.
+
+## Scope
+This repository is the **client**. Backend code belongs in aret-backend, map data and styles in aret-maps,
+documentation and ADRs in aret-docs. Never copy frontend code into the backend or the reverse.
+
+## Dart and Flutter
+- Follow **Effective Dart**; `flutter analyze` must report no issues (`analysis_options.yaml`), page width 100.
+- Material comes from `package:material_ui/material_ui.dart` (Flutter 3.50), not `package:flutter/material.dart`.
+- State with **Riverpod** (providers in `lib/app/providers.dart` or next to their feature), navigation with
+  **go_router** (`lib/app/router.dart`). One folder per section under `lib/features/`.
+- **The API client is generated** (`lib/api/generated/`): never edit it; run `tool/update_api.sh`.
+- Show API failures with `describeApiError` (the problem+json `detail`).
+- Doc comments (`///`) on public declarations; comments must add information.
+- Web: only packages that work with WebAssembly (`package:web`, never `dart:html`).
+
+## Product rules (from the backend and the ADRs)
+- **Numbers and data only** on route and tour cards: no generated text.
+- **Weather wording is a safety rule:** "rain likely", "storm risk", with the forecast's time; never imply
+  it will stay dry. Always show the data's credit (OpenStreetMap, TINITALY, Radar-DPC, Open-Meteo).
+- **No springs or drinking water** anywhere.
+- Privacy: personal data stays on the device unless the user uploads it; the pace factor is computed on the
+  phone from the user's own tracks.
+
+## Checks before every pull request
+```bash
+dart run swagger_parser --check
+dart format --output=none --set-exit-if-changed lib/app lib/features lib/main.dart test
+flutter analyze
+flutter test
+```
+Report honestly which you actually ran. Never commit secrets, signing keys or real personal tracks.

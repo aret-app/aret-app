@@ -1,0 +1,52 @@
+/// The root widget.
+library;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'providers.dart';
+import 'router.dart';
+import 'theme.dart';
+
+/// Aret, as one app for every platform.
+class AretApp extends ConsumerStatefulWidget {
+  const AretApp({super.key, this.initialLocation = '/map'});
+
+  /// Where the app opens (tests open other sections).
+  final String initialLocation;
+
+  @override
+  ConsumerState<AretApp> createState() => _AretAppState();
+}
+
+class _AretAppState extends ConsumerState<AretApp> {
+  late final GoRouter _router = buildRouter(initialLocation: widget.initialLocation);
+
+  @override
+  void dispose() {
+    _router.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final config = ref.watch(appConfigProvider);
+    return MaterialApp.router(
+      title: config.appName,
+      theme: lightTheme(),
+      darkTheme: darkTheme(),
+      routerConfig: _router,
+      // A corner banner so a dev build is never mistaken for the real app
+      debugShowCheckedModeBanner: false,
+      builder: (context, child) => config.isDev
+          ? Banner(
+              message: 'DEV',
+              location: BannerLocation.topEnd,
+              color: Colors.deepOrange,
+              child: child,
+            )
+          : child!,
+    );
+  }
+}

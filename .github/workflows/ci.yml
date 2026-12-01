@@ -1,0 +1,28 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      # The generated client matches api/aret.json (run tool/update_api.sh after changing it)
+      - run: dart run swagger_parser --check
+      - run: dart format --output=none --set-exit-if-changed lib/app lib/features lib/main.dart test
+      - run: flutter analyze
+      - run: flutter test
+      # The production web build, as WebAssembly
+      - run: flutter build web --wasm --dart-define-from-file=config/prod.json
