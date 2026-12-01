@@ -75,7 +75,9 @@ Free: a free Apple ID is enough to install on **your own** iPhone (the app stops
    ```
 6. First launch: *Untrusted Developer* → *Settings → General → VPN & Device Management* → your Apple ID →
    *Trust*, then run again. Allow **local network** when asked.
-7. In the app: **Me → Developer tools** → backend address `http://<your Mac's Wi-Fi address>:8090`
+7. The dev build starts on `127.0.0.1:8080`, which on a phone is the phone itself: a banner says the backend
+   can't be reached, with **Set address**. In **Me → Developer tools** → backend address
+   `http://<your Mac's Wi-Fi address>:8090`
    (`ipconfig getifaddr en0`) → *Use this address* → *Check services*. Read emailed codes in Mailpit on the
    Mac (http://127.0.0.1:8025): the bridge doesn't open Mailpit to the phone.
 
