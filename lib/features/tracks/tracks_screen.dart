@@ -123,8 +123,8 @@ class TracksPanel extends ConsumerWidget {
           const SizedBox(height: 8),
           Text(
             context.words(
-              'Log in to see tracks saved on ARET’s server.',
-              'Accedi per vedere le tracce salvate sul server ARET.',
+              'Log in to see your saved hikes. GPS recording is not available yet.',
+              'Accedi per vedere le tue escursioni salvate. La registrazione GPS non è ancora disponibile.',
             ),
           ),
           const SizedBox(height: 12),
@@ -169,7 +169,20 @@ class _TracksList extends ConsumerWidget {
         if (state.items.isEmpty && state.list is AsyncData)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(context.words('No tracks yet.', 'Nessuna attività.')),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.words('No tracks yet.', 'Nessuna attività.')),
+                const SizedBox(height: 4),
+                Text(
+                  context.words(
+                    'GPS recording is not available yet.',
+                    'La registrazione GPS non è ancora disponibile.',
+                  ),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
           ),
         for (final track in state.items)
           ListTile(

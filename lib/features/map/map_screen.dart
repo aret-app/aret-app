@@ -161,6 +161,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     children: [
                       Expanded(
                         child: PlaceSearchField(
+                          hint: context.words('Search for a destination', 'Cerca una meta'),
                           onSelected: ref.read(exploreProvider.notifier).select,
                         ),
                       ),
@@ -351,6 +352,7 @@ class _ToursPanel extends ConsumerWidget {
                         context.words('out & back', 'andata e ritorno'),
                     ].join(' · '),
                   ),
+                  trailing: const Icon(Icons.chevron_right),
                   onTap: () => explore.openTour(tour),
                 ),
               Text(
@@ -427,9 +429,11 @@ class _TourPanel extends ConsumerWidget {
                 credit: routeCredit(value.data, italian: context.italian),
                 onMark: onMark,
                 onGpx: () => _gpx(context, ref, value),
+                weather: RainAlongTheWay(
+                  key: ValueKey(value.tour.id),
+                  route: RouteView.fromTour(value.tour),
+                ),
               ),
-              const Divider(height: 32),
-              RainAlongTheWay(key: ValueKey(value.tour.id), route: RouteView.fromTour(value.tour)),
             ],
           ),
           AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),

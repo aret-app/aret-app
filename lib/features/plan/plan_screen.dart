@@ -166,8 +166,23 @@ class _PlannerPanel extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 8),
+        if (!state.canPlan) ...[
+          Text(
+            points.isEmpty
+                ? context.words(
+                    'Add a start and a destination: search a place or pick on the map.',
+                    'Aggiungi partenza e arrivo. Cerca un luogo o sceglilo sulla mappa.',
+                  )
+                : context.words('Add one more point.', 'Aggiungi un altro punto.'),
+          ),
+          const SizedBox(height: 8),
+        ],
         PlaceSearchField(
-          hint: context.words('Add a place', 'Aggiungi una località'),
+          hint: points.isEmpty
+              ? context.words('Search for a start', 'Cerca la partenza')
+              : points.length == 1
+              ? context.words('Search for a destination', 'Cerca l’arrivo')
+              : context.words('Add a place', 'Aggiungi una località'),
           clearOnSelect: true,
           onSelected: (place) => planner.add(
             PlanPoint(
@@ -269,16 +284,7 @@ class _PlannerPanel extends ConsumerWidget {
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
-        if (!state.canPlan)
-          Text(
-            points.isEmpty
-                ? context.words(
-                    'Add a start and a destination: search a place or pick on the map.',
-                    'Aggiungi partenza e arrivo. Cerca un luogo o sceglilo sulla mappa.',
-                  )
-                : context.words('Add one more point.', 'Aggiungi un altro punto.'),
-          )
-        else
+        if (state.canPlan)
           switch (state.route) {
             AsyncData(:final value) => Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -288,12 +294,11 @@ class _PlannerPanel extends ConsumerWidget {
                   credit: routeCredit(value.data, italian: context.italian),
                   onMark: onMark,
                   onGpx: () => _gpx(context, ref, title),
-                ),
-                const Divider(height: 32),
-                RainAlongTheWay(
-                  // A new route starts a new check
-                  key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
-                  route: RouteView.fromPlan(value.route, title: title),
+                  weather: RainAlongTheWay(
+                    // A new route starts a new check
+                    key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
+                    route: RouteView.fromPlan(value.route, title: title),
+                  ),
                 ),
               ],
             ),

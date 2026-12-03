@@ -89,7 +89,7 @@ class _Shell extends StatelessWidget {
   Widget build(BuildContext context) {
     String label(Section section) => switch (section.path) {
       '/map' => context.words('Map', 'Mappa'),
-      '/plan' => context.words('Plan', 'Piano'),
+      '/plan' => context.words('Plan', 'Pianifica'),
       '/tracks' => context.words('Tracks', 'Attività'),
       _ => context.words('Me', 'Profilo'),
     };
