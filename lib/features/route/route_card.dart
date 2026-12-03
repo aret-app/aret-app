@@ -64,7 +64,42 @@ class RouteCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 4),
-        Text(stats(route)),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          children: [
+            Chip(label: Text(route.difficulty ?? 'not graded')),
+            Chip(label: Text(route.shape)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 24,
+          runSpacing: 12,
+          children: [
+            for (final (label, value) in [
+              ('Distance', km(route.lengthM)),
+              ('Ascent', metresText(route.ascentM)),
+              ('Est. time', hoursMinutes(route.durationMin)),
+            ])
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(value, style: theme.textTheme.titleLarge),
+                  Text(label, style: theme.textTheme.labelMedium),
+                ],
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          [
+            'Descent ${metresText(route.descentM)}',
+            if (route.highest != null) 'Highest ${metresText(route.highest!.ele)}',
+            if (route.lowest != null) 'Lowest ${metresText(route.lowest!.ele)}',
+          ].join(' · '),
+        ),
         if (grades.isNotEmpty) ...[
           const SizedBox(height: 8),
           Wrap(
@@ -125,8 +160,8 @@ class RouteCard extends StatelessWidget {
               showCheckboxColumn: false,
               columnSpacing: 16,
               headingRowHeight: 32,
-              dataRowMinHeight: 32,
-              dataRowMaxHeight: 40,
+              dataRowMinHeight: 48,
+              dataRowMaxHeight: double.infinity,
               columns: const [
                 DataColumn(label: Text('')),
                 DataColumn(label: Text('From')),

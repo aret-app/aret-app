@@ -5,6 +5,7 @@
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
 import 'package:aret/app/providers.dart';
+import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
@@ -24,16 +25,21 @@ void main() {
   void atEverySize(String name, Future<void> Function(WidgetTester tester) body) {
     for (final size in sizes) {
       for (final scale in textScales) {
-        testWidgets('$name at ${size.width.round()}×${size.height.round()}, text ×$scale', (
-          tester,
-        ) async {
-          tester.view.physicalSize = size;
-          tester.view.devicePixelRatio = 1;
-          tester.platformDispatcher.textScaleFactorTestValue = scale;
-          addTearDown(tester.view.reset);
-          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-          await body(tester);
-        });
+        for (final brightness in Brightness.values) {
+          testWidgets(
+            '$brightness $name at ${size.width.round()}×${size.height.round()}, text ×$scale',
+            (tester) async {
+              tester.platformDispatcher.platformBrightnessTestValue = brightness;
+              addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+              tester.view.physicalSize = size;
+              tester.view.devicePixelRatio = 1;
+              tester.platformDispatcher.textScaleFactorTestValue = scale;
+              addTearDown(tester.view.reset);
+              addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+              await body(tester);
+            },
+          );
+        }
       }
     }
   }
@@ -63,6 +69,8 @@ void main() {
     // The panel's width: the whole phone, or the side panel on wide screens
     await tester.pumpWidget(
       MaterialApp(
+        theme: lightTheme(),
+        darkTheme: darkTheme(),
         home: Scaffold(
           body: SingleChildScrollView(
             child: RouteCard(route: route, credit: '© OpenStreetMap contributors', onMark: (_) {}),

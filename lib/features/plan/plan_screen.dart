@@ -185,10 +185,10 @@ class _PlannerPanel extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: CircleAvatar(
                     radius: 13,
-                    backgroundColor: const Color(0xFF222222),
+                    backgroundColor: theme.colorScheme.onSurface,
                     child: Text(
                       i == 0 ? 'S' : '$i',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                      style: TextStyle(color: theme.colorScheme.surface, fontSize: 12),
                     ),
                   ),
                   title: Text(point.name),
@@ -206,7 +206,10 @@ class _PlannerPanel extends ConsumerWidget {
                         icon: const Icon(Icons.close),
                         onPressed: () => planner.remove(i),
                       ),
-                      ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: const SizedBox.square(dimension: 48, child: Icon(Icons.drag_handle)),
+                      ),
                     ],
                   ),
                 ),

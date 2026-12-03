@@ -41,7 +41,9 @@ class MeScreen extends ConsumerWidget {
               const SizedBox(height: 4),
               Text('Build: ${config.flavor.name} · Backend: $api'),
               const SizedBox(height: 16),
-              const AccountCard(),
+              const Card(
+                child: Padding(padding: EdgeInsets.all(16), child: AccountCard()),
+              ),
               if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
               const Divider(height: 32),
               Text('Credits', style: theme.textTheme.titleMedium),

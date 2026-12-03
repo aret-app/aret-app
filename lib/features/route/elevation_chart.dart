@@ -56,22 +56,30 @@ class _ElevationChartState extends State<ElevationChart> {
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth;
-        return MouseRegion(
-          onHover: (event) => _point(event.localPosition, width),
-          onExit: (_) => _leave(),
-          child: GestureDetector(
-            onHorizontalDragUpdate: (details) => _point(details.localPosition, width),
-            onHorizontalDragEnd: (_) => _leave(),
-            onTapDown: (details) => _point(details.localPosition, width),
-            child: CustomPaint(
-              size: Size(width, widget.height),
-              painter: _ChartPainter(
-                samples: widget.samples,
-                marks: widget.marks,
-                cursor: _cursor,
-                axis: theme.colorScheme.outline,
-                cursorColor: theme.colorScheme.onSurface,
-                text: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
+        final elevations = widget.samples.map((sample) => sample.ele);
+        return Semantics(
+          image: true,
+          label: elevations.isEmpty
+              ? 'Elevation profile unavailable'
+              : 'Elevation profile over ${km(widget.samples.last.distance)}, '
+                    'from ${metresText(elevations.reduce(math.min))} to ${metresText(elevations.reduce(math.max))}.',
+          child: MouseRegion(
+            onHover: (event) => _point(event.localPosition, width),
+            onExit: (_) => _leave(),
+            child: GestureDetector(
+              onHorizontalDragUpdate: (details) => _point(details.localPosition, width),
+              onHorizontalDragEnd: (_) => _leave(),
+              onTapDown: (details) => _point(details.localPosition, width),
+              child: CustomPaint(
+                size: Size(width, widget.height),
+                painter: _ChartPainter(
+                  samples: widget.samples,
+                  marks: widget.marks,
+                  cursor: _cursor,
+                  axis: theme.colorScheme.outline,
+                  cursorColor: theme.colorScheme.onSurface,
+                  text: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
+                ),
               ),
             ),
           ),
@@ -132,7 +140,7 @@ class _ChartPainter extends CustomPainter {
       4,
     );
     final low = (elevations.reduce(math.min) / yStep).floor() * yStep;
-    final high = (elevations.reduce(math.max) / yStep).ceil() * yStep;
+    final high = math.max(low + yStep, (elevations.reduce(math.max) / yStep).ceil() * yStep);
     final plotWidth = size.width - left - right;
     final plotHeight = size.height - top - bottom;
     double x(double distance) => left + distance / length * plotWidth;

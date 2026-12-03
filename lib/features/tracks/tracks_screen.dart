@@ -155,6 +155,7 @@ class _TracksList extends ConsumerWidget {
           ListTile(
             contentPadding: EdgeInsets.zero,
             leading: const Icon(Icons.timeline),
+            trailing: const Icon(Icons.chevron_right),
             title: Text(track.title.isEmpty ? 'Untitled hike' : track.title),
             subtitle: Text(_summary(track)),
             onTap: () => tracks.open(track.id),
