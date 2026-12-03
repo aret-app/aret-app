@@ -30,6 +30,8 @@ class MapWithPanel extends StatelessWidget {
     final width = MediaQuery.sizeOf(context).width;
     if (width >= wideLayout) {
       return Row(
+        // Keep the map mounted as the first child, with the panel beside the rail.
+        textDirection: TextDirection.rtl,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: mapArea),
@@ -41,7 +43,7 @@ class MapWithPanel extends StatelessWidget {
                 elevation: 2,
                 color: theme.colorScheme.surface,
                 child: SafeArea(
-                  left: false,
+                  right: false,
                   child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: panel),
                 ),
               ),
@@ -60,7 +62,7 @@ class MapWithPanel extends StatelessWidget {
             builder: (context, scroll) => Material(
               elevation: 6,
               color: theme.colorScheme.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
+              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
               child: ListView(
                 controller: scroll,
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
