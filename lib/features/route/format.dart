@@ -7,7 +7,10 @@ String hoursMinutes(int minutes) => minutes < 60
     : '${minutes ~/ 60} h ${(minutes % 60).toString().padLeft(2, '0')}';
 
 /// `8.0 km`.
-String km(num metres) => '${(metres / 1000).toStringAsFixed(1)} km';
+String km(num metres, {bool italian = false}) {
+  final value = (metres / 1000).toStringAsFixed(1);
+  return '${italian ? value.replaceAll('.', ',') : value} km';
+}
 
 /// `841 m`.
 String metresText(num metres) => '${metres.round()} m';

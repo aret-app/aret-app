@@ -7,6 +7,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/language.dart';
+
 /// A needle pointing north while the map is rotated ([bearing] in degrees); hidden when north is up.
 class CompassButton extends StatelessWidget {
   const CompassButton({super.key, required this.bearing, required this.onNorthUp});
@@ -22,7 +24,7 @@ class CompassButton extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(top: 8),
         child: IconButton.filledTonal(
-          tooltip: 'North up',
+          tooltip: context.words('North up', 'Nord in alto'),
           onPressed: onNorthUp,
           icon: Transform.rotate(
             angle: -degrees * math.pi / 180,

@@ -21,6 +21,24 @@ const gradeNames = <String, String>{
   'unknown': 'difficulty not recorded in OpenStreetMap',
 };
 
+/// Translates the explanation without changing the recorded grading code.
+String gradeDescription(String grade, {bool italian = false}) {
+  if (!italian) return gradeNames[grade] ?? grade;
+  return switch (grade) {
+    'T1' => 'SAC T1, escursionismo',
+    'T2' => 'SAC T2, escursionismo di montagna',
+    'T3' => 'SAC T3, escursionismo di montagna impegnativo',
+    'T4' => 'SAC T4, escursionismo alpino',
+    'T5' => 'SAC T5, escursionismo alpino impegnativo',
+    'T6' => 'SAC T6, escursionismo alpino difficile',
+    'path' => 'Sentiero senza grado in OpenStreetMap',
+    'track' => 'Strada forestale o agricola',
+    'road' => 'Strada',
+    'unknown' => 'Difficoltà non indicata in OpenStreetMap',
+    _ => gradeNames[grade] ?? grade,
+  };
+}
+
 /// How far is walked at each grade, easiest first (`EEA-B` and the like count as `EEA`).
 List<(String grade, double metres)> gradeTotals(List<GradedStretch> stretches) {
   final walked = <String, double>{};

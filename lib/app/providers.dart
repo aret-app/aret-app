@@ -2,21 +2,20 @@
 library;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../api/generated/aret_api.dart';
 import '../features/account/account.dart';
 import 'config.dart';
+import 'language.dart';
 import 'request_log.dart';
+import 'settings_store.dart';
+
+export 'settings_store.dart' show sharedPreferencesProvider;
 
 /// The build configuration.
 final appConfigProvider = Provider<AppConfig>((ref) => AppConfig.fromEnvironment());
-
-/// Settings storage; overridden in `main` with the loaded instance.
-final sharedPreferencesProvider = Provider<SharedPreferences>(
-  (ref) => throw UnimplementedError('override sharedPreferencesProvider in main'),
-);
 
 /// The backend address in use: the build's, or in dev builds the one set in the app.
 final apiBaseUrlProvider = NotifierProvider<ApiBaseUrl, String>(ApiBaseUrl.new);
@@ -57,6 +56,20 @@ final dioProvider = Provider<Dio>((ref) {
       baseUrl: ref.watch(apiBaseUrlProvider),
       connectTimeout: const Duration(seconds: 10),
       receiveTimeout: const Duration(seconds: 30),
+    ),
+  );
+  dio.interceptors.add(
+    InterceptorsWrapper(
+      onRequest: (options, handler) {
+        final language =
+            ref.read(languageProvider) ??
+            resolveLanguage(
+              WidgetsBinding.instance.platformDispatcher.locales,
+              aretLocales,
+            ).languageCode;
+        options.headers.putIfAbsent('Accept-Language', () => language);
+        handler.next(options);
+      },
     ),
   );
   if (ref.watch(appConfigProvider).isDev) {

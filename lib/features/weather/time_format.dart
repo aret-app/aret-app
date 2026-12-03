@@ -26,8 +26,26 @@ String clock(DateTime time) {
 }
 
 /// `Wed 2 Dec, 11:00`, local time.
-String dayAndClock(DateTime time) {
+String dayAndClock(DateTime time, {bool italian = false}) {
   final local = time.toLocal();
+  if (italian) {
+    const days = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
+    const months = [
+      'gen',
+      'feb',
+      'mar',
+      'apr',
+      'mag',
+      'giu',
+      'lug',
+      'ago',
+      'set',
+      'ott',
+      'nov',
+      'dic',
+    ];
+    return '${days[local.weekday - 1]} ${local.day} ${months[local.month - 1]}, ${clock(local)}';
+  }
   return '${_days[local.weekday - 1]} ${local.day} ${_months[local.month - 1]}, ${clock(local)}';
 }
 

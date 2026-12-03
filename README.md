@@ -88,6 +88,10 @@ Kratos's native flows (session token in the Keychain).
 **A Mac with 8 GB of RAM** is tight for Xcode, Docker and a browser together: close the browser during the
 first build, and give Colima 3 GB (`colima stop && colima start --memory 3`; the stack uses about 1 GB).
 
+## GPS recording on iPhone
+
+See [free GPS recording](docs/free-recording-ios.md) for permissions, local storage and the device test.
+
 ## Everyday commands
 ```bash
 flutter test                  # tests
@@ -140,8 +144,9 @@ config/                     dev and prod build settings
   - developer tools (backend address, service health, session JWT, and a log of the latest calls: method,
     address, answer, time; never headers or bodies, and tokens and codes in addresses are hidden).
   - **tracks** (signed in): your hikes on Aret's server, newest first with *Load more*; a track on the
-    map with its direction dots and steepness chart. Tracks will come from recording on the phone (after
-    the background-GPS spike); hikers don't import or export GPX files.
+    map with its direction dots and steepness chart.
+  - **free GPS recording on iPhone**: start on the map without a route, save on the phone and export
+    GPX from Activities. Local recordings are separate from server tracks and are not synced.
 - **Next:** everything the backend's test console did is here, so the console can go (aret-backend#46).
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
   killed; offline map regions; the Apple Watch with flutter-watchos.

@@ -4,8 +4,8 @@ library;
 import '../../api/generated/aret_api.dart';
 
 /// `© OpenStreetMap contributors (ODbL-1.0) · elevation … · times DIN 33466, no breaks`.
-String routeCredit(DataInfo data) => [
+String routeCredit(DataInfo data, {bool italian = false}) => [
   '${data.attribution} (${data.license})',
-  'elevation ${data.elevation ?? 'TINITALY/INGV, CC BY 4.0'}',
-  'times DIN 33466, no breaks',
+  '${italian ? 'altimetria' : 'elevation'} ${data.elevation ?? 'TINITALY/INGV, CC BY 4.0'}',
+  italian ? 'tempi DIN 33466, soste escluse' : 'times DIN 33466, no breaks',
 ].join(' · ');

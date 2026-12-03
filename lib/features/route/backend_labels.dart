@@ -1,0 +1,68 @@
+/// User-facing labels for structured places and routes from ARET and its map tiles.
+library;
+
+/// The code is used for icons and logic; only its display label is translated.
+String placeKindLabel(String kind, {required bool italian}) {
+  final (en, it) = switch (kind) {
+    'peak' => ('Peak', 'Vetta'),
+    'pass' || 'saddle' => ('Pass', 'Valico'),
+    'hut' || 'alpine_hut' => ('Mountain hut', 'Rifugio'),
+    'wilderness_hut' || 'shelter' => ('Shelter', 'Bivacco'),
+    'trailhead' => ('Trailhead', 'Partenza del sentiero'),
+    'car_park' || 'parking' => ('Car park', 'Parcheggio'),
+    'village' => ('Village', 'Paese'),
+    'settlement' => ('Settlement', 'Centro abitato'),
+    'viewpoint' => ('Viewpoint', 'Punto panoramico'),
+    _ => ('Place', 'Luogo'),
+  };
+  return italian ? it : en;
+}
+
+/// Replace only the generated descriptor on parking entries, not the toponym.
+String placeDisplayName(String name, String kind, {required bool italian}) {
+  if (!italian || !const {'car_park', 'parking'}.contains(kind)) return name;
+  const prefix = 'car park near ';
+  if (name.startsWith(prefix) && name.length > prefix.length) {
+    return 'parcheggio vicino a ${name.substring(prefix.length)}';
+  }
+  return name == 'car park' ? 'parcheggio' : name;
+}
+
+/// Keep authored titles and official names. The catalogue currently combines the
+/// destination and start with an English "from"; render that template locally.
+String catalogueTourTitle({
+  required String title,
+  required String? destination,
+  required String start,
+  required String startKind,
+  required bool italian,
+}) {
+  if (!italian ||
+      destination == null ||
+      destination.isEmpty ||
+      title != '$destination from $start') {
+    return title;
+  }
+  return '$destination da ${placeDisplayName(start, startKind, italian: true)}';
+}
+
+/// Human-readable surface/grade from a route; retain official CAI/SAC codes.
+String routeGradeLabel(String? code, {required bool italian}) {
+  final labels = switch (code) {
+    null || '' || 'unknown' => ('Not graded', 'Non classificato'),
+    'road' => ('Road', 'Strada'),
+    'track' => ('Track', 'Strada forestale o agricola'),
+    'path' => ('Path', 'Sentiero'),
+    'hiking' => ('Hiking', 'Escursionismo'),
+    'mountain_hiking' => ('Mountain hiking', 'Escursionismo di montagna'),
+    'demanding_mountain_hiking' => (
+      'Demanding mountain hiking',
+      'Escursionismo di montagna impegnativo',
+    ),
+    'alpine_hiking' => ('Alpine hiking', 'Escursionismo alpino'),
+    'demanding_alpine_hiking' => ('Demanding alpine hiking', 'Escursionismo alpino impegnativo'),
+    'difficult_alpine_hiking' => ('Difficult alpine hiking', 'Escursionismo alpino difficile'),
+    final String code => (code, code),
+  };
+  return italian ? labels.$2 : labels.$1;
+}

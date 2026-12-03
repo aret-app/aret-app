@@ -4,7 +4,9 @@ library;
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/language.dart';
 import '../map/place_icons.dart';
+import 'backend_labels.dart';
 import 'elevation_chart.dart';
 import 'format.dart';
 import 'grades.dart';
@@ -44,41 +46,89 @@ class RouteCard extends StatelessWidget {
     final grades = gradeTotals(route.difficulties);
     final steepness = steepnessTotals(route.samples);
     final slopes = [
-      for (final s in route.climbs) (kind: '↗ climb', slope: s),
-      for (final s in route.descents) (kind: '↘ descent', slope: s),
+      for (final s in route.climbs) (kind: context.words('↗ climb', '↗ salita'), slope: s),
+      for (final s in route.descents) (kind: context.words('↘ descent', '↘ discesa'), slope: s),
     ]..sort((a, b) => a.slope.fromM.compareTo(b.slope.fromM));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        Semantics(header: true, child: Text(route.title, style: theme.textTheme.headlineSmall)),
+        const SizedBox(height: 4),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
           children: [
-            Expanded(child: Text(route.title, style: theme.textTheme.titleLarge)),
-            if (onGpx != null)
-              TextButton.icon(
-                onPressed: onGpx,
-                icon: const Icon(Icons.download),
-                label: const Text('GPX'),
+            Chip(label: Text(routeGradeLabel(route.difficulty, italian: context.italian))),
+            Chip(
+              label: Text(switch (route.shape) {
+                'loop' => context.words('loop', 'anello'),
+                'out & back' => context.words('out & back', 'andata e ritorno'),
+                'one way' => context.words('one way', 'sola andata'),
+                'round trip' => context.words('round trip', 'andata e ritorno'),
+                _ => context.words('unknown route type', 'tipo di percorso non indicato'),
+              }),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 24,
+          runSpacing: 12,
+          children: [
+            for (final (label, value) in [
+              (context.words('Distance', 'Distanza'), km(route.lengthM, italian: context.italian)),
+              (context.words('Ascent', 'Salita'), metresText(route.ascentM)),
+              (context.words('Est. time', 'Tempo stimato'), hoursMinutes(route.durationMin)),
+            ])
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(value, style: theme.textTheme.titleLarge),
+                  Text(label, style: theme.textTheme.labelMedium),
+                ],
               ),
           ],
         ),
-        const SizedBox(height: 4),
-        Text(stats(route)),
+        const SizedBox(height: 12),
+        Text(
+          [
+            context.words(
+              'Descent ${metresText(route.descentM)}',
+              'Discesa ${metresText(route.descentM)}',
+            ),
+            if (route.highest != null)
+              context.words(
+                'Highest ${metresText(route.highest!.ele)}',
+                'Quota massima ${metresText(route.highest!.ele)}',
+              ),
+            if (route.lowest != null)
+              context.words(
+                'Lowest ${metresText(route.lowest!.ele)}',
+                'Quota minima ${metresText(route.lowest!.ele)}',
+              ),
+          ].join(' · '),
+        ),
         if (grades.isNotEmpty) ...[
           const SizedBox(height: 8),
           Wrap(
-            spacing: 6,
+            spacing: 8,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('Difficulty along the way', style: theme.textTheme.labelLarge),
+              Text(
+                context.words('Difficulty along the way', 'Difficoltà lungo il percorso'),
+                style: theme.textTheme.labelLarge,
+              ),
               for (final (grade, metres) in grades)
                 Tooltip(
-                  message: gradeNames[grade] ?? grade,
+                  message: gradeDescription(grade, italian: context.italian),
                   child: Chip(
                     visualDensity: VisualDensity.compact,
-                    label: Text('$grade ${km(metres)}'),
+                    label: Text(
+                      '${routeGradeLabel(grade, italian: context.italian)} ${km(metres, italian: context.italian)}',
+                    ),
                   ),
                 ),
             ],
@@ -104,20 +154,29 @@ class RouteCard extends StatelessWidget {
                     Container(width: 14, height: 4, color: steep.color),
                     const SizedBox(width: 4),
                     Flexible(
-                      child: Text('${steep.label} ${km(metres)}', style: theme.textTheme.bodySmall),
+                      child: Text(
+                        '${steep.label} ${km(metres, italian: context.italian)}',
+                        style: theme.textTheme.bodySmall,
+                      ),
                     ),
                   ],
                 ),
             ],
           ),
           Text(
-            'Coloured by steepness: the absolute gradient over ~250 m.',
+            context.words(
+              'Coloured by steepness: the absolute gradient over ~250 m.',
+              'La pendenza è calcolata in valore assoluto su circa 250 m.',
+            ),
             style: theme.textTheme.bodySmall,
           ),
         ],
         if (slopes.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text('Climbs and descents', style: theme.textTheme.titleMedium),
+          Text(
+            context.words('Climbs and descents', 'Salite e discese'),
+            style: theme.textTheme.titleMedium,
+          ),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: DataTable(
@@ -125,15 +184,15 @@ class RouteCard extends StatelessWidget {
               showCheckboxColumn: false,
               columnSpacing: 16,
               headingRowHeight: 32,
-              dataRowMinHeight: 32,
-              dataRowMaxHeight: 40,
-              columns: const [
-                DataColumn(label: Text('')),
-                DataColumn(label: Text('From')),
-                DataColumn(label: Text('Length'), numeric: true),
-                DataColumn(label: Text('Change'), numeric: true),
-                DataColumn(label: Text('Average'), numeric: true),
-                DataColumn(label: Text('Steepest'), numeric: true),
+              dataRowMinHeight: 48,
+              dataRowMaxHeight: double.infinity,
+              columns: [
+                const DataColumn(label: Text('')),
+                DataColumn(label: Text(context.words('From', 'Da'))),
+                DataColumn(label: Text(context.words('Length', 'Lunghezza')), numeric: true),
+                DataColumn(label: Text(context.words('Change', 'Dislivello')), numeric: true),
+                DataColumn(label: Text(context.words('Average', 'Media')), numeric: true),
+                DataColumn(label: Text(context.words('Steepest', 'Massima')), numeric: true),
               ],
               rows: [
                 for (final (:kind, :slope) in slopes)
@@ -141,8 +200,8 @@ class RouteCard extends StatelessWidget {
                     onSelectChanged: (_) => onMark?.call(route.positionAt(slope.fromM.toDouble())),
                     cells: [
                       DataCell(Text(kind)),
-                      DataCell(Text(km(slope.fromM))),
-                      DataCell(Text(km(slope.toM - slope.fromM))),
+                      DataCell(Text(km(slope.fromM, italian: context.italian))),
+                      DataCell(Text(km(slope.toM - slope.fromM, italian: context.italian))),
                       DataCell(Text(metresText(slope.changeM))),
                       DataCell(Text('${slope.gradientPct.round()}%')),
                       DataCell(Text('${slope.maxGradientPct.round()}%')),
@@ -154,7 +213,10 @@ class RouteCard extends StatelessWidget {
         ],
         if (route.placesPassed.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text('Along the way', style: theme.textTheme.titleMedium),
+          Text(
+            context.words('Along the way', 'Lungo il percorso'),
+            style: theme.textTheme.titleMedium,
+          ),
           for (final (n, place) in route.placesPassed.indexed)
             ListTile(
               dense: true,
@@ -164,11 +226,16 @@ class RouteCard extends StatelessWidget {
                 children: [
                   Icon(placeIcon(place.kind), size: 16),
                   const SizedBox(width: 6),
-                  Flexible(child: Text(place.name)),
+                  Flexible(
+                    child: Text(placeDisplayName(place.name, place.kind, italian: context.italian)),
+                  ),
                 ],
               ),
               subtitle: Text(
-                [km(place.distanceM), if (place.ele != null) metresText(place.ele!)].join(' · '),
+                [
+                  km(place.distanceM, italian: context.italian),
+                  if (place.ele != null) metresText(place.ele!),
+                ].join(' · '),
               ),
               onTap: () =>
                   onMark?.call(LatLng(place.position[1].toDouble(), place.position[0].toDouble())),
@@ -176,6 +243,17 @@ class RouteCard extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         Text(credit, style: theme.textTheme.bodySmall),
+        if (onGpx != null) ...[
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: onGpx,
+              icon: const Icon(Icons.download),
+              label: Text(context.words('Download GPX', 'Scarica GPX')),
+            ),
+          ),
+        ],
       ],
     );
   }

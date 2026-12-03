@@ -28,8 +28,8 @@ class RouteView {
   });
 
   /// A tour from the catalogue.
-  factory RouteView.fromTour(TourDetail tour) => RouteView(
-    title: tour.title,
+  factory RouteView.fromTour(TourDetail tour, {String? displayTitle}) => RouteView(
+    title: displayTitle ?? tour.title,
     shape: tour.shape == TourShape.loop ? 'loop' : 'out & back',
     durationMin: tour.durationMin,
     lengthM: tour.lengthM,

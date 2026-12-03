@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
 import '../../app/config.dart';
+import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
@@ -27,7 +28,6 @@ class MeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(appConfigProvider);
-    final api = ref.watch(apiBaseUrlProvider);
     final theme = Theme.of(context);
     return SafeArea(
       // Readable line length on wide screens, like the account forms
@@ -38,17 +38,39 @@ class MeScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(16),
             children: [
               Text(config.appName, style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 4),
-              Text('Build: ${config.flavor.name} · Backend: $api'),
+              if (config.isDev) ...[
+                const SizedBox(height: 4),
+                Text('Build: ${config.flavor.name} · Backend: ${ref.watch(apiBaseUrlProvider)}'),
+              ],
               const SizedBox(height: 16),
-              const AccountCard(),
+              const Card(
+                child: Padding(padding: EdgeInsets.all(16), child: AccountCard()),
+              ),
               if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
               const Divider(height: 32),
-              Text('Credits', style: theme.textTheme.titleMedium),
+              DropdownButtonFormField<String>(
+                initialValue: ref.watch(languageProvider) ?? 'system',
+                decoration: InputDecoration(labelText: context.words('Language', 'Lingua')),
+                items: [
+                  DropdownMenuItem(
+                    value: 'system',
+                    child: Text(context.words('System', 'Sistema')),
+                  ),
+                  const DropdownMenuItem(value: 'it', child: Text('Italiano')),
+                  const DropdownMenuItem(value: 'en', child: Text('English')),
+                ],
+                onChanged: (value) =>
+                    ref.read(languageProvider.notifier).select(value == 'system' ? null : value),
+              ),
+              const SizedBox(height: 24),
+              Text(context.words('Credits', 'Attribuzioni'), style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),
-              const Text(
-                'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
-                'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+              Text(
+                context.words(
+                  'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
+                      'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+                  'Dati cartografici © OpenStreetMap (ODbL), tasselli nello schema OpenMapTiles. Rilievo TINITALY/INGV (CC BY 4.0). Aret è open source (MPL-2.0).',
+                ),
               ),
             ],
           ),
@@ -123,6 +145,7 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
       _checking = true;
       _status.clear();
     });
+    final italian = context.italian;
     final dio = ref.read(dioProvider);
     for (final (name, path) in services) {
       String result;
@@ -130,7 +153,7 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
         final response = await dio.get<Map<String, Object?>>(path);
         result = 'up, v${response.data?['version'] ?? '?'}';
       } on Exception catch (error) {
-        result = describeApiError(error);
+        result = describeApiError(error, italian: italian);
       }
       if (!mounted) return;
       setState(() => _status[name] = result);
@@ -144,15 +167,23 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Developer tools', style: theme.textTheme.titleMedium),
+        Text(
+          context.words('Developer tools', 'Strumenti sviluppatore'),
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: _address,
           keyboardType: TextInputType.url,
           decoration: InputDecoration(
-            labelText: 'Backend address',
-            helperText: 'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
-            errorText: _addressError,
+            labelText: context.words('Backend address', 'Indirizzo del backend'),
+            helperText: context.words(
+              'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
+              'Stack locale: http://127.0.0.1:8080 (dal telefono usa l’indirizzo del Mac)',
+            ),
+            errorText: _addressError == null
+                ? null
+                : context.words(_addressError!, 'Indirizzo HTTP(S) non valido'),
           ),
           onSubmitted: (_) => _save(),
         ),
@@ -160,16 +191,27 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
         Wrap(
           spacing: 8,
           children: [
-            FilledButton(onPressed: _save, child: const Text('Use this address')),
-            OutlinedButton(onPressed: _reset, child: const Text('Back to the build\'s')),
+            FilledButton(
+              onPressed: _save,
+              child: Text(context.words('Use this address', 'Usa questo indirizzo')),
+            ),
+            OutlinedButton(
+              onPressed: _reset,
+              child: Text(
+                context.words('Back to the build\'s', 'Ripristina l’indirizzo predefinito'),
+              ),
+            ),
             OutlinedButton(
               onPressed: _checking ? null : _check,
-              child: const Text('Check services'),
+              child: Text(context.words('Check services', 'Verifica servizi')),
             ),
           ],
         ),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: _showJwt, child: const Text('Session JWT')),
+        OutlinedButton(
+          onPressed: _showJwt,
+          child: Text(context.words('Session JWT', 'JWT della sessione')),
+        ),
         const MailpitButton(),
         if (_jwt != null) Text(_jwt!, style: theme.textTheme.bodySmall),
         for (final (name, _) in services)

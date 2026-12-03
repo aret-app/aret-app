@@ -33,7 +33,9 @@ void main() {
     );
 
     expect(find.text(route.title), findsOneWidget);
-    expect(find.textContaining('⏱ 5 h 30 · 8.0 km'), findsOneWidget);
+    for (final value in ['5 h 30', '8.0 km', '841 m', 'Distance', 'Ascent', 'Est. time']) {
+      expect(find.text(value), findsWidgets);
+    }
     expect(find.text('Difficulty along the way'), findsOneWidget);
     expect(find.byType(ElevationChart), findsOneWidget);
     expect(find.text('Climbs and descents'), findsOneWidget);
@@ -51,7 +53,8 @@ void main() {
     await gesture.up();
     expect(marked.last, isNull);
 
-    await tester.tap(find.text('GPX'));
+    await tester.ensureVisible(find.text('Download GPX'));
+    await tester.tap(find.text('Download GPX'));
     expect(gpx, 1);
   });
 

@@ -62,7 +62,13 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+
   assets:
+    - assets/fonts/OFL.txt
     # MapLibre style: our tiles, relief and routes (as the backend's test console)
     - assets/map/style.json
 
