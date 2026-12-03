@@ -94,7 +94,12 @@ class FreeRecorder extends Notifier<RecordingState> {
   /// Stops capture and returns the number of saved fixes.
   Future<int> stop() async {
     final points = await _channel.invokeMethod<int>('stop') ?? 0;
-    if (ref.mounted) ref.invalidate(localRecordingsProvider);
+    // The native event can arrive before or after the method reply. Refresh only
+    // on the transition so the local list isn't invalidated twice.
+    if (ref.mounted && state.recording) {
+      state = (recording: false, points: points, error: null);
+      ref.invalidate(localRecordingsProvider);
+    }
     return points;
   }
 }
