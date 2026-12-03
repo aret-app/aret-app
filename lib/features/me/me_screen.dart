@@ -48,6 +48,7 @@ class MeScreen extends ConsumerWidget {
               ),
               const Divider(height: 32),
               DropdownButtonFormField<String>(
+                isExpanded: true,
                 initialValue: ref.watch(languageProvider) ?? 'system',
                 decoration: InputDecoration(labelText: context.words('Language', 'Lingua')),
                 items: [
