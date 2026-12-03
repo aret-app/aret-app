@@ -1,4 +1,5 @@
 import 'package:aret/app/app.dart';
+import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8,13 +9,20 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_kratos.dart';
 
-Future<void> pumpApp(WidgetTester tester, {Map<String, Object> saved = const {}}) async {
+Future<void> pumpApp(
+  WidgetTester tester, {
+  Map<String, Object> saved = const {},
+  Flavor flavor = Flavor.dev,
+}) async {
   SharedPreferences.setMockInitialValues(saved);
   final preferences = await SharedPreferences.getInstance();
   // The map needs a platform view, so tests open on "Me"
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
+        appConfigProvider.overrideWithValue(
+          AppConfig(flavor: flavor, apiBaseUrl: AppConfig.localStack),
+        ),
         sharedPreferencesProvider.overrideWithValue(preferences),
         // A signed-out Kratos and no secure storage: no network or plugins in tests
         dioProvider.overrideWithValue(FakeKratos().api.dio()),
@@ -35,6 +43,15 @@ void main() {
     expect(find.textContaining('Backend: http://127.0.0.1:8080'), findsOneWidget);
     expect(find.text('Log in'), findsOneWidget);
     expect(find.text('Create an account'), findsOneWidget);
+  });
+
+  testWidgets('production profile hides debug information and request logs', (tester) async {
+    await pumpApp(tester, flavor: Flavor.prod);
+    expect(find.text('Aret'), findsOneWidget);
+    expect(find.text('Language'), findsOneWidget);
+    expect(find.textContaining('Backend:'), findsNothing);
+    expect(find.text('Developer tools'), findsNothing);
+    expect(find.text('No calls yet.'), findsNothing);
   });
 
   testWidgets('has the four sections', (tester) async {

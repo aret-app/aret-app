@@ -28,7 +28,6 @@ class MeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(appConfigProvider);
-    final api = ref.watch(apiBaseUrlProvider);
     final theme = Theme.of(context);
     return SafeArea(
       // Readable line length on wide screens, like the account forms
@@ -39,8 +38,10 @@ class MeScreen extends ConsumerWidget {
             padding: const EdgeInsets.all(16),
             children: [
               Text(config.appName, style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 4),
-              Text('Build: ${config.flavor.name} · Backend: $api'),
+              if (config.isDev) ...[
+                const SizedBox(height: 4),
+                Text('Build: ${config.flavor.name} · Backend: ${ref.watch(apiBaseUrlProvider)}'),
+              ],
               const SizedBox(height: 16),
               const Card(
                 child: Padding(padding: EdgeInsets.all(16), child: AccountCard()),
