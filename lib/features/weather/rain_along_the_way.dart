@@ -45,20 +45,38 @@ double _round(double value, int decimals) {
 bool isDemo(Credit credit) => credit.attribution.startsWith('DEMO');
 
 /// The answer in short lines, data only.
-List<String> rainSummary(RouteRainAnswer answer) {
+List<String> rainSummary(RouteRainAnswer answer, {bool italian = false}) {
   String at(RouteMoment moment) =>
-      'km ${km(moment.distanceM).split(' ').first}, '
-      '${clock(moment.arrival)}';
+      'km ${km(moment.distanceM, italian: italian).split(' ').first}, ${clock(moment.arrival)}';
+  final complete =
+      answer.samples.isNotEmpty &&
+      !answer.beyondForecast &&
+      answer.samples.every((sample) => sample.probabilityPct != null);
+  final fetched = dayAndClock(answer.fetchedAt, italian: italian);
+  final duration = hoursMinutes(answer.durationMin);
   return [
-    if (isDemo(answer.data)) 'DEMO DATA, not real weather',
-    '⏱ ${hoursMinutes(answer.durationMin)} at this pace',
+    if (isDemo(answer.data)) italian ? 'DEMO: dati meteo simulati' : 'DEMO DATA, not real weather',
+    italian ? '⏱ $duration a questo passo' : '⏱ $duration at this pace',
     if (answer.rainLikelyFrom case final likely?)
-      'Chance of rain ≥ $likelyPct % from ${at(likely)}'
+      italian
+          ? 'Probabilità di pioggia ≥ $likelyPct % da ${at(likely)}'
+          : 'Chance of rain ≥ $likelyPct % from ${at(likely)}'
+    else if (complete)
+      italian
+          ? 'Probabilità di pioggia < $likelyPct % lungo il percorso'
+          : 'Chance of rain < $likelyPct % all the way',
+    if (!complete)
+      italian
+          ? 'Previsioni mancanti su parte o tutto il percorso'
+          : 'Forecast missing for part or all of this route',
+    if (answer.stormRiskFrom case final storm?)
+      italian ? 'Rischio di temporale da ${at(storm)}' : 'Thunderstorm forecast from ${at(storm)}',
+    if (answer.beyondForecast)
+      italian ? 'L’arrivo supera l’orizzonte di previsione' : 'The end is past the forecast',
+    if (italian)
+      'Aggiornamento: $fetched${answer.stale ? ' (dati non aggiornati)' : ''}'
     else
-      'Chance of rain < $likelyPct % all the way',
-    if (answer.stormRiskFrom case final storm?) 'Thunderstorm forecast from ${at(storm)}',
-    if (answer.beyondForecast) 'The end is past the forecast',
-    'Forecast fetched ${clock(answer.fetchedAt)}${answer.stale ? ' (outdated)' : ''}',
+      'Forecast fetched $fetched${answer.stale ? ' (outdated)' : ''}',
   ];
 }
 
@@ -76,6 +94,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
   late DateTime _start = nextFullHour(DateTime.now());
   double _pace = 1;
   AsyncValue<RouteRainAnswer>? _answer;
+  int _request = 0;
 
   Future<void> _pickStart() async {
     final now = DateTime.now();
@@ -93,11 +112,13 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     if (time == null) return;
     setState(() {
       _start = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+      _request++;
       _answer = null;
     });
   }
 
   Future<void> _check() async {
+    final request = ++_request;
     setState(() => _answer = const AsyncLoading());
     final answer = await AsyncValue.guard(
       () => ref
@@ -105,7 +126,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
           .weather
           .routeRain(body: rainRequest(widget.route, _start, _pace)),
     );
-    if (mounted) setState(() => _answer = answer);
+    if (mounted && request == _request) setState(() => _answer = answer);
   }
 
   @override
@@ -164,6 +185,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                 label: '×${_pace.toStringAsFixed(2)}',
                 onChanged: (pace) => setState(() {
                   _pace = pace;
+                  _request++;
                   _answer = null;
                 }),
               ),
@@ -205,7 +227,7 @@ class _Result extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final line in rainSummary(answer))
+        for (final line in rainSummary(answer, italian: context.italian))
           Text(
             line,
             style: line.startsWith('DEMO') || line.startsWith('Thunderstorm')
@@ -239,14 +261,22 @@ class _Cell extends StatelessWidget {
         ? Colors.grey.shade300
         : HSLColor.fromAHSL(1, 210, 0.8, 0.96 - chance / 100 * 0.45).toColor();
     final dark = chance != null && chance >= 60;
-    final at = '${km(sample.distanceM)}, ${clock(sample.arrival)}';
+    final at = '${km(sample.distanceM, italian: context.italian)}, ${clock(sample.arrival)}';
+    final mm = sample.precipitationMm;
+    final rain = mm == null
+        ? context.words('rainfall unavailable', 'precipitazione non disponibile')
+        : context.words(
+            '${mm.toStringAsFixed(1)} mm in the hour',
+            '${mm.toStringAsFixed(1).replaceAll('.', ',')} mm nell’ora',
+          );
+    final probability = chance == null
+        ? context.words('chance unavailable', 'probabilità non disponibile')
+        : context.words('chance ${chance.round()} %', 'probabilità ${chance.round()} %');
     return Tooltip(
-      message: chance == null
-          ? '$at: no forecast'
-          : '$at: ${sample.precipitationMm ?? 0} mm in the hour, chance ${chance.round()} %'
-                '${sample.storm ? ', thunderstorm' : ''}',
+      message:
+          '$at · $rain · $probability${sample.storm ? context.words(', thunderstorm', ', temporale') : ''}',
       child: Container(
-        width: 44,
+        constraints: const BoxConstraints(minHeight: 48, minWidth: 48),
         margin: const EdgeInsets.only(right: 2),
         padding: const EdgeInsets.symmetric(vertical: 4),
         decoration: BoxDecoration(
