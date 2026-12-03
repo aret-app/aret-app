@@ -78,9 +78,15 @@ class BackendCheck extends ConsumerWidget {
             bottom: false,
             child: MaterialBanner(
               leading: const Icon(Icons.cloud_off),
-              content: Text(
-                'Can\'t reach the backend at $address. '
-                '${unreachableHint(address, onPhone: onPhone)}',
+              // At most a third of the screen, also with large text on a small phone
+              content: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 3),
+                child: SingleChildScrollView(
+                  child: Text(
+                    'Can\'t reach the backend at $address. '
+                    '${unreachableHint(address, onPhone: onPhone)}',
+                  ),
+                ),
               ),
               actions: [
                 TextButton(
