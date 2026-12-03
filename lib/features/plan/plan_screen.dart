@@ -7,6 +7,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
+import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
@@ -149,14 +150,22 @@ class _PlannerPanel extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text('Plan your own route', style: theme.textTheme.titleLarge)),
+            Expanded(
+              child: Text(
+                context.words('Plan your own route', 'Pianifica un percorso'),
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
             if (points.isNotEmpty)
-              TextButton(onPressed: planner.clear, child: const Text('Start again')),
+              TextButton(
+                onPressed: planner.clear,
+                child: Text(context.words('Start again', 'Ricomincia')),
+              ),
           ],
         ),
         const SizedBox(height: 8),
         PlaceSearchField(
-          hint: 'Add a place',
+          hint: context.words('Add a place', 'Aggiungi una località'),
           clearOnSelect: true,
           onSelected: (place) => planner.add(
             PlanPoint(
@@ -168,7 +177,11 @@ class _PlannerPanel extends ConsumerWidget {
         const SizedBox(height: 8),
         FilterChip(
           avatar: const Icon(Icons.touch_app, size: 18),
-          label: Text(picking ? 'Tap the map to add points' : 'Pick on the map'),
+          label: Text(
+            picking
+                ? context.words('Tap the map to add points', 'Tocca la mappa per aggiungere punti')
+                : context.words('Pick on the map', 'Scegli sulla mappa'),
+          ),
           selected: picking,
           onSelected: onPicking,
         ),
@@ -202,7 +215,7 @@ class _PlannerPanel extends ConsumerWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: 'Remove',
+                        tooltip: context.words('Remove', 'Rimuovi'),
                         icon: const Icon(Icons.close),
                         onPressed: () => planner.remove(i),
                       ),
@@ -217,14 +230,19 @@ class _PlannerPanel extends ConsumerWidget {
           ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Back to the start'),
-          subtitle: const Text('By another way where there is one'),
+          title: Text(context.words('Back to the start', 'Ritorna alla partenza')),
+          subtitle: Text(
+            context.words(
+              'By another way where there is one',
+              'Da un altro sentiero, se disponibile',
+            ),
+          ),
           value: state.roundTrip,
           onChanged: planner.setRoundTrip,
         ),
         DropdownButtonFormField<int?>(
           initialValue: state.maxSac,
-          decoration: const InputDecoration(labelText: 'Difficulty'),
+          decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
           items: [
             for (final (maxSac, label) in sacLimits)
               DropdownMenuItem(value: maxSac, child: Text(label)),
@@ -233,16 +251,22 @@ class _PlannerPanel extends ConsumerWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Any path may be used unless you choose to avoid harder ones; the route always shows '
-          'the hardest grade on it.',
+          context.words(
+            'Any path may be used unless you choose to avoid harder ones; the route always shows '
+                'the hardest grade on it.',
+            'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso indica sempre il grado più alto.',
+          ),
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         if (!state.canPlan)
           Text(
             points.isEmpty
-                ? 'Add a start and a destination: search a place or pick on the map.'
-                : 'Add one more point.',
+                ? context.words(
+                    'Add a start and a destination: search a place or pick on the map.',
+                    'Aggiungi partenza e arrivo. Cerca un luogo o sceglilo sulla mappa.',
+                  )
+                : context.words('Add one more point.', 'Aggiungi un altro punto.'),
           )
         else
           switch (state.route) {

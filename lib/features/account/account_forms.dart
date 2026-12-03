@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/language.dart';
 import '../me/mailpit.dart';
 import 'account.dart';
 import 'kratos.dart';
@@ -120,13 +121,13 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _Submitting {
 
   @override
   Widget build(BuildContext context) => AccountPage(
-    title: 'Log in',
+    title: context.words('Log in', 'Accedi'),
     children: [
       TextField(
         controller: _identifier,
         autofillHints: const [AutofillHints.username, AutofillHints.email],
         decoration: InputDecoration(
-          labelText: 'Email or username',
+          labelText: context.words('Email or username', 'Email o nome utente'),
           errorText: fieldErrors['identifier'],
         ),
       ),
@@ -140,14 +141,17 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _Submitting {
       ),
       FormMessage(message, good: messageGood),
       const SizedBox(height: 8),
-      FilledButton(onPressed: busy ? null : _submit, child: const Text('Log in')),
+      FilledButton(
+        onPressed: busy ? null : _submit,
+        child: Text(context.words('Log in', 'Accedi')),
+      ),
       TextButton(
         onPressed: () => context.push('/me/recover'),
-        child: const Text('Forgot your password?'),
+        child: Text(context.words('Forgot your password?', 'Password dimenticata?')),
       ),
       TextButton(
         onPressed: () => context.pushReplacement('/me/register'),
-        child: const Text('No account yet? Create one'),
+        child: Text(context.words('No account yet? Create one', 'Non hai un account? Creane uno')),
       ),
     ],
   );
@@ -184,11 +188,14 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
 
   @override
   Widget build(BuildContext context) => AccountPage(
-    title: 'Create an account',
+    title: context.words('Create an account', 'Crea un account'),
     children: [
-      const Text(
-        'An account holds only your email address and a public username (GDPR data '
-        'minimisation). Your tracks stay on your phone unless you upload them.',
+      Text(
+        context.words(
+          'An account holds only your email address and a public username (GDPR data '
+              'minimisation). Your tracks stay on your phone unless you upload them.',
+          'Un account contiene solo email e nome utente pubblico. Le attività restano sul telefono finché non le carichi.',
+        ),
       ),
       const SizedBox(height: 12),
       TextField(
@@ -209,7 +216,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
           }
         },
         decoration: InputDecoration(
-          labelText: 'Username',
+          labelText: context.words('Username', 'Nome utente'),
           helperText: '3–30 lowercase letters, digits, dots and underscores; public',
           errorText: fieldErrors['traits.username'],
         ),
@@ -224,10 +231,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
       ),
       FormMessage(message, good: messageGood),
       const SizedBox(height: 8),
-      FilledButton(onPressed: busy ? null : _submit, child: const Text('Create account')),
+      FilledButton(
+        onPressed: busy ? null : _submit,
+        child: Text(context.words('Create account', 'Crea account')),
+      ),
       TextButton(
         onPressed: () => context.pushReplacement('/me/login'),
-        child: const Text('Already have an account? Log in'),
+        child: Text(context.words('Already have an account? Log in', 'Hai già un account? Accedi')),
       ),
     ],
   );
@@ -266,7 +276,7 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
   Widget build(BuildContext context) {
     final email = ref.watch(accountProvider).value?.email ?? 'your address';
     return AccountPage(
-      title: 'Verify your email',
+      title: context.words('Verify your email', 'Verifica la tua email'),
       children: [
         Text('We sent a 6-digit code to $email. It is valid for 15 minutes.'),
         const SizedBox(height: 12),
@@ -274,15 +284,27 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
           controller: _code,
           keyboardType: TextInputType.number,
           autofillHints: const [AutofillHints.oneTimeCode],
-          decoration: InputDecoration(labelText: 'Code', errorText: fieldErrors['code']),
+          decoration: InputDecoration(
+            labelText: context.words('Code', 'Codice'),
+            errorText: fieldErrors['code'],
+          ),
           onSubmitted: (_) => _submit(),
         ),
         FormMessage(message, good: messageGood),
         const SizedBox(height: 8),
-        FilledButton(onPressed: busy ? null : _submit, child: const Text('Verify')),
-        TextButton(onPressed: busy ? null : _resend, child: const Text('Send a new code')),
+        FilledButton(
+          onPressed: busy ? null : _submit,
+          child: Text(context.words('Verify', 'Verifica')),
+        ),
+        TextButton(
+          onPressed: busy ? null : _resend,
+          child: Text(context.words('Send a new code', 'Invia un nuovo codice')),
+        ),
         const MailpitButton(),
-        TextButton(onPressed: () => context.go('/me'), child: const Text('Later')),
+        TextButton(
+          onPressed: () => context.go('/me'),
+          child: Text(context.words('Later', 'Più tardi')),
+        ),
       ],
     );
   }
@@ -345,7 +367,7 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
 
   @override
   Widget build(BuildContext context) => AccountPage(
-    title: 'Forgot your password',
+    title: context.words('Forgot your password', 'Password dimenticata'),
     children: [
       if (_flow == null) ...[
         const Text('Enter your account\'s email: we send a code to set a new password.'),
@@ -357,21 +379,30 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
           onSubmitted: (_) => _sendCode(),
         ),
         FormMessage(message, good: messageGood),
-        FilledButton(onPressed: busy ? null : _sendCode, child: const Text('Send code')),
+        FilledButton(
+          onPressed: busy ? null : _sendCode,
+          child: Text(context.words('Send code', 'Invia codice')),
+        ),
       ] else if (_settingsFlowId == null) ...[
         TextField(
           controller: _code,
           keyboardType: TextInputType.number,
           autofillHints: const [AutofillHints.oneTimeCode],
-          decoration: InputDecoration(labelText: 'Code', errorText: fieldErrors['code']),
+          decoration: InputDecoration(
+            labelText: context.words('Code', 'Codice'),
+            errorText: fieldErrors['code'],
+          ),
           onSubmitted: (_) => _checkCode(),
         ),
         FormMessage(message, good: messageGood),
-        FilledButton(onPressed: busy ? null : _checkCode, child: const Text('Check code')),
+        FilledButton(
+          onPressed: busy ? null : _checkCode,
+          child: Text(context.words('Check code', 'Verifica codice')),
+        ),
         const MailpitButton(),
         TextButton(
           onPressed: () => setState(() => _flow = null),
-          child: const Text('Use another address'),
+          child: Text(context.words('Use another address', 'Usa un altro indirizzo')),
         ),
       ] else ...[
         TextField(
@@ -379,15 +410,23 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
           obscureText: true,
           autofillHints: const [AutofillHints.newPassword],
           decoration: InputDecoration(
-            labelText: 'New password',
+            labelText: context.words('New password', 'Nuova password'),
             errorText: fieldErrors['password'],
           ),
           onSubmitted: (_) => _setPassword(),
         ),
         FormMessage(message, good: messageGood),
-        const Text('Other devices will be signed out.'),
+        Text(
+          context.words(
+            'Other devices will be signed out.',
+            'La sessione verrà chiusa sugli altri dispositivi.',
+          ),
+        ),
         const SizedBox(height: 8),
-        FilledButton(onPressed: busy ? null : _setPassword, child: const Text('Save password')),
+        FilledButton(
+          onPressed: busy ? null : _setPassword,
+          child: Text(context.words('Save password', 'Salva password')),
+        ),
       ],
     ],
   );
@@ -431,12 +470,17 @@ class _ChangeScreenState extends ConsumerState<ChangeScreen> with _Submitting {
 
   @override
   Widget build(BuildContext context) => AccountPage(
-    title: widget.password ? 'Change password' : 'Change username',
+    title: widget.password
+        ? context.words('Change password', 'Cambia password')
+        : context.words('Change username', 'Cambia nome utente'),
     children: [
       if (!widget.password)
-        const Text(
-          'You can change your username once every 30 days. Your old name stays reserved '
-          'for 30 days, so nobody can take it at once.',
+        Text(
+          context.words(
+            'You can change your username once every 30 days. Your old name stays reserved '
+                'for 30 days, so nobody can take it at once.',
+            'Puoi cambiare il nome utente ogni 30 giorni. Il vecchio nome resta riservato per altri 30 giorni.',
+          ),
         ),
       const SizedBox(height: 12),
       TextField(
@@ -449,15 +493,23 @@ class _ChangeScreenState extends ConsumerState<ChangeScreen> with _Submitting {
                 if (lower != text) _value.value = _value.value.copyWith(text: lower);
               },
         decoration: InputDecoration(
-          labelText: widget.password ? 'New password' : 'New username',
+          labelText: widget.password
+              ? context.words('New password', 'Nuova password')
+              : context.words('New username', 'Nuovo nome utente'),
           errorText: fieldErrors[widget.password ? 'password' : 'traits.username'],
         ),
         onSubmitted: (_) => _save(),
       ),
-      if (widget.password) const Text('Other devices will be signed out.'),
+      if (widget.password)
+        Text(
+          context.words(
+            'Other devices will be signed out.',
+            'La sessione verrà chiusa sugli altri dispositivi.',
+          ),
+        ),
       FormMessage(message, good: messageGood),
       const SizedBox(height: 8),
-      FilledButton(onPressed: busy ? null : _save, child: const Text('Save')),
+      FilledButton(onPressed: busy ? null : _save, child: Text(context.words('Save', 'Salva'))),
     ],
   );
 }
@@ -470,14 +522,17 @@ Future<bool> confirmPassword(BuildContext context, WidgetRef ref) async {
     context: context,
     builder: (context) => StatefulBuilder(
       builder: (context, setState) => AlertDialog(
-        title: const Text('Confirm your password'),
+        title: Text(context.words('Confirm your password', 'Conferma la password')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'For your safety this needs a recent login: you entered your password more '
-              'than 15 minutes ago.',
+            Text(
+              context.words(
+                'For your safety this needs a recent login: you entered your password more '
+                    'than 15 minutes ago.',
+                'Per sicurezza devi accedere di nuovo: hai inserito la password più di 15 minuti fa.',
+              ),
             ),
             TextField(
               controller: password,
@@ -490,7 +545,7 @@ Future<bool> confirmPassword(BuildContext context, WidgetRef ref) async {
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.words('Cancel', 'Annulla')),
           ),
           FilledButton(
             onPressed: () async {
@@ -506,7 +561,7 @@ Future<bool> confirmPassword(BuildContext context, WidgetRef ref) async {
                 setState(() => error = result.summary);
               }
             },
-            child: const Text('Confirm'),
+            child: Text(context.words('Confirm', 'Conferma')),
           ),
         ],
       ),

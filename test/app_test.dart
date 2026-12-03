@@ -47,6 +47,8 @@ void main() {
   });
 
   testWidgets('the backend address can be changed and is remembered', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 1000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await pumpApp(tester);
     await tester.enterText(find.byType(TextField), 'http://192.168.1.20:8080/');
     await tester.tap(find.text('Use this address'));
@@ -61,6 +63,25 @@ void main() {
     await tester.tap(find.text('Back to the build\'s'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Backend: http://127.0.0.1:8080'), findsOneWidget);
+  });
+
+  testWidgets('language follows the device and a selection survives a restart', (tester) async {
+    tester.platformDispatcher.localesTestValue = const [Locale('it', 'IT')];
+    await tester.binding.setSurfaceSize(const Size(1024, 1600));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await pumpApp(tester);
+    expect(find.text('Accedi'), findsOneWidget);
+    await tester.ensureVisible(find.text('Sistema'));
+    await tester.tap(find.text('Sistema'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('English').last);
+    await tester.pumpAndSettle();
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('ui.language'), 'en');
+    await tester.pumpWidget(const SizedBox());
+    await pumpApp(tester, saved: {'ui.language': preferences.getString('ui.language')!});
+    expect(find.text('Log in'), findsOneWidget);
   });
 
   testWidgets('an address saved earlier is used at start', (tester) async {

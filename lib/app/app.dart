@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'backend_check.dart';
+import 'language.dart';
 import 'providers.dart';
 import 'router.dart';
 import 'theme.dart';
@@ -33,7 +34,12 @@ class _AretAppState extends ConsumerState<AretApp> {
   @override
   Widget build(BuildContext context) {
     final config = ref.watch(appConfigProvider);
+    final language = ref.watch(languageProvider);
     return MaterialApp.router(
+      locale: language == null ? null : Locale(language),
+      supportedLocales: const [Locale('en'), Locale('it')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      localeListResolutionCallback: resolveLanguage,
       title: config.appName,
       theme: lightTheme(),
       darkTheme: darkTheme(),

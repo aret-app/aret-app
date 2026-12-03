@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/language.dart';
 import 'providers.dart';
 
 /// Whether this runs on a phone or tablet (where `127.0.0.1` is the device, not the Mac).
@@ -91,9 +92,12 @@ class BackendCheck extends ConsumerWidget {
               actions: [
                 TextButton(
                   onPressed: () => ref.invalidate(backendReachableProvider),
-                  child: const Text('Retry'),
+                  child: Text(context.words('Retry', 'Riprova')),
                 ),
-                FilledButton(onPressed: onSetAddress, child: const Text('Set address')),
+                FilledButton(
+                  onPressed: onSetAddress,
+                  child: Text(context.words('Set address', 'Imposta indirizzo')),
+                ),
               ],
             ),
           ),

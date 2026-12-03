@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
 import '../../app/config.dart';
+import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
@@ -46,11 +47,29 @@ class MeScreen extends ConsumerWidget {
               ),
               if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
               const Divider(height: 32),
-              Text('Credits', style: theme.textTheme.titleMedium),
+              DropdownButtonFormField<String>(
+                initialValue: ref.watch(languageProvider) ?? 'system',
+                decoration: InputDecoration(labelText: context.words('Language', 'Lingua')),
+                items: [
+                  DropdownMenuItem(
+                    value: 'system',
+                    child: Text(context.words('System', 'Sistema')),
+                  ),
+                  const DropdownMenuItem(value: 'it', child: Text('Italiano')),
+                  const DropdownMenuItem(value: 'en', child: Text('English')),
+                ],
+                onChanged: (value) =>
+                    ref.read(languageProvider.notifier).select(value == 'system' ? null : value),
+              ),
+              const SizedBox(height: 24),
+              Text(context.words('Credits', 'Attribuzioni'), style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),
-              const Text(
-                'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
-                'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+              Text(
+                context.words(
+                  'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
+                      'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+                  'Dati cartografici © OpenStreetMap (ODbL), tasselli nello schema OpenMapTiles. Rilievo TINITALY/INGV (CC BY 4.0). Aret è open source (MPL-2.0).',
+                ),
               ),
             ],
           ),
@@ -146,13 +165,16 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Developer tools', style: theme.textTheme.titleMedium),
+        Text(
+          context.words('Developer tools', 'Strumenti sviluppatore'),
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: _address,
           keyboardType: TextInputType.url,
           decoration: InputDecoration(
-            labelText: 'Backend address',
+            labelText: context.words('Backend address', 'Indirizzo del backend'),
             helperText: 'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
             errorText: _addressError,
           ),
@@ -162,11 +184,14 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
         Wrap(
           spacing: 8,
           children: [
-            FilledButton(onPressed: _save, child: const Text('Use this address')),
+            FilledButton(
+              onPressed: _save,
+              child: Text(context.words('Use this address', 'Usa questo indirizzo')),
+            ),
             OutlinedButton(onPressed: _reset, child: const Text('Back to the build\'s')),
             OutlinedButton(
               onPressed: _checking ? null : _check,
-              child: const Text('Check services'),
+              child: Text(context.words('Check services', 'Verifica servizi')),
             ),
           ],
         ),

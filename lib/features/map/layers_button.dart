@@ -4,6 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/language.dart';
 import 'map_layers.dart';
 
 /// A button opening the layer switches.
@@ -21,25 +22,25 @@ class LayersButton extends ConsumerWidget {
           closeOnActivate: false,
           value: layers.relief,
           onChanged: (on) => switches.setRelief(on ?? false),
-          child: const Text('Relief'),
+          child: Text(context.words('Relief', 'Rilievo')),
         ),
         CheckboxMenuButton(
           // Stay open, to switch several layers in one go
           closeOnActivate: false,
           value: layers.routes,
           onChanged: (on) => switches.setRoutes(on ?? false),
-          child: const Text('Pre-built routes'),
+          child: Text(context.words('Pre-built routes', 'Percorsi esistenti')),
         ),
         CheckboxMenuButton(
           // Stay open, to switch several layers in one go
           closeOnActivate: false,
           value: layers.radar,
           onChanged: (on) => switches.setRadar(on ?? false),
-          child: const Text('Rain radar'),
+          child: Text(context.words('Rain radar', 'Radar pioggia')),
         ),
       ],
       builder: (context, menu, _) => IconButton.filledTonal(
-        tooltip: 'Map layers',
+        tooltip: context.words('Map layers', 'Livelli mappa'),
         icon: const Icon(Icons.layers),
         onPressed: () => menu.isOpen ? menu.close() : menu.open(),
       ),

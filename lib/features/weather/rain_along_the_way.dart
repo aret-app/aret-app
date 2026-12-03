@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../route/format.dart';
 import '../route/route_view.dart';
@@ -113,7 +114,10 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Rain along the way', style: theme.textTheme.titleMedium),
+        Text(
+          context.words('Rain along the way', 'Pioggia lungo il percorso'),
+          style: theme.textTheme.titleMedium,
+        ),
         const SizedBox(height: 8),
         Wrap(
           spacing: 8,
@@ -123,21 +127,33 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
             OutlinedButton.icon(
               onPressed: _pickStart,
               icon: const Icon(Icons.schedule),
-              label: Text('Start ${dayAndClock(_start)}'),
+              label: Text(
+                context.words(
+                  'Start ${dayAndClock(_start)}',
+                  'Partenza ${dayAndClock(_start, italian: true)}',
+                ),
+              ),
             ),
             FilledButton(
               onPressed: _answer is AsyncLoading ? null : _check,
-              child: const Text('Check'),
+              child: Text(context.words('Check', 'Verifica')),
             ),
           ],
         ),
         Row(
           children: [
             Tooltip(
-              message:
-                  'Your time against the DIN times: 1.2 = 20 % slower. '
-                  'The app will compute it from your own tracks, on the device.',
-              child: Text('Pace ×${_pace.toStringAsFixed(2)}'),
+              message: context.words(
+                'Your time against the DIN times: 1.2 = 20 % slower. '
+                    'The app will compute it from your own tracks, on the device.',
+                'Il tuo tempo rispetto al tempo DIN: 1,2 indica il 20% in più. Il calcolo dalle attività personali avverrà sul dispositivo.',
+              ),
+              child: Text(
+                context.words(
+                  'Pace ×${_pace.toStringAsFixed(2)}',
+                  'Passo ×${_pace.toStringAsFixed(2).replaceAll('.', ',')}',
+                ),
+              ),
             ),
             Expanded(
               child: Slider(
@@ -165,8 +181,11 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
         },
         const SizedBox(height: 4),
         Text(
-          'Hourly forecast at each point when you get there at this pace. A chance under '
-          '$likelyPct % is not a promise of dry weather: summer storms form within minutes.',
+          context.words(
+            'Hourly forecast at each point when you get there at this pace. A chance under '
+                '$likelyPct % is not a promise of dry weather: summer storms form within minutes.',
+            'Previsione oraria lungo il percorso, in base al passo e all’arrivo stimato. Una probabilità inferiore al $likelyPct % non garantisce tempo asciutto: i temporali estivi possono formarsi in pochi minuti.',
+          ),
           style: theme.textTheme.bodySmall,
         ),
       ],

@@ -4,6 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/language.dart';
 import '../../app/request_log.dart';
 
 /// The latest calls to the backend, newest first, with a button to clear them.
@@ -26,12 +27,15 @@ class RequestLogView extends ConsumerWidget {
             Expanded(child: Text('Requests (${log.length})', style: theme.textTheme.titleSmall)),
             TextButton(
               onPressed: log.isEmpty ? null : ref.read(requestLogProvider.notifier).clear,
-              child: const Text('Clear'),
+              child: Text(context.words('Clear', 'Cancella')),
             ),
           ],
         ),
         if (log.isEmpty)
-          Text('No calls yet.', style: theme.textTheme.bodySmall)
+          Text(
+            context.words('No calls yet.', 'Nessuna richiesta.'),
+            style: theme.textTheme.bodySmall,
+          )
         else
           for (final request in log.take(shown))
             Padding(

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/language.dart';
 import '../../app/providers.dart';
 import 'place_icons.dart';
 
@@ -16,12 +17,12 @@ class PlaceSearchField extends ConsumerStatefulWidget {
   const PlaceSearchField({
     super.key,
     required this.onSelected,
-    this.hint = 'Search peaks, huts, passes, villages',
+    this.hint,
     this.clearOnSelect = false,
   });
 
   final ValueChanged<PlaceHit> onSelected;
-  final String hint;
+  final String? hint;
 
   /// Empty the field after a choice (e.g. when adding planner points).
   final bool clearOnSelect;
@@ -95,11 +96,20 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       children: [
         SearchBar(
           controller: _query,
-          hintText: widget.hint,
+          hintText:
+              widget.hint ??
+              context.words(
+                'Search peaks, huts, passes, villages',
+                'Cerca cime, rifugi, valichi, paesi',
+              ),
           leading: const Icon(Icons.search),
           trailing: [
             if (_query.text.isNotEmpty)
-              IconButton(tooltip: 'Clear', icon: const Icon(Icons.close), onPressed: _clear),
+              IconButton(
+                tooltip: context.words('Clear', 'Cancella'),
+                icon: const Icon(Icons.close),
+                onPressed: _clear,
+              ),
           ],
           onChanged: _onChanged,
         ),

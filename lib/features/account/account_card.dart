@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
+import '../../app/language.dart';
 import '../weather/time_format.dart';
 import 'account.dart';
 import 'account_forms.dart';
@@ -28,7 +29,7 @@ class AccountCard extends ConsumerWidget {
           Text('Can\'t reach the accounts service: ${describeApiError(error)}'),
           TextButton(
             onPressed: () => ref.invalidate(accountProvider),
-            child: const Text('Try again'),
+            child: Text(context.words('Try again', 'Riprova')),
           ),
           const _SignedOut(),
         ],
@@ -45,19 +46,25 @@ class _SignedOut extends StatelessWidget {
   Widget build(BuildContext context) => Column(
     crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      const Text(
-        'An account keeps your tracks safe on Aret\'s server and, later, lets you share tours. '
-        'The map, tours, planning and weather work without one.',
+      Text(
+        context.words(
+          'An account keeps your tracks safe on Aret\'s server and, later, lets you share tours. '
+              'The map, tours, planning and weather work without one.',
+          'Un account conserva le attività sul server ARET. Mappa, escursioni, pianificazione e meteo funzionano anche senza account.',
+        ),
       ),
       const SizedBox(height: 12),
       Wrap(
         spacing: 8,
         runSpacing: 8,
         children: [
-          FilledButton(onPressed: () => context.go('/me/login'), child: const Text('Log in')),
+          FilledButton(
+            onPressed: () => context.go('/me/login'),
+            child: Text(context.words('Log in', 'Accedi')),
+          ),
           OutlinedButton(
             onPressed: () => context.go('/me/register'),
-            child: const Text('Create an account'),
+            child: Text(context.words('Create an account', 'Crea un account')),
           ),
         ],
       ),
@@ -74,20 +81,23 @@ class _SignedIn extends ConsumerWidget {
     final sure = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete your account?'),
-        content: const Text(
-          'You are signed out at once and can\'t sign in any more. Your account and all your '
-          'tracks are erased after 30 days; until then, only support can restore it.',
+        title: Text(context.words('Delete your account?', 'Vuoi eliminare il tuo account?')),
+        content: Text(
+          context.words(
+            'You are signed out at once and can\'t sign in any more. Your account and all your '
+                'tracks are erased after 30 days; until then, only support can restore it.',
+            'La sessione viene chiusa subito. Dopo 30 giorni saranno eliminati account e attività. Prima di allora solo l’assistenza può ripristinarli.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
+            child: Text(context.words('Cancel', 'Annulla')),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
+            child: Text(context.words('Delete', 'Elimina')),
           ),
         ],
       ),
@@ -132,15 +142,15 @@ class _SignedIn extends ConsumerWidget {
             Flexible(child: Text(session.email)),
             const SizedBox(width: 8),
             if (session.verified)
-              const Chip(
+              Chip(
                 visualDensity: VisualDensity.compact,
-                avatar: Icon(Icons.verified, size: 16),
-                label: Text('verified'),
+                avatar: const Icon(Icons.verified, size: 16),
+                label: Text(context.words('verified', 'verificata')),
               )
             else
               TextButton(
                 onPressed: () => context.go('/me/verify'),
-                child: const Text('Verify email'),
+                child: Text(context.words('Verify email', 'Verifica email')),
               ),
           ],
         ),
@@ -151,15 +161,15 @@ class _SignedIn extends ConsumerWidget {
           children: [
             OutlinedButton(
               onPressed: () => context.go('/me/username'),
-              child: const Text('Change username'),
+              child: Text(context.words('Change username', 'Cambia nome utente')),
             ),
             OutlinedButton(
               onPressed: () => context.go('/me/password'),
-              child: const Text('Change password'),
+              child: Text(context.words('Change password', 'Cambia password')),
             ),
             FilledButton.tonal(
               onPressed: () => ref.read(accountProvider.notifier).logout(),
-              child: const Text('Log out'),
+              child: Text(context.words('Log out', 'Esci')),
             ),
           ],
         ),
@@ -168,7 +178,7 @@ class _SignedIn extends ConsumerWidget {
           style: TextButton.styleFrom(foregroundColor: theme.colorScheme.error),
           onPressed: () => _delete(context, ref),
           icon: const Icon(Icons.delete_forever),
-          label: const Text('Delete account'),
+          label: Text(context.words('Delete account', 'Elimina account')),
         ),
       ],
     );

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/language.dart';
 import 'radar.dart';
 import 'time_format.dart';
 
@@ -24,9 +25,14 @@ class RadarBar extends ConsumerWidget {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 12, 8),
         child: switch (answer) {
-          AsyncData(:final value) when value.frames.isEmpty => const Padding(
-            padding: EdgeInsets.all(8),
-            child: Text('No radar frames yet: the first arrives within 5 minutes.'),
+          AsyncData(:final value) when value.frames.isEmpty => Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              context.words(
+                'No radar frames yet: the first arrives within 5 minutes.',
+                'Nessuna immagine radar. La prima arriva entro 5 minuti.',
+              ),
+            ),
           ),
           AsyncData(:final value) => Column(
             mainAxisSize: MainAxisSize.min,
@@ -35,7 +41,9 @@ class RadarBar extends ConsumerWidget {
               Row(
                 children: [
                   IconButton(
-                    tooltip: state.playing ? 'Pause' : 'Play',
+                    tooltip: state.playing
+                        ? context.words('Pause', 'Pausa')
+                        : context.words('Play', 'Riproduci'),
                     icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
                     onPressed: radar.togglePlay,
                   ),
@@ -54,7 +62,10 @@ class RadarBar extends ConsumerWidget {
               const SizedBox(height: 4),
               if (value.stale)
                 Text(
-                  'Outdated: no new radar picture in the last 15 minutes.',
+                  context.words(
+                    'Outdated: no new radar picture in the last 15 minutes.',
+                    'Dati non aggiornati. Nessuna nuova immagine radar negli ultimi 15 minuti.',
+                  ),
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
               Text(
