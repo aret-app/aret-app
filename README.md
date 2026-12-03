@@ -88,6 +88,10 @@ Kratos's native flows (session token in the Keychain).
 **A Mac with 8 GB of RAM** is tight for Xcode, Docker and a browser together: close the browser during the
 first build, and give Colima 3 GB (`colima stop && colima start --memory 3`; the stack uses about 1 GB).
 
+## GPS recording on iPhone
+
+See [free GPS recording](docs/free-recording-ios.md) for permissions, local storage and the device test.
+
 ## Everyday commands
 ```bash
 flutter test                  # tests
