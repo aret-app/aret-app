@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/language.dart';
 import '../map/place_icons.dart';
+import 'backend_labels.dart';
 import 'elevation_chart.dart';
 import 'format.dart';
 import 'grades.dart';
@@ -58,19 +59,14 @@ class RouteCard extends StatelessWidget {
           spacing: 8,
           runSpacing: 4,
           children: [
-            Chip(
-              label: Text(
-                route.difficulty == null || route.difficulty == 'unknown'
-                    ? context.words('not graded', 'non classificato')
-                    : route.difficulty!,
-              ),
-            ),
+            Chip(label: Text(routeGradeLabel(route.difficulty, italian: context.italian))),
             Chip(
               label: Text(switch (route.shape) {
                 'loop' => context.words('loop', 'anello'),
                 'out & back' => context.words('out & back', 'andata e ritorno'),
                 'one way' => context.words('one way', 'sola andata'),
-                _ => context.words(route.shape, 'andata e ritorno'),
+                'round trip' => context.words('round trip', 'andata e ritorno'),
+                _ => context.words('unknown route type', 'tipo di percorso non indicato'),
               }),
             ),
           ],
@@ -130,7 +126,9 @@ class RouteCard extends StatelessWidget {
                   message: gradeDescription(grade, italian: context.italian),
                   child: Chip(
                     visualDensity: VisualDensity.compact,
-                    label: Text('$grade ${km(metres, italian: context.italian)}'),
+                    label: Text(
+                      '${routeGradeLabel(grade, italian: context.italian)} ${km(metres, italian: context.italian)}',
+                    ),
                   ),
                 ),
             ],
@@ -228,7 +226,9 @@ class RouteCard extends StatelessWidget {
                 children: [
                   Icon(placeIcon(place.kind), size: 16),
                   const SizedBox(width: 6),
-                  Flexible(child: Text(place.name)),
+                  Flexible(
+                    child: Text(placeDisplayName(place.name, place.kind, italian: context.italian)),
+                  ),
                 ],
               ),
               subtitle: Text(

@@ -68,14 +68,19 @@ class PrebuiltRoute {
   final int? durationReverseMin;
 
   /// The name, or `CAI <ref>` for a route with only a number: a name is never made up.
-  String get title => name ?? (ref != null ? 'CAI $ref' : 'Unnamed route');
+  String get title => displayTitle();
+
+  String displayTitle({bool italian = false}) =>
+      name ?? (ref != null ? 'CAI $ref' : (italian ? 'Percorso senza nome' : 'Unnamed route'));
 
   /// The network's scope, from its OpenStreetMap code.
-  String? get networkScope => switch (network) {
-    'lwn' => 'local network',
-    'rwn' => 'regional network',
-    'nwn' => 'national network',
-    'iwn' => 'international network',
+  String? get networkScope => displayNetworkScope();
+
+  String? displayNetworkScope({bool italian = false}) => switch (network) {
+    'lwn' => italian ? 'rete locale' : 'local network',
+    'rwn' => italian ? 'rete regionale' : 'regional network',
+    'nwn' => italian ? 'rete nazionale' : 'national network',
+    'iwn' => italian ? 'rete internazionale' : 'international network',
     final other => other,
   };
 

@@ -4,7 +4,7 @@ library;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'providers.dart';
+import 'settings_store.dart';
 
 /// Null follows the device preferences.
 final languageProvider = NotifierProvider<LanguagePreference, String?>(LanguagePreference.new);
@@ -31,6 +31,8 @@ class LanguagePreference extends Notifier<String?> {
     }
   }
 }
+
+const aretLocales = [Locale('en'), Locale('it')];
 
 /// Prefer the first supported device language, falling back to English.
 Locale resolveLanguage(List<Locale>? requested, Iterable<Locale> supported) {

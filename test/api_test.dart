@@ -3,8 +3,14 @@ import 'dart:typed_data';
 
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/api_errors.dart';
+import 'package:aret/app/config.dart';
+import 'package:aret/app/language.dart';
+import 'package:aret/app/providers.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show Locale;
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// Answers every request with [status] and [body], remembering the last request.
 class FakeAdapter implements HttpClientAdapter {
@@ -35,6 +41,33 @@ class FakeAdapter implements HttpClientAdapter {
 }
 
 void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('requests the selected language without recreating the API client', () async {
+    SharedPreferences.setMockInitialValues({});
+    final storage = await SharedPreferences.getInstance();
+    binding.platformDispatcher.localesTestValue = const [Locale('it', 'IT')];
+    addTearDown(binding.platformDispatcher.clearLocalesTestValue);
+    final container = ProviderContainer(
+      overrides: [
+        sharedPreferencesProvider.overrideWithValue(storage),
+        appConfigProvider.overrideWithValue(
+          const AppConfig(flavor: Flavor.prod, apiBaseUrl: 'https://example.test'),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final dio = container.read(dioProvider);
+    final adapter = FakeAdapter(200, {});
+    dio.httpClientAdapter = adapter;
+    await dio.get<Object?>('/api/places/v1/places');
+    expect(adapter.last!.headers['Accept-Language'], 'it');
+    await container.read(languageProvider.notifier).select('en');
+    await dio.get<Object?>('/api/places/v1/places');
+    expect(adapter.last!.headers['Accept-Language'], 'en');
+    expect(container.read(dioProvider), same(dio));
+  });
+
   test('the generated client calls the gateway path and reads the answer', () async {
     final adapter = FakeAdapter(200, {
       'places': [
@@ -76,6 +109,11 @@ void main() {
         .searchPlaces(q: 'p')
         .then<Object?>((_) => null, onError: (Object e) => e);
 
-    expect(describeApiError(error!), 'q must be 2 to 100 characters');
+    final failure = error!;
+    expect(describeApiError(failure), 'q must be 2 to 100 characters');
+    expect(
+      describeApiError(failure, italian: true),
+      'Inserisci da 2 a 100 caratteri per la ricerca.',
+    );
   });
 }

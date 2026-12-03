@@ -17,6 +17,7 @@ import '../../app/map_with_panel.dart';
 import '../../app/providers.dart';
 import '../../app/save_file.dart';
 import '../plan/planner.dart';
+import '../route/backend_labels.dart';
 import '../route/credit.dart';
 import '../route/format.dart';
 import '../route/route_card.dart';
@@ -216,7 +217,12 @@ class _PlacePanel extends ConsumerWidget {
           children: [
             Icon(placeIcon(place.kind)),
             const SizedBox(width: 8),
-            Expanded(child: Text(place.name ?? place.id, style: theme.textTheme.titleLarge)),
+            Expanded(
+              child: Text(
+                placeDisplayName(place.name ?? place.id, place.kind, italian: context.italian),
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
             IconButton(
               tooltip: context.words('Close', 'Chiudi'),
               icon: const Icon(Icons.close),
@@ -224,7 +230,12 @@ class _PlacePanel extends ConsumerWidget {
             ),
           ],
         ),
-        Text([place.kind, if (place.ele != null) metresText(place.ele!)].join(' · ')),
+        Text(
+          [
+            placeKindLabel(place.kind, italian: context.italian),
+            if (place.ele != null) metresText(place.ele!),
+          ].join(' · '),
+        ),
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -317,13 +328,21 @@ class _ToursPanel extends ConsumerWidget {
                     backgroundColor: _color(tourColors[i % tourColors.length]),
                     child: Text('${i + 1}', style: const TextStyle(color: Colors.white)),
                   ),
-                  title: Text(tour.title),
+                  title: Text(
+                    catalogueTourTitle(
+                      title: tour.title,
+                      destination: value.place.name,
+                      start: tour.start.name,
+                      startKind: tour.start.kind.toJson(),
+                      italian: context.italian,
+                    ),
+                  ),
                   subtitle: Text(
                     [
                       '⏱ ${hoursMinutes(tour.durationMin)}',
                       km(tour.lengthM, italian: context.italian),
                       '↗ ${metresText(tour.ascentM)}',
-                      tour.difficulty,
+                      routeGradeLabel(tour.difficulty, italian: context.italian),
                       if (tour.shape == TourShape.loop)
                         context.words('loop', 'anello')
                       else
@@ -366,11 +385,23 @@ class _TourPanel extends ConsumerWidget {
           .read(aretApiProvider)
           .tours
           .tourGpx(to: answer.place.id, from: answer.tour.start.id);
-      await saveFile(bytes, name: gpxFileName(answer.tour.title), mimeType: 'application/gpx+xml');
+      await saveFile(
+        bytes,
+        name: gpxFileName(_tourTitle(answer, italian: italian)),
+        mimeType: 'application/gpx+xml',
+      );
     } on Exception catch (error) {
       messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
     }
   }
+
+  String _tourTitle(TourDetailAnswer answer, {required bool italian}) => catalogueTourTitle(
+    title: answer.tour.title,
+    destination: answer.place.name,
+    start: answer.tour.start.name,
+    startKind: answer.tour.start.kind.toJson(),
+    italian: italian,
+  );
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -387,7 +418,10 @@ class _TourPanel extends ConsumerWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               RouteCard(
-                route: RouteView.fromTour(value.tour),
+                route: RouteView.fromTour(
+                  value.tour,
+                  displayTitle: _tourTitle(value, italian: context.italian),
+                ),
                 credit: routeCredit(value.data, italian: context.italian),
                 onMark: onMark,
                 onGpx: () => _gpx(context, ref, value),
@@ -425,7 +459,12 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
           children: [
             const Icon(Icons.signpost_outlined),
             const SizedBox(width: 8),
-            Expanded(child: Text(route.title, style: theme.textTheme.titleLarge)),
+            Expanded(
+              child: Text(
+                route.displayTitle(italian: context.italian),
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
             if (route.name != null && route.ref != null) ...[
               Chip(label: Text(route.ref!), visualDensity: VisualDensity.compact),
               const SizedBox(width: 4),
@@ -443,8 +482,9 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             km(route.lengthM, italian: context.italian),
             route.difficulty == 'unknown'
                 ? context.words('difficulty unknown', 'difficoltà sconosciuta')
-                : context.words('difficulty ${route.difficulty}', 'difficoltà ${route.difficulty}'),
-            ?route.networkScope,
+                : context.words('Difficulty: ', 'Difficoltà: ') +
+                      routeGradeLabel(route.difficulty, italian: context.italian),
+            ?route.displayNetworkScope(italian: context.italian),
           ].join(' · '),
         ),
         if (ascent != null && descent != null)

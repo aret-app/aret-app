@@ -7,17 +7,22 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/providers.dart';
+import '../route/backend_labels.dart';
 
 /// One point to pass: from the place search or picked on the map.
 class PlanPoint {
-  const PlanPoint(this.name, this.position);
+  const PlanPoint(this.name, this.position, {this.kind});
 
   /// A point picked on the map, named by its coordinates.
   factory PlanPoint.picked(LatLng at) =>
       PlanPoint('${at.latitude.toStringAsFixed(4)} N, ${at.longitude.toStringAsFixed(4)} E', at);
 
   final String name;
+  final String? kind;
   final LatLng position;
+
+  String displayName({bool italian = false}) =>
+      placeDisplayName(name, kind ?? '', italian: italian);
 }
 
 /// What the planner holds.
@@ -51,9 +56,14 @@ class PlannerState {
   );
 
   /// `First → Last`, and `and back` for a round trip.
-  String get title => points.isEmpty
-      ? 'Planned route'
-      : '${points.first.name} → ${points.last.name}${roundTrip ? ' and back' : ''}';
+  String get title => displayTitle();
+
+  String displayTitle({bool italian = false}) {
+    if (points.isEmpty) return italian ? 'Percorso pianificato' : 'Planned route';
+    final start = points.first.displayName(italian: italian);
+    final end = points.last.displayName(italian: italian);
+    return '$start → $end${roundTrip ? (italian ? ' e ritorno' : ' and back') : ''}';
+  }
 
   PlannerState _with({
     List<PlanPoint>? points,

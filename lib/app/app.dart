@@ -37,7 +37,7 @@ class _AretAppState extends ConsumerState<AretApp> {
     final language = ref.watch(languageProvider);
     return MaterialApp.router(
       locale: language == null ? null : Locale(language),
-      supportedLocales: const [Locale('en'), Locale('it')],
+      supportedLocales: aretLocales,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       localeListResolutionCallback: resolveLanguage,
       title: config.appName,

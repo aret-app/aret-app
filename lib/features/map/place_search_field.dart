@@ -10,6 +10,7 @@ import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
+import '../route/backend_labels.dart';
 import 'place_icons.dart';
 
 /// A search bar with the places found under it; [onSelected] gets the chosen one.
@@ -35,7 +36,8 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
   final _query = TextEditingController();
   Timer? _debounce;
   List<PlaceHit> _results = const [];
-  String? _error;
+  Object? _error;
+  String? _emptyQuery;
 
   @override
   void dispose() {
@@ -50,6 +52,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       setState(() {
         _results = const [];
         _error = null;
+        _emptyQuery = null;
       });
       return;
     }
@@ -63,15 +66,15 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       if (!mounted || _query.text.trim() != text) return;
       setState(() {
         _results = answer.places;
-        _error = answer.places.isEmpty
-            ? context.words('Nothing found for "$text".', 'Nessun risultato per «$text».')
-            : null;
+        _error = null;
+        _emptyQuery = answer.places.isEmpty ? text : null;
       });
     } on Exception catch (error) {
       if (!mounted || _query.text.trim() != text) return;
       setState(() {
         _results = const [];
-        _error = describeApiError(error, italian: context.italian);
+        _error = error;
+        _emptyQuery = null;
       });
     }
   }
@@ -117,7 +120,19 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
         ),
         if (_error != null)
           Card(
-            child: Padding(padding: const EdgeInsets.all(12), child: Text(_error!)),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(describeApiError(_error!, italian: context.italian)),
+            ),
+          ),
+        if (_emptyQuery case final query?)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                context.words('Nothing found for "$query".', 'Nessun risultato per «$query».'),
+              ),
+            ),
           ),
         if (_results.isNotEmpty)
           Card(
@@ -129,9 +144,18 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                 for (final place in _results)
                   ListTile(
                     leading: Icon(placeIcon(place.kind)),
-                    title: Text(place.name ?? place.id),
+                    title: Text(
+                      placeDisplayName(
+                        place.name ?? place.id,
+                        place.kind,
+                        italian: context.italian,
+                      ),
+                    ),
                     subtitle: Text(
-                      [place.kind, if (place.ele != null) '${place.ele!.round()} m'].join(' · '),
+                      [
+                        placeKindLabel(place.kind, italian: context.italian),
+                        if (place.ele != null) '${place.ele!.round()} m',
+                      ].join(' · '),
                     ),
                     onTap: () => _select(place),
                   ),

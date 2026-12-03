@@ -146,6 +146,7 @@ class _PlannerPanel extends ConsumerWidget {
     final state = ref.watch(plannerProvider);
     final planner = ref.read(plannerProvider.notifier);
     final points = state.points;
+    final title = state.displayTitle(italian: context.italian);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -172,6 +173,7 @@ class _PlannerPanel extends ConsumerWidget {
             PlanPoint(
               place.name ?? place.id,
               LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
+              kind: place.kind,
             ),
           ),
         ),
@@ -205,7 +207,7 @@ class _PlannerPanel extends ConsumerWidget {
                       style: TextStyle(color: theme.colorScheme.surface, fontSize: 12),
                     ),
                   ),
-                  title: Text(point.name),
+                  title: Text(point.displayName(italian: context.italian)),
                   subtitle: Text(switch (i) {
                     0 => context.words('start', 'partenza'),
                     _ when i == points.length - 1 =>
@@ -282,16 +284,16 @@ class _PlannerPanel extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 RouteCard(
-                  route: RouteView.fromPlan(value.route, title: state.title),
+                  route: RouteView.fromPlan(value.route, title: title),
                   credit: routeCredit(value.data, italian: context.italian),
                   onMark: onMark,
-                  onGpx: () => _gpx(context, ref, state.title),
+                  onGpx: () => _gpx(context, ref, title),
                 ),
                 const Divider(height: 32),
                 RainAlongTheWay(
                   // A new route starts a new check
                   key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
-                  route: RouteView.fromPlan(value.route, title: state.title),
+                  route: RouteView.fromPlan(value.route, title: title),
                 ),
               ],
             ),
