@@ -30,23 +30,29 @@ class MeScreen extends ConsumerWidget {
     final api = ref.watch(apiBaseUrlProvider);
     final theme = Theme.of(context);
     return SafeArea(
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Text(config.appName, style: theme.textTheme.headlineSmall),
-          const SizedBox(height: 4),
-          Text('Build: ${config.flavor.name} · Backend: $api'),
-          const SizedBox(height: 16),
-          const AccountCard(),
-          if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
-          const Divider(height: 32),
-          Text('Credits', style: theme.textTheme.titleMedium),
-          const SizedBox(height: 4),
-          const Text(
-            'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
-            'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+      // Readable line length on wide screens, like the account forms
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              Text(config.appName, style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 4),
+              Text('Build: ${config.flavor.name} · Backend: $api'),
+              const SizedBox(height: 16),
+              const AccountCard(),
+              if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
+              const Divider(height: 32),
+              Text('Credits', style: theme.textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text(
+                'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
+                'relief TINITALY/INGV (CC BY 4.0). Aret is open source (MPL-2.0).',
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
