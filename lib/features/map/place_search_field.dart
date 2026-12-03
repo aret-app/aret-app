@@ -63,13 +63,15 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       if (!mounted || _query.text.trim() != text) return;
       setState(() {
         _results = answer.places;
-        _error = answer.places.isEmpty ? 'Nothing found for "$text".' : null;
+        _error = answer.places.isEmpty
+            ? context.words('Nothing found for "$text".', 'Nessun risultato per «$text».')
+            : null;
       });
     } on Exception catch (error) {
       if (!mounted || _query.text.trim() != text) return;
       setState(() {
         _results = const [];
-        _error = describeApiError(error);
+        _error = describeApiError(error, italian: context.italian);
       });
     }
   }

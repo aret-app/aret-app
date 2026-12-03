@@ -195,7 +195,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
         switch (_answer) {
           AsyncData(:final value) => _Result(answer: value),
           AsyncError(:final error) => Text(
-            describeApiError(error),
+            describeApiError(error, italian: context.italian),
             style: TextStyle(color: theme.colorScheme.error),
           ),
           AsyncLoading() => const LinearProgressIndicator(),

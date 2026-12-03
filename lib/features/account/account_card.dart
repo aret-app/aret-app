@@ -26,7 +26,9 @@ class AccountCard extends ConsumerWidget {
       AsyncError(:final error) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Can\'t reach the accounts service: ${describeApiError(error)}'),
+          Text(
+            '${context.words('Can\'t reach the accounts service', 'Servizio account irraggiungibile')}: ${describeApiError(error, italian: context.italian)}',
+          ),
           TextButton(
             onPressed: () => ref.invalidate(accountProvider),
             child: Text(context.words('Try again', 'Riprova')),
@@ -103,6 +105,7 @@ class _SignedIn extends ConsumerWidget {
       ),
     );
     if (sure != true || !context.mounted) return;
+    final italian = context.italian;
     final messenger = ScaffoldMessenger.of(context);
     final account = ref.read(accountProvider.notifier);
     try {
@@ -118,7 +121,11 @@ class _SignedIn extends ConsumerWidget {
           duration: const Duration(seconds: 10),
           content: Text(
             eraseAfter == null
-                ? 'Account deleted: it has already been erased.'
+                ? (italian
+                      ? 'Account già eliminato.'
+                      : 'Account deleted: it has already been erased.')
+                : italian
+                ? 'Sessione chiusa. Account e attività saranno eliminati il ${dayAndClock(eraseAfter, italian: true).split(',').first}. Prima di allora puoi chiedere il ripristino all’assistenza.'
                 : 'Account deleted: you\'re signed out. It will be erased with all your tracks '
                       'on ${dayAndClock(eraseAfter).split(',').first}; until then, write to '
                       'support to restore it.',
@@ -126,7 +133,7 @@ class _SignedIn extends ConsumerWidget {
         ),
       );
     } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
     }
   }
 
@@ -136,7 +143,10 @@ class _SignedIn extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(session.username ?? '(no username)', style: theme.textTheme.titleLarge),
+        Text(
+          session.username ?? context.words('(no username)', '(nessun nome utente)'),
+          style: theme.textTheme.titleLarge,
+        ),
         Row(
           children: [
             Flexible(child: Text(session.email)),

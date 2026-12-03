@@ -130,12 +130,13 @@ class _PlannerPanel extends ConsumerWidget {
   final ValueChanged<LatLng?> onMark;
 
   Future<void> _gpx(BuildContext context, WidgetRef ref, String title) async {
+    final italian = context.italian;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final bytes = await ref.read(plannerProvider.notifier).gpx();
       await saveFile(bytes, name: gpxFileName(title), mimeType: 'application/gpx+xml');
     } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
     }
   }
 
@@ -206,10 +207,12 @@ class _PlannerPanel extends ConsumerWidget {
                   ),
                   title: Text(point.name),
                   subtitle: Text(switch (i) {
-                    0 => 'start',
+                    0 => context.words('start', 'partenza'),
                     _ when i == points.length - 1 =>
-                      state.roundTrip ? 'turning point' : 'destination',
-                    _ => 'via',
+                      state.roundTrip
+                          ? context.words('turning point', 'giro di boa')
+                          : context.words('destination', 'arrivo'),
+                    _ => context.words('via', 'tappa'),
                   }),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -245,7 +248,12 @@ class _PlannerPanel extends ConsumerWidget {
           decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
           items: [
             for (final (maxSac, label) in sacLimits)
-              DropdownMenuItem(value: maxSac, child: Text(label)),
+              DropdownMenuItem(
+                value: maxSac,
+                child: Text(
+                  context.words(label, maxSac == null ? 'Qualsiasi difficoltà' : 'Fino a T$maxSac'),
+                ),
+              ),
           ],
           onChanged: planner.setMaxSac,
         ),
@@ -275,7 +283,7 @@ class _PlannerPanel extends ConsumerWidget {
               children: [
                 RouteCard(
                   route: RouteView.fromPlan(value.route, title: state.title),
-                  credit: routeCredit(value.data),
+                  credit: routeCredit(value.data, italian: context.italian),
                   onMark: onMark,
                   onGpx: () => _gpx(context, ref, state.title),
                 ),
@@ -288,7 +296,7 @@ class _PlannerPanel extends ConsumerWidget {
               ],
             ),
             AsyncError(:final error) => Text(
-              describeApiError(error),
+              describeApiError(error, italian: context.italian),
               style: TextStyle(color: theme.colorScheme.error),
             ),
             _ => const LinearProgressIndicator(),

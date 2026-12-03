@@ -44,9 +44,29 @@ class FormMessage extends StatelessWidget {
     final text = this.text;
     if (text == null || text.isEmpty) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
+    final displayed = switch (text) {
+      'For your safety this needs your password again.' => context.words(
+        text,
+        'Per sicurezza devi inserire di nuovo la password.',
+      ),
+      'A new code is on its way.' => context.words(text, 'È stato inviato un nuovo codice.'),
+      'If that address has an account, a code is on its way.' => context.words(
+        text,
+        'Se esiste un account con questo indirizzo riceverai un codice.',
+      ),
+      'Code accepted: choose a new password.' => context.words(
+        text,
+        'Codice accettato. Scegli una nuova password.',
+      ),
+      'Too many wrong codes: ask for a new one.' => context.words(
+        text,
+        'Troppi codici errati. Richiedi un nuovo codice.',
+      ),
+      _ => text,
+    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Text(text, style: TextStyle(color: good ? scheme.primary : scheme.error)),
+      child: Text(displayed, style: TextStyle(color: good ? scheme.primary : scheme.error)),
     );
   }
 }
@@ -217,7 +237,10 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
         },
         decoration: InputDecoration(
           labelText: context.words('Username', 'Nome utente'),
-          helperText: '3–30 lowercase letters, digits, dots and underscores; public',
+          helperText: context.words(
+            '3–30 lowercase letters, digits, dots and underscores; public',
+            'Nome pubblico: 3–30 lettere minuscole, cifre, punti o trattini bassi',
+          ),
           errorText: fieldErrors['traits.username'],
         ),
       ),
@@ -274,11 +297,18 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
 
   @override
   Widget build(BuildContext context) {
-    final email = ref.watch(accountProvider).value?.email ?? 'your address';
+    final email =
+        ref.watch(accountProvider).value?.email ??
+        context.words('your address', 'il tuo indirizzo');
     return AccountPage(
       title: context.words('Verify your email', 'Verifica la tua email'),
       children: [
-        Text('We sent a 6-digit code to $email. It is valid for 15 minutes.'),
+        Text(
+          context.words(
+            'We sent a 6-digit code to $email. It is valid for 15 minutes.',
+            'Abbiamo inviato a $email un codice di 6 cifre, valido per 15 minuti.',
+          ),
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: _code,
@@ -370,7 +400,12 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
     title: context.words('Forgot your password', 'Password dimenticata'),
     children: [
       if (_flow == null) ...[
-        const Text('Enter your account\'s email: we send a code to set a new password.'),
+        Text(
+          context.words(
+            'Enter your account\'s email: we send a code to set a new password.',
+            'Inserisci l’email del tuo account. Riceverai un codice per impostare una nuova password.',
+          ),
+        ),
         const SizedBox(height: 12),
         TextField(
           controller: _email,

@@ -69,16 +69,21 @@ class RadarBar extends ConsumerWidget {
                   style: TextStyle(color: theme.colorScheme.error),
                 ),
               Text(
-                '${value.product}. One picture every 5 minutes, times when Aret fetched it '
-                '(the radar runs a few minutes behind). ${value.data.attribution} '
-                '(${value.data.license}).',
+                context.words(
+                  '${value.product}. One picture every 5 minutes, times when Aret fetched it '
+                      '(the radar runs a few minutes behind). ${value.data.attribution} '
+                      '(${value.data.license}).',
+                  '${value.product}. Un’immagine ogni 5 minuti. Gli orari indicano quando ARET ha ricevuto le immagini; il radar ha alcuni minuti di ritardo. ${value.data.attribution} (${value.data.license}).',
+                ),
                 style: theme.textTheme.bodySmall,
               ),
             ],
           ),
           AsyncError(:final error) => Padding(
             padding: const EdgeInsets.all(8),
-            child: Text('Radar unavailable: ${describeApiError(error)}'),
+            child: Text(
+              '${context.words('Radar unavailable', 'Radar non disponibile')}: ${describeApiError(error, italian: context.italian)}',
+            ),
           ),
           _ => const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
         },

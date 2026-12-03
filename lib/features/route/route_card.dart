@@ -45,25 +45,14 @@ class RouteCard extends StatelessWidget {
     final grades = gradeTotals(route.difficulties);
     final steepness = steepnessTotals(route.samples);
     final slopes = [
-      for (final s in route.climbs) (kind: '↗ climb', slope: s),
-      for (final s in route.descents) (kind: '↘ descent', slope: s),
+      for (final s in route.climbs) (kind: context.words('↗ climb', '↗ salita'), slope: s),
+      for (final s in route.descents) (kind: context.words('↘ descent', '↘ discesa'), slope: s),
     ]..sort((a, b) => a.slope.fromM.compareTo(b.slope.fromM));
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: Text(route.title, style: theme.textTheme.titleLarge)),
-            if (onGpx != null)
-              TextButton.icon(
-                onPressed: onGpx,
-                icon: const Icon(Icons.download),
-                label: const Text('GPX'),
-              ),
-          ],
-        ),
+        Semantics(header: true, child: Text(route.title, style: theme.textTheme.headlineSmall)),
         const SizedBox(height: 4),
         Wrap(
           spacing: 8,
@@ -109,15 +98,26 @@ class RouteCard extends StatelessWidget {
         const SizedBox(height: 12),
         Text(
           [
-            'Descent ${metresText(route.descentM)}',
-            if (route.highest != null) 'Highest ${metresText(route.highest!.ele)}',
-            if (route.lowest != null) 'Lowest ${metresText(route.lowest!.ele)}',
+            context.words(
+              'Descent ${metresText(route.descentM)}',
+              'Discesa ${metresText(route.descentM)}',
+            ),
+            if (route.highest != null)
+              context.words(
+                'Highest ${metresText(route.highest!.ele)}',
+                'Quota massima ${metresText(route.highest!.ele)}',
+              ),
+            if (route.lowest != null)
+              context.words(
+                'Lowest ${metresText(route.lowest!.ele)}',
+                'Quota minima ${metresText(route.lowest!.ele)}',
+              ),
           ].join(' · '),
         ),
         if (grades.isNotEmpty) ...[
           const SizedBox(height: 8),
           Wrap(
-            spacing: 6,
+            spacing: 8,
             runSpacing: 4,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
@@ -127,7 +127,7 @@ class RouteCard extends StatelessWidget {
               ),
               for (final (grade, metres) in grades)
                 Tooltip(
-                  message: gradeNames[grade] ?? grade,
+                  message: gradeDescription(grade, italian: context.italian),
                   child: Chip(
                     visualDensity: VisualDensity.compact,
                     label: Text('$grade ${km(metres, italian: context.italian)}'),
@@ -243,6 +243,17 @@ class RouteCard extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         Text(credit, style: theme.textTheme.bodySmall),
+        if (onGpx != null) ...[
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            child: FilledButton.icon(
+              onPressed: onGpx,
+              icon: const Icon(Icons.download),
+              label: Text(context.words('Download GPX', 'Scarica GPX')),
+            ),
+          ),
+        ],
       ],
     );
   }

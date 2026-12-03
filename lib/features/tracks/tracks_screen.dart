@@ -174,13 +174,13 @@ class _TracksList extends ConsumerWidget {
                   ? context.words('Untitled hike', 'Escursione senza titolo')
                   : track.title,
             ),
-            subtitle: Text(_summary(track)),
+            subtitle: Text(_summary(track, italian: context.italian)),
             onTap: () => tracks.open(track.id),
           ),
         switch (state.list) {
           AsyncLoading() => const LinearProgressIndicator(),
           AsyncError(:final error) => Text(
-            describeApiError(error),
+            describeApiError(error, italian: context.italian),
             style: TextStyle(color: theme.colorScheme.error),
           ),
           _ when state.nextCursor != null => TextButton(
@@ -193,9 +193,9 @@ class _TracksList extends ConsumerWidget {
     );
   }
 
-  static String _summary(TrackSummary track) => [
-    dayAndClock(track.startedAt),
-    km(track.distanceM),
+  static String _summary(TrackSummary track, {required bool italian}) => [
+    dayAndClock(track.startedAt, italian: italian),
+    km(track.distanceM, italian: italian),
     '↗ ${metresText(track.ascentM)}',
     hoursMinutes(track.endedAt.difference(track.startedAt).inMinutes),
   ].join(' · ');
@@ -228,7 +228,7 @@ class _TrackDetailPanel extends ConsumerWidget {
                     : value.title,
                 style: theme.textTheme.titleLarge,
               ),
-              Text(trackStats(value)),
+              Text(trackStats(value, italian: context.italian)),
               if (value.points.length >= 2) ...[
                 const SizedBox(height: 12),
                 ElevationChart(
@@ -240,13 +240,16 @@ class _TrackDetailPanel extends ConsumerWidget {
                   },
                 ),
                 Text(
-                  'Elevation as recorded, coloured by steepness over ~250 m.',
+                  context.words(
+                    'Elevation as recorded, coloured by steepness over ~250 m.',
+                    'Quota registrata, con colori per classe di pendenza su circa 250 m.',
+                  ),
                   style: theme.textTheme.bodySmall,
                 ),
               ],
             ],
           ),
-          AsyncError(:final error) => Text(describeApiError(error)),
+          AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
           _ => const LinearProgressIndicator(),
         },
       ],
@@ -255,11 +258,11 @@ class _TrackDetailPanel extends ConsumerWidget {
 }
 
 /// A track's numbers: when, how long it was recorded, length, climb, descent, points.
-String trackStats(TrackDetail track) => [
-  dayAndClock(track.startedAt),
-  'recorded ${hoursMinutes(track.endedAt.difference(track.startedAt).inMinutes)}',
-  km(track.distanceM),
+String trackStats(TrackDetail track, {bool italian = false}) => [
+  dayAndClock(track.startedAt, italian: italian),
+  '${italian ? 'durata' : 'recorded'} ${hoursMinutes(track.endedAt.difference(track.startedAt).inMinutes)}',
+  km(track.distanceM, italian: italian),
   '↗ ${metresText(track.ascentM)}',
   '↘ ${metresText(track.descentM)}',
-  '${track.pointCount} points',
+  '${track.pointCount} ${italian ? 'punti' : 'points'}',
 ].join(' · ');

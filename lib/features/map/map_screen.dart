@@ -279,7 +279,13 @@ class _ToursPanel extends ConsumerWidget {
               onPressed: () => explore.select(place),
             ),
             Expanded(
-              child: Text('Tours to ${place.name ?? place.id}', style: theme.textTheme.titleLarge),
+              child: Text(
+                context.words(
+                  'Tours to ${place.name ?? place.id}',
+                  'Escursioni verso ${place.name ?? place.id}',
+                ),
+                style: theme.textTheme.titleLarge,
+              ),
             ),
           ],
         ),
@@ -318,18 +324,24 @@ class _ToursPanel extends ConsumerWidget {
                       km(tour.lengthM, italian: context.italian),
                       '↗ ${metresText(tour.ascentM)}',
                       tour.difficulty,
-                      if (tour.shape == TourShape.loop) 'loop' else 'out & back',
+                      if (tour.shape == TourShape.loop)
+                        context.words('loop', 'anello')
+                      else
+                        context.words('out & back', 'andata e ritorno'),
                     ].join(' · '),
                   ),
                   onTap: () => explore.openTour(tour),
                 ),
               Text(
-                '${value.data.attribution} (${value.data.license}) · times DIN 33466, no breaks',
+                context.words(
+                  '${value.data.attribution} (${value.data.license}) · times DIN 33466, no breaks',
+                  '${value.data.attribution} (${value.data.license}) · tempi DIN 33466, soste escluse',
+                ),
                 style: theme.textTheme.bodySmall,
               ),
             ],
           ),
-          AsyncError(:final error) => Text(describeApiError(error)),
+          AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
           _ => const LinearProgressIndicator(),
         },
       ],
@@ -347,6 +359,7 @@ class _TourPanel extends ConsumerWidget {
   final ValueChanged<LatLng?> onMark;
 
   Future<void> _gpx(BuildContext context, WidgetRef ref, TourDetailAnswer answer) async {
+    final italian = context.italian;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final bytes = await ref
@@ -355,7 +368,7 @@ class _TourPanel extends ConsumerWidget {
           .tourGpx(to: answer.place.id, from: answer.tour.start.id);
       await saveFile(bytes, name: gpxFileName(answer.tour.title), mimeType: 'application/gpx+xml');
     } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
     }
   }
 
@@ -375,7 +388,7 @@ class _TourPanel extends ConsumerWidget {
             children: [
               RouteCard(
                 route: RouteView.fromTour(value.tour),
-                credit: routeCredit(value.data),
+                credit: routeCredit(value.data, italian: context.italian),
                 onMark: onMark,
                 onGpx: () => _gpx(context, ref, value),
               ),
@@ -383,7 +396,7 @@ class _TourPanel extends ConsumerWidget {
               RainAlongTheWay(key: ValueKey(value.tour.id), route: RouteView.fromTour(value.tour)),
             ],
           ),
-          AsyncError(:final error) => Text(describeApiError(error)),
+          AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
           _ => const LinearProgressIndicator(),
         },
       ],
@@ -428,7 +441,9 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
         Text(
           [
             km(route.lengthM, italian: context.italian),
-            route.difficulty == 'unknown' ? 'difficulty unknown' : 'difficulty ${route.difficulty}',
+            route.difficulty == 'unknown'
+                ? context.words('difficulty unknown', 'difficoltà sconosciuta')
+                : context.words('difficulty ${route.difficulty}', 'difficoltà ${route.difficulty}'),
             ?route.networkScope,
           ].join(' · '),
         ),
@@ -437,12 +452,21 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             [
               '↗ ${metresText(ascent)}',
               '↘ ${metresText(descent)}',
-              if (highest != null) 'highest ${metresText(highest)}',
+              if (highest != null)
+                context.words(
+                  'highest ${metresText(highest)}',
+                  'quota massima ${metresText(highest)}',
+                ),
             ].join(' · '),
           ),
         // A route is drawn from its lower end: "up" starts in the valley
         if (up != null && down != null)
-          Text('⏱ ~${hoursMinutes(up)} up · ~${hoursMinutes(down)} down'),
+          Text(
+            context.words(
+              '⏱ ~${hoursMinutes(up)} up · ~${hoursMinutes(down)} down',
+              '⏱ ~${hoursMinutes(up)} salita · ~${hoursMinutes(down)} discesa',
+            ),
+          ),
         if (!route.complete) ...[
           const SizedBox(height: 8),
           Row(
@@ -470,8 +494,12 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
         Text(
           [
             '© OpenStreetMap contributors (ODbL-1.0)',
-            'elevation TINITALY/INGV, CC BY 4.0',
-            if (up != null) 'times DIN 33466, no breaks',
+            context.words(
+              'elevation TINITALY/INGV, CC BY 4.0',
+              'altimetria TINITALY/INGV, CC BY 4.0',
+            ),
+            if (up != null)
+              context.words('times DIN 33466, no breaks', 'tempi DIN 33466, soste escluse'),
           ].join(' · '),
           style: theme.textTheme.bodySmall,
         ),

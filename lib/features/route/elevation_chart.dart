@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/language.dart';
 import 'format.dart';
 import 'steepness.dart';
 
@@ -60,7 +61,12 @@ class _ElevationChartState extends State<ElevationChart> {
         return Semantics(
           image: true,
           label: elevations.isEmpty
-              ? 'Elevation profile unavailable'
+              ? context.words(
+                  'Elevation profile unavailable',
+                  'Profilo altimetrico non disponibile',
+                )
+              : context.italian
+              ? 'Profilo altimetrico su ${km(widget.samples.last.distance, italian: true)}, quota da ${metresText(elevations.reduce(math.min))} a ${metresText(elevations.reduce(math.max))}.'
               : 'Elevation profile over ${km(widget.samples.last.distance)}, '
                     'from ${metresText(elevations.reduce(math.min))} to ${metresText(elevations.reduce(math.max))}.',
           child: MouseRegion(
@@ -73,6 +79,7 @@ class _ElevationChartState extends State<ElevationChart> {
               child: CustomPaint(
                 size: Size(width, widget.height),
                 painter: _ChartPainter(
+                  italian: context.italian,
                   samples: widget.samples,
                   marks: widget.marks,
                   cursor: _cursor,
@@ -91,6 +98,7 @@ class _ElevationChartState extends State<ElevationChart> {
 
 class _ChartPainter extends CustomPainter {
   _ChartPainter({
+    required this.italian,
     required this.samples,
     required this.marks,
     required this.cursor,
@@ -107,6 +115,7 @@ class _ChartPainter extends CustomPainter {
   final List<Sample> samples;
   final List<double> marks;
   final double? cursor;
+  final bool italian;
   final Color axis;
   final Color cursorColor;
   final TextStyle text;
@@ -155,7 +164,11 @@ class _ChartPainter extends CustomPainter {
     }
     final xStep = niceStep(length / 1000, 5) * 1000;
     for (var d = 0.0; d <= length + 1; d += xStep) {
-      _label(canvas, km(d).replaceAll('.0 km', ' km'), Offset(x(d) - 10, size.height - bottom + 4));
+      _label(
+        canvas,
+        km(d, italian: italian).replaceAll(italian ? ',0 km' : '.0 km', ' km'),
+        Offset(x(d) - 10, size.height - bottom + 4),
+      );
     }
 
     // Each step as a trapezoid down to the base, in its steepness colour
@@ -189,7 +202,7 @@ class _ChartPainter extends CustomPainter {
       canvas.drawLine(Offset(x(at), top), Offset(x(at), size.height - bottom), cursorPaint);
       _label(
         canvas,
-        '${km(at)} · ${samples[i].ele.round()} m',
+        '${km(at, italian: italian)} · ${samples[i].ele.round()} m · ${gradientAt(samples, i).round()}%',
         Offset(x(at) + 4, top),
         color: cursorColor,
       );
@@ -198,5 +211,9 @@ class _ChartPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_ChartPainter old) =>
-      old.samples != samples || old.cursor != cursor || old.marks != marks || old.axis != axis;
+      old.italian != italian ||
+      old.samples != samples ||
+      old.cursor != cursor ||
+      old.marks != marks ||
+      old.axis != axis;
 }

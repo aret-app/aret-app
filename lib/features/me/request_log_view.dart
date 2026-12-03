@@ -24,7 +24,12 @@ class RequestLogView extends ConsumerWidget {
       children: [
         Row(
           children: [
-            Expanded(child: Text('Requests (${log.length})', style: theme.textTheme.titleSmall)),
+            Expanded(
+              child: Text(
+                context.words('Requests (${log.length})', 'Richieste (${log.length})'),
+                style: theme.textTheme.titleSmall,
+              ),
+            ),
             TextButton(
               onPressed: log.isEmpty ? null : ref.read(requestLogProvider.notifier).clear,
               child: Text(context.words('Clear', 'Cancella')),
@@ -47,7 +52,10 @@ class RequestLogView extends ConsumerWidget {
               ),
             ),
         if (log.length > shown)
-          Text('Showing the latest $shown.', style: theme.textTheme.bodySmall),
+          Text(
+            context.words('Showing the latest $shown.', 'Ultime $shown richieste.'),
+            style: theme.textTheme.bodySmall,
+          ),
       ],
     );
   }

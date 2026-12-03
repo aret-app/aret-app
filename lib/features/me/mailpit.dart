@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/language.dart';
 import '../../app/providers.dart';
 
 /// Mailpit's web page (port 8025) on the same host as the backend in use, so it also works from a
@@ -23,7 +24,12 @@ class MailpitButton extends ConsumerWidget {
     return TextButton.icon(
       onPressed: () => launchUrl(url, webOnlyWindowName: '_blank'),
       icon: const Icon(Icons.mark_email_unread_outlined),
-      label: const Text('Open Mailpit (dev): the code is there'),
+      label: Text(
+        context.words(
+          'Open Mailpit (dev): the code is there',
+          'Apri Mailpit (dev) per leggere il codice',
+        ),
+      ),
     );
   }
 }

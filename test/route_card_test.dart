@@ -53,7 +53,8 @@ void main() {
     await gesture.up();
     expect(marked.last, isNull);
 
-    await tester.tap(find.text('GPX'));
+    await tester.ensureVisible(find.text('Download GPX'));
+    await tester.tap(find.text('Download GPX'));
     expect(gpx, 1);
   });
 

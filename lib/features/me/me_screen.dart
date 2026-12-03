@@ -144,6 +144,7 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
       _checking = true;
       _status.clear();
     });
+    final italian = context.italian;
     final dio = ref.read(dioProvider);
     for (final (name, path) in services) {
       String result;
@@ -151,7 +152,7 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
         final response = await dio.get<Map<String, Object?>>(path);
         result = 'up, v${response.data?['version'] ?? '?'}';
       } on Exception catch (error) {
-        result = describeApiError(error);
+        result = describeApiError(error, italian: italian);
       }
       if (!mounted) return;
       setState(() => _status[name] = result);
@@ -175,8 +176,13 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
           keyboardType: TextInputType.url,
           decoration: InputDecoration(
             labelText: context.words('Backend address', 'Indirizzo del backend'),
-            helperText: 'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
-            errorText: _addressError,
+            helperText: context.words(
+              'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
+              'Stack locale: http://127.0.0.1:8080 (dal telefono usa l’indirizzo del Mac)',
+            ),
+            errorText: _addressError == null
+                ? null
+                : context.words(_addressError!, 'Indirizzo HTTP(S) non valido'),
           ),
           onSubmitted: (_) => _save(),
         ),
@@ -188,7 +194,12 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
               onPressed: _save,
               child: Text(context.words('Use this address', 'Usa questo indirizzo')),
             ),
-            OutlinedButton(onPressed: _reset, child: const Text('Back to the build\'s')),
+            OutlinedButton(
+              onPressed: _reset,
+              child: Text(
+                context.words('Back to the build\'s', 'Ripristina l’indirizzo predefinito'),
+              ),
+            ),
             OutlinedButton(
               onPressed: _checking ? null : _check,
               child: Text(context.words('Check services', 'Verifica servizi')),
@@ -196,7 +207,10 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
           ],
         ),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: _showJwt, child: const Text('Session JWT')),
+        OutlinedButton(
+          onPressed: _showJwt,
+          child: Text(context.words('Session JWT', 'JWT della sessione')),
+        ),
         const MailpitButton(),
         if (_jwt != null) Text(_jwt!, style: theme.textTheme.bodySmall),
         for (final (name, _) in services)
