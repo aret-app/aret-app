@@ -46,7 +46,6 @@ class MeScreen extends ConsumerWidget {
               const Card(
                 child: Padding(padding: EdgeInsets.all(16), child: AccountCard()),
               ),
-              if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
               const Divider(height: 32),
               DropdownButtonFormField<String>(
                 initialValue: ref.watch(languageProvider) ?? 'system',
@@ -62,6 +61,7 @@ class MeScreen extends ConsumerWidget {
                 onChanged: (value) =>
                     ref.read(languageProvider.notifier).select(value == 'system' ? null : value),
               ),
+              if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
               const SizedBox(height: 24),
               Text(context.words('Credits', 'Attribuzioni'), style: theme.textTheme.titleMedium),
               const SizedBox(height: 4),

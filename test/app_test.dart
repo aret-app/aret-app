@@ -89,6 +89,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await pumpApp(tester);
     expect(find.text('Accedi'), findsOneWidget);
+    expect(find.text('Pianifica'), findsWidgets);
     await tester.ensureVisible(find.text('Sistema'));
     await tester.tap(find.text('Sistema'));
     await tester.pumpAndSettle();

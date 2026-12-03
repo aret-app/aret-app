@@ -119,9 +119,8 @@ class TracksPanel extends ConsumerWidget {
           const SizedBox(height: 8),
           Text(
             context.words(
-              'Log in to keep your hikes on Aret\'s server. Recording hikes on the phone comes '
-                  'next.',
-              'Accedi per salvare le escursioni sul server ARET. La registrazione sul telefono sarà disponibile in seguito.',
+              'Log in to see your saved hikes. GPS recording is not available yet.',
+              'Accedi per vedere le tue escursioni salvate. La registrazione GPS non è ancora disponibile.',
             ),
           ),
           const SizedBox(height: 12),
@@ -151,18 +150,24 @@ class _TracksList extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(context.words('Your tracks', 'Le tue attività'), style: theme.textTheme.titleLarge),
-        Text(
-          context.words(
-            'Recording hikes on the phone comes after testing GPS in the background.',
-            'La registrazione sarà disponibile dopo le prove del GPS in background.',
-          ),
-          style: theme.textTheme.bodySmall,
-        ),
         const SizedBox(height: 8),
         if (state.items.isEmpty && state.list is AsyncData)
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 12),
-            child: Text(context.words('No tracks yet.', 'Nessuna attività.')),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(context.words('No tracks yet.', 'Nessuna attività.')),
+                const SizedBox(height: 4),
+                Text(
+                  context.words(
+                    'GPS recording is not available yet.',
+                    'La registrazione GPS non è ancora disponibile.',
+                  ),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+            ),
           ),
         for (final track in state.items)
           ListTile(

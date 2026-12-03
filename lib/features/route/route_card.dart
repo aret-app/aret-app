@@ -15,7 +15,14 @@ import 'steepness.dart';
 
 /// Stats, difficulty along the way, the steepness chart, climbs and descents, places passed.
 class RouteCard extends StatelessWidget {
-  const RouteCard({super.key, required this.route, required this.credit, this.onMark, this.onGpx});
+  const RouteCard({
+    super.key,
+    required this.route,
+    required this.credit,
+    this.onMark,
+    this.onGpx,
+    this.weather,
+  });
 
   final RouteView route;
 
@@ -27,6 +34,9 @@ class RouteCard extends StatelessWidget {
 
   /// Downloads the route as GPX.
   final VoidCallback? onGpx;
+
+  /// Optional weather panel, between the overview and the detailed route data.
+  final Widget? weather;
 
   /// The stats line: time, length, climb, descent, highest, lowest, hardest grade, shape.
   static String stats(RouteView route) => [
@@ -72,25 +82,46 @@ class RouteCard extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 24,
-          runSpacing: 12,
-          children: [
-            for (final (label, value) in [
-              (context.words('Distance', 'Distanza'), km(route.lengthM, italian: context.italian)),
-              (context.words('Ascent', 'Salita'), metresText(route.ascentM)),
-              (context.words('Est. time', 'Tempo stimato'), hoursMinutes(route.durationMin)),
-            ])
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(value, style: theme.textTheme.titleLarge),
-                  Text(label, style: theme.textTheme.labelMedium),
-                ],
-              ),
-          ],
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Wrap(
+            spacing: 20,
+            runSpacing: 12,
+            children: [
+              for (final (label, value) in [
+                (
+                  context.words('Distance', 'Distanza'),
+                  km(route.lengthM, italian: context.italian),
+                ),
+                (context.words('Ascent', 'Dislivello +'), metresText(route.ascentM)),
+                (context.words('Est. time', 'Tempo stimato'), hoursMinutes(route.durationMin)),
+              ])
+                Semantics(
+                  label: label,
+                  value: value,
+                  excludeSemantics: true,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(value, style: theme.textTheme.titleLarge),
+                      Text(label, style: theme.textTheme.labelMedium),
+                    ],
+                  ),
+                ),
+            ],
+          ),
         ),
+        if (weather case final panel?) ...[
+          const SizedBox(height: 16),
+          panel,
+          const Divider(height: 24),
+        ],
         const SizedBox(height: 12),
         Text(
           [

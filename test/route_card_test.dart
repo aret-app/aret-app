@@ -26,6 +26,7 @@ void main() {
               credit: '© OpenStreetMap contributors (ODbL-1.0)',
               onMark: marked.add,
               onGpx: () => gpx++,
+              weather: const Text('Rain along the way'),
             ),
           ),
         ),
@@ -38,6 +39,9 @@ void main() {
     }
     expect(find.text('Difficulty along the way'), findsOneWidget);
     expect(find.byType(ElevationChart), findsOneWidget);
+    final weatherTop = tester.getTopLeft(find.text('Rain along the way')).dy;
+    expect(weatherTop, greaterThan(tester.getBottomLeft(find.text('Est. time')).dy));
+    expect(weatherTop, lessThan(tester.getTopLeft(find.byType(ElevationChart)).dy));
     expect(find.text('Climbs and descents'), findsOneWidget);
     expect(find.text('Rifugio Enrico Rossi'), findsOneWidget);
     expect(find.text('© OpenStreetMap contributors (ODbL-1.0)'), findsOneWidget);
