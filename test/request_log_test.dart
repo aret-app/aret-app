@@ -39,10 +39,11 @@ void main() {
     expect((missing.address, missing.status, missing.ok), ('/api/missing', 404, false));
   });
 
-  test('only dev builds log', () async {
-    SharedPreferences.setMockInitialValues({});
+  test('only dev builds log, even when both builds set a language header', () async {
+    SharedPreferences.setMockInitialValues({'ui.language': 'it'});
     final preferences = await SharedPreferences.getInstance();
-    bool logs(Flavor flavor) {
+
+    Future<List<LoggedRequest>> loggedCalls(Flavor flavor) async {
       final app = ProviderContainer(
         overrides: [
           appConfigProvider.overrideWithValue(
@@ -52,11 +53,19 @@ void main() {
         ],
       );
       addTearDown(app.dispose);
-      return app.read(dioProvider).interceptors.any((i) => i is InterceptorsWrapper);
+      final client = app.read(dioProvider);
+      client.httpClientAdapter = FakeApi({
+        '/api/places/v1/places': (request) {
+          expect(request.headers['Accept-Language'], 'it');
+          return (status: 200, body: <Object>[]);
+        },
+      });
+      await client.get<Object?>('/api/places/v1/places');
+      return app.read(requestLogProvider);
     }
 
-    expect(logs(Flavor.dev), isTrue);
-    expect(logs(Flavor.prod), isFalse);
+    expect(await loggedCalls(Flavor.dev), hasLength(1));
+    expect(await loggedCalls(Flavor.prod), isEmpty);
   });
 
   test('never shows secrets: tokens and codes in the address are hidden', () {

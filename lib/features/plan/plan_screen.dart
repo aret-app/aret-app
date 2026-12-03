@@ -7,6 +7,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
+import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
@@ -129,12 +130,13 @@ class _PlannerPanel extends ConsumerWidget {
   final ValueChanged<LatLng?> onMark;
 
   Future<void> _gpx(BuildContext context, WidgetRef ref, String title) async {
+    final italian = context.italian;
     final messenger = ScaffoldMessenger.of(context);
     try {
       final bytes = await ref.read(plannerProvider.notifier).gpx();
       await saveFile(bytes, name: gpxFileName(title), mimeType: 'application/gpx+xml');
     } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error))));
+      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
     }
   }
 
@@ -144,31 +146,45 @@ class _PlannerPanel extends ConsumerWidget {
     final state = ref.watch(plannerProvider);
     final planner = ref.read(plannerProvider.notifier);
     final points = state.points;
+    final title = state.displayTitle(italian: context.italian);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           children: [
-            Expanded(child: Text('Plan your own route', style: theme.textTheme.titleLarge)),
+            Expanded(
+              child: Text(
+                context.words('Plan your own route', 'Pianifica un percorso'),
+                style: theme.textTheme.titleLarge,
+              ),
+            ),
             if (points.isNotEmpty)
-              TextButton(onPressed: planner.clear, child: const Text('Start again')),
+              TextButton(
+                onPressed: planner.clear,
+                child: Text(context.words('Start again', 'Ricomincia')),
+              ),
           ],
         ),
         const SizedBox(height: 8),
         PlaceSearchField(
-          hint: 'Add a place',
+          hint: context.words('Add a place', 'Aggiungi una località'),
           clearOnSelect: true,
           onSelected: (place) => planner.add(
             PlanPoint(
               place.name ?? place.id,
               LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
+              kind: place.kind,
             ),
           ),
         ),
         const SizedBox(height: 8),
         FilterChip(
           avatar: const Icon(Icons.touch_app, size: 18),
-          label: Text(picking ? 'Tap the map to add points' : 'Pick on the map'),
+          label: Text(
+            picking
+                ? context.words('Tap the map to add points', 'Tocca la mappa per aggiungere punti')
+                : context.words('Pick on the map', 'Scegli sulla mappa'),
+          ),
           selected: picking,
           onSelected: onPicking,
         ),
@@ -185,28 +201,33 @@ class _PlannerPanel extends ConsumerWidget {
                   contentPadding: EdgeInsets.zero,
                   leading: CircleAvatar(
                     radius: 13,
-                    backgroundColor: const Color(0xFF222222),
+                    backgroundColor: theme.colorScheme.onSurface,
                     child: Text(
                       i == 0 ? 'S' : '$i',
-                      style: const TextStyle(color: Colors.white, fontSize: 12),
+                      style: TextStyle(color: theme.colorScheme.surface, fontSize: 12),
                     ),
                   ),
-                  title: Text(point.name),
+                  title: Text(point.displayName(italian: context.italian)),
                   subtitle: Text(switch (i) {
-                    0 => 'start',
+                    0 => context.words('start', 'partenza'),
                     _ when i == points.length - 1 =>
-                      state.roundTrip ? 'turning point' : 'destination',
-                    _ => 'via',
+                      state.roundTrip
+                          ? context.words('turning point', 'giro di boa')
+                          : context.words('destination', 'arrivo'),
+                    _ => context.words('via', 'tappa'),
                   }),
                   trailing: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        tooltip: 'Remove',
+                        tooltip: context.words('Remove', 'Rimuovi'),
                         icon: const Icon(Icons.close),
                         onPressed: () => planner.remove(i),
                       ),
-                      ReorderableDragStartListener(index: i, child: const Icon(Icons.drag_handle)),
+                      ReorderableDragStartListener(
+                        index: i,
+                        child: const SizedBox.square(dimension: 48, child: Icon(Icons.drag_handle)),
+                      ),
                     ],
                   ),
                 ),
@@ -214,32 +235,48 @@ class _PlannerPanel extends ConsumerWidget {
           ),
         SwitchListTile(
           contentPadding: EdgeInsets.zero,
-          title: const Text('Back to the start'),
-          subtitle: const Text('By another way where there is one'),
+          title: Text(context.words('Back to the start', 'Ritorna alla partenza')),
+          subtitle: Text(
+            context.words(
+              'By another way where there is one',
+              'Da un altro sentiero, se disponibile',
+            ),
+          ),
           value: state.roundTrip,
           onChanged: planner.setRoundTrip,
         ),
         DropdownButtonFormField<int?>(
           initialValue: state.maxSac,
-          decoration: const InputDecoration(labelText: 'Difficulty'),
+          decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
           items: [
             for (final (maxSac, label) in sacLimits)
-              DropdownMenuItem(value: maxSac, child: Text(label)),
+              DropdownMenuItem(
+                value: maxSac,
+                child: Text(
+                  context.words(label, maxSac == null ? 'Qualsiasi difficoltà' : 'Fino a T$maxSac'),
+                ),
+              ),
           ],
           onChanged: planner.setMaxSac,
         ),
         const SizedBox(height: 8),
         Text(
-          'Any path may be used unless you choose to avoid harder ones; the route always shows '
-          'the hardest grade on it.',
+          context.words(
+            'Any path may be used unless you choose to avoid harder ones; the route always shows '
+                'the hardest grade on it.',
+            'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso indica sempre il grado più alto.',
+          ),
           style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         if (!state.canPlan)
           Text(
             points.isEmpty
-                ? 'Add a start and a destination: search a place or pick on the map.'
-                : 'Add one more point.',
+                ? context.words(
+                    'Add a start and a destination: search a place or pick on the map.',
+                    'Aggiungi partenza e arrivo. Cerca un luogo o sceglilo sulla mappa.',
+                  )
+                : context.words('Add one more point.', 'Aggiungi un altro punto.'),
           )
         else
           switch (state.route) {
@@ -247,21 +284,21 @@ class _PlannerPanel extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 RouteCard(
-                  route: RouteView.fromPlan(value.route, title: state.title),
-                  credit: routeCredit(value.data),
+                  route: RouteView.fromPlan(value.route, title: title),
+                  credit: routeCredit(value.data, italian: context.italian),
                   onMark: onMark,
-                  onGpx: () => _gpx(context, ref, state.title),
+                  onGpx: () => _gpx(context, ref, title),
                 ),
                 const Divider(height: 32),
                 RainAlongTheWay(
                   // A new route starts a new check
                   key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
-                  route: RouteView.fromPlan(value.route, title: state.title),
+                  route: RouteView.fromPlan(value.route, title: title),
                 ),
               ],
             ),
             AsyncError(:final error) => Text(
-              describeApiError(error),
+              describeApiError(error, italian: context.italian),
               style: TextStyle(color: theme.colorScheme.error),
             ),
             _ => const LinearProgressIndicator(),

@@ -51,6 +51,9 @@ void main() {
       'data': {'attribution': 'Weather data by Open-Meteo.com', 'license': 'CC BY 4.0', 'url': ''},
     });
     expect(rainSummary(calm), contains('Chance of rain < 50 % all the way'));
+    final missing = RouteRainAnswer.fromJson({...calm.toJson(), 'samples': []});
+    expect(rainSummary(missing).join(' '), isNot(contains('all the way')));
+    expect(rainSummary(missing, italian: true).join(' '), contains('Previsioni mancanti'));
     expect(rainSummary(calm).first, isNot(startsWith('DEMO')));
   });
 

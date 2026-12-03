@@ -9,6 +9,7 @@ import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
 import '../features/tracks/tracks_screen.dart';
+import 'language.dart';
 import 'map_with_panel.dart';
 
 /// One section of the app.
@@ -34,9 +35,9 @@ class Section {
 
 /// The sections, in navigation order.
 final sections = <Section>[
-  Section('/map', 'Map', Icons.map_outlined, Icons.map, MapScreen.new),
-  Section('/plan', 'Plan', Icons.route_outlined, Icons.route, PlanScreen.new),
-  Section('/tracks', 'Tracks', Icons.timeline_outlined, Icons.timeline, TracksScreen.new),
+  const Section('/map', 'Map', Icons.map_outlined, Icons.map, MapScreen.new),
+  const Section('/plan', 'Plan', Icons.route_outlined, Icons.route, PlanScreen.new),
+  const Section('/tracks', 'Tracks', Icons.timeline_outlined, Icons.timeline, TracksScreen.new),
   Section(
     '/me',
     'Me',
@@ -86,6 +87,12 @@ class _Shell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    String label(Section section) => switch (section.path) {
+      '/map' => context.words('Map', 'Mappa'),
+      '/plan' => context.words('Plan', 'Piano'),
+      '/tracks' => context.words('Tracks', 'Attività'),
+      _ => context.words('Me', 'Profilo'),
+    };
     final size = MediaQuery.sizeOf(context);
     if (size.width >= wideLayout) {
       return Scaffold(
@@ -109,7 +116,7 @@ class _Shell extends StatelessWidget {
                           NavigationRailDestination(
                             icon: Icon(s.icon),
                             selectedIcon: Icon(s.selectedIcon),
-                            label: Text(s.label),
+                            label: Text(label(s)),
                           ),
                       ],
                     ),
@@ -133,7 +140,7 @@ class _Shell extends StatelessWidget {
             NavigationDestination(
               icon: Icon(s.icon),
               selectedIcon: Icon(s.selectedIcon),
-              label: s.label,
+              label: label(s),
             ),
         ],
       ),

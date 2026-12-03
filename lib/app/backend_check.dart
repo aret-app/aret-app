@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatf
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../app/language.dart';
 import 'providers.dart';
 
 /// Whether this runs on a phone or tablet (where `127.0.0.1` is the device, not the Mac).
@@ -45,7 +46,15 @@ bool isLoopback(String address) {
 }
 
 /// What the banner says when the backend at [address] doesn't answer.
-String unreachableHint(String address, {required bool onPhone}) {
+String unreachableHint(String address, {required bool onPhone, bool italian = false}) {
+  if (italian) {
+    if (onPhone && isLoopback(address)) {
+      return 'Sul telefono ${Uri.parse(address).host} indica il telefono stesso. Usa l’indirizzo Wi-Fi del Mac con il bridge, ad esempio http://192.168.1.x:8090.';
+    }
+    return onPhone
+        ? 'Controlla che il backend e il bridge siano attivi e che Mac e telefono siano sulla stessa rete Wi-Fi.'
+        : 'Verifica lo stack locale (aret-backend: docker compose up -d).';
+  }
   if (onPhone && isLoopback(address)) {
     return 'On a phone, ${Uri.parse(address).host} is the phone itself. Use your Mac\'s Wi-Fi '
         'address with the bridge, e.g. http://192.168.1.x:8090 (README: "Run it on an iPhone").';
@@ -83,17 +92,20 @@ class BackendCheck extends ConsumerWidget {
                 constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 3),
                 child: SingleChildScrollView(
                   child: Text(
-                    'Can\'t reach the backend at $address. '
-                    '${unreachableHint(address, onPhone: onPhone)}',
+                    '${context.words('Can\'t reach the backend at', 'Backend irraggiungibile su')} $address. '
+                    '${unreachableHint(address, onPhone: onPhone, italian: context.italian)}',
                   ),
                 ),
               ),
               actions: [
                 TextButton(
                   onPressed: () => ref.invalidate(backendReachableProvider),
-                  child: const Text('Retry'),
+                  child: Text(context.words('Retry', 'Riprova')),
                 ),
-                FilledButton(onPressed: onSetAddress, child: const Text('Set address')),
+                FilledButton(
+                  onPressed: onSetAddress,
+                  child: Text(context.words('Set address', 'Imposta indirizzo')),
+                ),
               ],
             ),
           ),
