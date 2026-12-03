@@ -96,14 +96,7 @@ class RouteView {
 
   /// The position at [distance] metres along the route (nearest profile sample).
   LatLng? positionAt(double distance) {
-    if (samples.isEmpty) return null;
-    var best = 0;
-    for (var i = 1; i < samples.length; i++) {
-      if ((samples[i].distance - distance).abs() < (samples[best].distance - distance).abs()) {
-        best = i;
-      }
-    }
-    return positions[best];
+    return samples.isEmpty ? null : positions[nearestSample(samples, distance)];
   }
 }
 

@@ -37,8 +37,8 @@ class _ElevationChartState extends State<ElevationChart> {
   double? _cursor;
 
   void _point(Offset local, double width) {
-    if (widget.samples.length < 2) return;
-    final length = widget.samples.last.distance;
+    final length = widget.samples.lastOrNull?.distance ?? 0;
+    if (length <= 0) return; // fewer than two samples, or a track that never moved
     final plot = width - _ChartPainter.left - _ChartPainter.right;
     final distance = ((local.dx - _ChartPainter.left) / plot * length).clamp(0.0, length);
     setState(() => _cursor = distance);
@@ -124,8 +124,8 @@ class _ChartPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (samples.length < 2) return;
-    final length = samples.last.distance;
+    final length = samples.lastOrNull?.distance ?? 0;
+    if (length <= 0) return; // nothing to draw, and the axis steps would divide by zero
     final elevations = samples.map((s) => s.ele);
     final yStep = niceStep(
       math.max(elevations.reduce(math.max) - elevations.reduce(math.min), 100),

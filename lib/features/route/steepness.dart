@@ -29,6 +29,17 @@ SteepnessClass steepnessOf(double percent) => steepnessClasses.firstWhere((c) =>
 /// A profile sample: distance from the start and elevation, metres.
 typedef Sample = ({double distance, double ele});
 
+/// Index of the sample nearest to [distance] metres along; [samples] must not be empty.
+int nearestSample(List<Sample> samples, double distance) {
+  var best = 0;
+  for (var i = 1; i < samples.length; i++) {
+    if ((samples[i].distance - distance).abs() < (samples[best].distance - distance).abs()) {
+      best = i;
+    }
+  }
+  return best;
+}
+
 /// Absolute gradient (%) of the step from sample [i] to [i] + 1, measured from two samples before
 /// to three after (about 250 m with samples every 50 m).
 double gradientAt(List<Sample> samples, int i) {

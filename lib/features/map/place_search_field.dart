@@ -65,7 +65,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
         _error = answer.places.isEmpty ? 'Nothing found for "$text".' : null;
       });
     } on Exception catch (error) {
-      if (!mounted) return;
+      if (!mounted || _query.text.trim() != text) return;
       setState(() {
         _results = const [];
         _error = describeApiError(error);

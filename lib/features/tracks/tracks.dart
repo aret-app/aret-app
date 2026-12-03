@@ -3,7 +3,6 @@
 library;
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -11,6 +10,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../api/generated/aret_api.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
+import '../map/route_flow.dart';
 import '../route/steepness.dart';
 
 /// Tracks per page.
@@ -111,21 +111,12 @@ List<LatLng> trackLine(TrackDetail track) => [
 
 /// A track's elevation profile for the chart: distance from the start and elevation.
 List<Sample> trackProfile(TrackDetail track) {
+  final line = trackLine(track);
   final samples = <Sample>[];
   var distance = 0.0;
-  TrackPoint? previous;
-  for (final p in track.points) {
-    if (previous != null) distance += _metres(previous, p);
-    samples.add((distance: distance, ele: p.ele.toDouble()));
-    previous = p;
+  for (var i = 0; i < line.length; i++) {
+    if (i > 0) distance += metresBetween(line[i - 1], line[i]);
+    samples.add((distance: distance, ele: track.points[i].ele.toDouble()));
   }
   return samples;
-}
-
-double _metres(TrackPoint a, TrackPoint b) {
-  const earth = 6371008.8;
-  final latitude = (a.lat + b.lat) / 2 * math.pi / 180;
-  final x = (b.lon - a.lon) * math.pi / 180 * math.cos(latitude);
-  final y = (b.lat - a.lat) * math.pi / 180;
-  return earth * math.sqrt(x * x + y * y);
 }
