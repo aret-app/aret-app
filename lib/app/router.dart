@@ -9,6 +9,7 @@ import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
 import '../features/tracks/tracks_screen.dart';
+import 'map_with_panel.dart';
 
 /// One section of the app.
 class Section {
@@ -81,29 +82,40 @@ class _Shell extends StatelessWidget {
 
   final StatefulNavigationShell shell;
 
-  static const _wide = 800.0;
-
   void _go(int index) => shell.goBranch(index, initialLocation: index == shell.currentIndex);
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= _wide;
-    if (wide) {
+    final size = MediaQuery.sizeOf(context);
+    if (size.width >= wideLayout) {
       return Scaffold(
         body: Row(
           children: [
-            NavigationRail(
-              selectedIndex: shell.currentIndex,
-              onDestinationSelected: _go,
-              labelType: NavigationRailLabelType.all,
-              destinations: [
-                for (final s in sections)
-                  NavigationRailDestination(
-                    icon: Icon(s.icon),
-                    selectedIcon: Icon(s.selectedIcon),
-                    label: Text(s.label),
+            // Scrolls when even the icons don't fit (a banner above a phone in landscape)
+            LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: IntrinsicHeight(
+                    child: NavigationRail(
+                      selectedIndex: shell.currentIndex,
+                      onDestinationSelected: _go,
+                      // Phones in landscape are too short for four labelled destinations
+                      labelType: size.height >= 480
+                          ? NavigationRailLabelType.all
+                          : NavigationRailLabelType.none,
+                      destinations: [
+                        for (final s in sections)
+                          NavigationRailDestination(
+                            icon: Icon(s.icon),
+                            selectedIcon: Icon(s.selectedIcon),
+                            label: Text(s.label),
+                          ),
+                      ],
+                    ),
                   ),
-              ],
+                ),
+              ),
             ),
             const VerticalDivider(width: 1),
             Expanded(child: shell),

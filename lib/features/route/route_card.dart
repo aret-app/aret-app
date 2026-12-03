@@ -103,7 +103,9 @@ class RouteCard extends StatelessWidget {
                   children: [
                     Container(width: 14, height: 4, color: steep.color),
                     const SizedBox(width: 4),
-                    Text('${steep.label} ${km(metres)}', style: theme.textTheme.bodySmall),
+                    Flexible(
+                      child: Text('${steep.label} ${km(metres)}', style: theme.textTheme.bodySmall),
+                    ),
                   ],
                 ),
             ],
