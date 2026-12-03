@@ -71,7 +71,15 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(LocalRecordingsPanel)));
     final recordings = container.read(localRecordingsProvider);
     expect(recordings.value?.single.points, 2, reason: '$recordings; calls: $calls');
-    expect(find.text('2 GPS points · 1 min'), findsOneWidget);
+    expect(recordings.value?.single.elapsed, const Duration(minutes: 1));
+    // Riverpod's refreshed value and its resulting widget rebuild can land in different frames.
+    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      find.text('2 GPS points · 1 min'),
+      findsOneWidget,
+      reason: tester.widgetList<Text>(find.byType(Text)).map((text) => text.data).join(' | '),
+    );
   });
 
   testWidgets('permission denial leaves recording off and explains how to recover', (tester) async {
