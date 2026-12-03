@@ -64,7 +64,14 @@ void main() {
   });
   tearDown(() => container.dispose());
 
-  Future<void> settle() => Future<void>.delayed(const Duration(milliseconds: 20));
+  /// Waits for the first page: login, JWT and list are several async steps, slower on CI, so a
+  /// fixed delay was flaky.
+  Future<void> firstPage() async {
+    for (var waited = 0; state().items.isEmpty; waited += 10) {
+      if (waited >= 5000) fail('the first page never arrived');
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
+  }
 
   test('nothing is loaded while signed out', () async {
     await container.read(accountProvider.future);
@@ -76,7 +83,7 @@ void main() {
     container.listen(tracksProvider, (_, _) {});
     await container.read(accountProvider.future);
     await container.read(accountProvider.notifier).login('mario', 'right-password');
-    await settle();
+    await firstPage();
     expect([for (final t in state().items) t.id], ['t1', 't2']);
     final list = kratos.api.requests.lastWhere((r) => r.path == '/api/tracks/v1/tracks');
     expect(list.headers['Authorization'], startsWith('Bearer '));
@@ -93,7 +100,7 @@ void main() {
     container.listen(tracksProvider, (_, _) {});
     await container.read(accountProvider.future);
     await container.read(accountProvider.notifier).login('mario', 'right-password');
-    await settle();
+    await firstPage();
     await tracks().open('t1');
     final track = state().open!.value!;
     expect(trackLine(track), hasLength(3));
