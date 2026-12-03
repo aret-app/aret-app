@@ -71,6 +71,12 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>ARET uses your location to save a route on this iPhone when you tap Record, even while the screen is locked.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Aret Dev talks to the Aret backend running on a computer on your network (development only).</string>
 	<!-- Plain HTTP only to local addresses (a developer's Mac on the same Wi-Fi); everything on the

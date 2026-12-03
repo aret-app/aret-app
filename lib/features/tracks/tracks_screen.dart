@@ -16,6 +16,8 @@ import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layers_button.dart';
 import '../map/route_layers.dart';
+import '../recording/free_recording.dart';
+import '../recording/recording_widgets.dart';
 import '../route/elevation_chart.dart';
 import '../route/format.dart';
 import '../route/steepness.dart';
@@ -111,10 +113,12 @@ class TracksPanel extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final signedIn = ref.watch(accountProvider.select((a) => a.value != null));
+    final canRecord = ref.watch(freeRecordingSupportedProvider);
     if (!signedIn) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          const LocalRecordingsPanel(),
           Text(context.words('Your tracks', 'Le tue attività'), style: theme.textTheme.titleLarge),
           const SizedBox(height: 8),
           Text(
@@ -134,12 +138,14 @@ class TracksPanel extends ConsumerWidget {
     final state = ref.watch(tracksProvider);
     final open = state.open;
     if (open != null) return _TrackDetailPanel(track: open, onMark: onMark);
-    return const _TracksList();
+    return _TracksList(canRecord: canRecord);
   }
 }
 
 class _TracksList extends ConsumerWidget {
-  const _TracksList();
+  const _TracksList({required this.canRecord});
+
+  final bool canRecord;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -149,7 +155,16 @@ class _TracksList extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const LocalRecordingsPanel(),
         Text(context.words('Your tracks', 'Le tue attività'), style: theme.textTheme.titleLarge),
+        if (!canRecord)
+          Text(
+            context.words(
+              'Recording hikes on the phone comes after testing GPS in the background.',
+              'La registrazione sarà disponibile dopo le prove del GPS in background.',
+            ),
+            style: theme.textTheme.bodySmall,
+          ),
         const SizedBox(height: 8),
         if (state.items.isEmpty && state.list is AsyncData)
           Padding(

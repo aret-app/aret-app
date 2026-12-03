@@ -17,6 +17,7 @@ import '../../app/map_with_panel.dart';
 import '../../app/providers.dart';
 import '../../app/save_file.dart';
 import '../plan/planner.dart';
+import '../recording/recording_widgets.dart';
 import '../route/backend_labels.dart';
 import '../route/credit.dart';
 import '../route/format.dart';
@@ -177,6 +178,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                     ],
                   ),
+                  const Align(alignment: Alignment.centerRight, child: RecordButton()),
                   if (radarOn) const RadarBar(),
                 ],
               ),
