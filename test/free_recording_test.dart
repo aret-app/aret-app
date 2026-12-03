@@ -67,8 +67,11 @@ void main() {
     await _nativeEvent({'recording': false, 'points': 2});
     await tester.pumpAndSettle();
     expect(find.text('Record'), findsOneWidget);
-    expect(find.text('2 GPS points · 1 min'), findsOneWidget);
     expect(calls, containsAllInOrder(['start', 'stop', 'list']));
+    final container = ProviderScope.containerOf(tester.element(find.byType(LocalRecordingsPanel)));
+    final recordings = container.read(localRecordingsProvider);
+    expect(recordings.value?.single.points, 2, reason: '$recordings; calls: $calls');
+    expect(find.text('2 GPS points · 1 min'), findsOneWidget);
   });
 
   testWidgets('permission denial leaves recording off and explains how to recover', (tester) async {
