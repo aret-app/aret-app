@@ -66,6 +66,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
 
   @override
   Future<KratosSession?> build() async {
+    _jwt = null; // a rebuild means another server (dev builds): its JWT isn't for this one
     final kratos = ref.watch(kratosProvider);
     if (!kratos.browser) kratos.sessionToken ??= await _store.read();
     return kratos.whoami();
@@ -111,9 +112,13 @@ class AccountController extends AsyncNotifier<KratosSession?> {
     return result;
   }
 
-  /// Logs out on this device.
+  /// Logs out on this device, also offline (the server's session then just expires).
   Future<void> logout() async {
-    await _kratos.logout();
+    try {
+      await _kratos.logout();
+    } on DioException {
+      _kratos.sessionToken = null;
+    }
     await _store.delete();
     _jwt = null;
     verificationFlowId = null;

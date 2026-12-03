@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:aret/features/account/kratos.dart';
@@ -92,6 +94,16 @@ void main() {
     await account().logout();
     expect(session(), isNull);
     expect(store.token, isNull);
+  });
+
+  test('logs out without a connection too', () async {
+    await account().login('mario', 'right-password');
+    kratos.api.routes['/kratos/self-service/logout/api'] = (_) =>
+        throw const SocketException('offline');
+    await account().logout();
+    expect(session(), isNull);
+    expect(store.token, isNull);
+    expect(container.read(kratosProvider).sessionToken, isNull);
   });
 
   test('a JWT is reused until it is about to expire', () async {

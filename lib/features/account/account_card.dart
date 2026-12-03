@@ -26,6 +26,10 @@ class AccountCard extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text('Can\'t reach the accounts service: ${describeApiError(error)}'),
+          TextButton(
+            onPressed: () => ref.invalidate(accountProvider),
+            child: const Text('Try again'),
+          ),
           const _SignedOut(),
         ],
       ),

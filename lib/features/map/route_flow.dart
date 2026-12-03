@@ -27,7 +27,7 @@ class FlowPath {
         // Lines that continue one another share their joining point: keep it once
         if (_points.isNotEmpty && _points.last == point) continue;
         if (_points.isNotEmpty) {
-          _distances.add(_distances.last + _metres(_points.last, point));
+          _distances.add(_distances.last + metresBetween(_points.last, point));
         } else {
           _distances.add(0);
         }
@@ -84,15 +84,16 @@ class FlowPath {
         (_points.isEmpty ||
             (other._points.first == _points.first && other._points.last == _points.last));
   }
+}
 
-  static double _metres(LatLng a, LatLng b) {
-    // Equirectangular: exact enough over a few metres between route points
-    const earth = 6371008.8;
-    final latitude = (a.latitude + b.latitude) / 2 * math.pi / 180;
-    final x = (b.longitude - a.longitude) * math.pi / 180 * math.cos(latitude);
-    final y = (b.latitude - a.latitude) * math.pi / 180;
-    return earth * math.sqrt(x * x + y * y);
-  }
+/// Metres between two nearby points (equirectangular: exact enough over the few metres between
+/// route or track points).
+double metresBetween(LatLng a, LatLng b) {
+  const earth = 6371008.8;
+  final latitude = (a.latitude + b.latitude) / 2 * math.pi / 180;
+  final x = (b.longitude - a.longitude) * math.pi / 180 * math.cos(latitude);
+  final y = (b.latitude - a.latitude) * math.pi / 180;
+  return earth * math.sqrt(x * x + y * y);
 }
 
 /// When the next dot update is due, at most one every [frame]. A ticker counts its time from

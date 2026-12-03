@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
+import '../../app/config.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
@@ -71,13 +72,22 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
     super.dispose();
   }
 
+  /// The stored session belongs to the old server: never send it to another one.
+  Future<void> _forgetSession() => ref.read(sessionStoreProvider).delete();
+
   Future<void> _save() async {
+    if (normaliseBaseUrl(_address.text) == null) {
+      setState(() => _addressError = 'Not an http(s) address');
+      return;
+    }
+    await _forgetSession();
     final saved = await ref.read(apiBaseUrlProvider.notifier).set(_address.text);
     setState(() => _addressError = saved ? null : 'Not an http(s) address');
     if (saved) _address.text = ref.read(apiBaseUrlProvider);
   }
 
   Future<void> _reset() async {
+    await _forgetSession();
     await ref.read(apiBaseUrlProvider.notifier).reset();
     setState(() {
       _address.text = ref.read(apiBaseUrlProvider);

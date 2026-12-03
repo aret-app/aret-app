@@ -17,6 +17,7 @@ import '../map/layers_button.dart';
 import '../map/route_layers.dart';
 import '../route/elevation_chart.dart';
 import '../route/format.dart';
+import '../route/steepness.dart';
 import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/time_format.dart';
@@ -214,15 +215,7 @@ class _TrackDetailPanel extends ConsumerWidget {
                   samples: trackProfile(value),
                   onCursor: (distance) {
                     if (distance == null) return onMark(null);
-                    final profile = trackProfile(value);
-                    var best = 0;
-                    for (var i = 1; i < profile.length; i++) {
-                      if ((profile[i].distance - distance).abs() <
-                          (profile[best].distance - distance).abs()) {
-                        best = i;
-                      }
-                    }
-                    final p = value.points[best];
+                    final p = value.points[nearestSample(trackProfile(value), distance)];
                     onMark(LatLng(p.lat.toDouble(), p.lon.toDouble()));
                   },
                 ),

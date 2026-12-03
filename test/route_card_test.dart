@@ -54,4 +54,15 @@ void main() {
     await tester.tap(find.text('GPX'));
     expect(gpx, 1);
   });
+
+  testWidgets('a track that never moved draws no chart and doesn\'t throw', (tester) async {
+    const still = [(distance: 0.0, ele: 900.0), (distance: 0.0, ele: 900.0)];
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: ElevationChart(samples: still)),
+      ),
+    );
+    await tester.tapAt(tester.getCenter(find.byType(ElevationChart)));
+    expect(tester.takeException(), isNull);
+  });
 }
