@@ -1,6 +1,7 @@
 /// Navigation: four sections, each keeping its own state when you switch between them.
 library;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -45,37 +46,53 @@ final sections = <Section>[
     Icons.person,
     MeScreen.new,
     routes: [
-      GoRoute(path: 'login', builder: (_, _) => const LoginScreen()),
-      GoRoute(path: 'register', builder: (_, _) => const RegisterScreen()),
-      GoRoute(path: 'verify', builder: (_, _) => const VerifyScreen()),
-      GoRoute(path: 'recover', builder: (_, _) => const RecoverScreen()),
       GoRoute(path: 'username', builder: (_, _) => const ChangeScreen.username()),
       GoRoute(path: 'password', builder: (_, _) => const ChangeScreen.password()),
     ],
   ),
 ];
 
-/// The router, starting at [initialLocation].
-GoRouter buildRouter({String initialLocation = '/map'}) => GoRouter(
-  initialLocation: initialLocation,
-  routes: [
-    StatefulShellRoute.indexedStack(
-      builder: (context, state, shell) => _Shell(shell: shell),
-      branches: [
-        for (final section in sections)
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: section.path,
-                builder: (context, state) => section.screen(),
-                routes: section.routes,
-              ),
-            ],
+/// Pages open without a login: logging in, signing up, recovering, verifying the email, and the
+/// developer tools (a dev build is pointed at its backend before anyone can log in).
+const openWithoutLogin = {'/login', '/register', '/recover', '/verify', '/dev'};
+
+/// The router, starting at [initialLocation]. While [signedOut] is true, every other page leads to
+/// the login page: Aret needs an account.
+GoRouter buildRouter({String initialLocation = '/map', required ValueListenable<bool> signedOut}) =>
+    GoRouter(
+      initialLocation: initialLocation,
+      refreshListenable: signedOut,
+      redirect: (context, state) =>
+          signedOut.value && !openWithoutLogin.contains(state.matchedLocation) ? '/login' : null,
+      routes: [
+        GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+        GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
+        GoRoute(path: '/verify', builder: (_, _) => const VerifyScreen()),
+        GoRoute(path: '/recover', builder: (_, _) => const RecoverScreen()),
+        GoRoute(
+          path: '/dev',
+          builder: (context, _) => AccountPage(
+            title: context.words('Developer tools', 'Strumenti per sviluppatori'),
+            children: const [DeveloperTools()],
           ),
+        ),
+        StatefulShellRoute.indexedStack(
+          builder: (context, state, shell) => _Shell(shell: shell),
+          branches: [
+            for (final section in sections)
+              StatefulShellBranch(
+                routes: [
+                  GoRoute(
+                    path: section.path,
+                    builder: (context, state) => section.screen(),
+                    routes: section.routes,
+                  ),
+                ],
+              ),
+          ],
+        ),
       ],
-    ),
-  ],
-);
+    );
 
 /// Bottom navigation on phones, a side rail on wide screens (tablets, the web).
 class _Shell extends StatelessWidget {

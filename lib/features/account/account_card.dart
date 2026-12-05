@@ -13,7 +13,7 @@ import 'account.dart';
 import 'account_forms.dart';
 import 'kratos.dart';
 
-/// Signed out: log in or create an account. Signed in: the account.
+/// The signed-in account. (Signed out, the app shows only the login page: Aret needs an account.)
 class AccountCard extends ConsumerWidget {
   const AccountCard({super.key});
 
@@ -22,7 +22,7 @@ class AccountCard extends ConsumerWidget {
     final account = ref.watch(accountProvider);
     return switch (account) {
       AsyncData(value: final session?) => _SignedIn(session: session),
-      AsyncData() => const _SignedOut(),
+      AsyncData() => const SizedBox.shrink(),
       AsyncError(:final error) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -33,45 +33,11 @@ class AccountCard extends ConsumerWidget {
             onPressed: () => ref.invalidate(accountProvider),
             child: Text(context.words('Try again', 'Riprova')),
           ),
-          const _SignedOut(),
         ],
       ),
       _ => const LinearProgressIndicator(),
     };
   }
-}
-
-class _SignedOut extends StatelessWidget {
-  const _SignedOut();
-
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(
-        context.words(
-          'An account keeps your tracks safe on Aret\'s server and, later, lets you share tours. '
-              'The map, tours, planning and weather work without one.',
-          'Un account conserva le attività sul server ARET. Mappa, escursioni, pianificazione e meteo funzionano anche senza account.',
-        ),
-      ),
-      const SizedBox(height: 12),
-      Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          FilledButton(
-            onPressed: () => context.go('/me/login'),
-            child: Text(context.words('Log in', 'Accedi')),
-          ),
-          OutlinedButton(
-            onPressed: () => context.go('/me/register'),
-            child: Text(context.words('Create an account', 'Crea un account')),
-          ),
-        ],
-      ),
-    ],
-  );
 }
 
 class _SignedIn extends ConsumerWidget {
@@ -147,10 +113,12 @@ class _SignedIn extends ConsumerWidget {
           session.username ?? context.words('(no username)', '(nessun nome utente)'),
           style: theme.textTheme.titleLarge,
         ),
-        Row(
+        // Wraps: on a small phone with large text the button goes under the email
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Flexible(child: Text(session.email)),
-            const SizedBox(width: 8),
+            Text(session.email),
             if (session.verified)
               Chip(
                 visualDensity: VisualDensity.compact,
@@ -159,7 +127,7 @@ class _SignedIn extends ConsumerWidget {
               )
             else
               TextButton(
-                onPressed: () => context.go('/me/verify'),
+                onPressed: () => context.go('/verify'),
                 child: Text(context.words('Verify email', 'Verifica email')),
               ),
           ],

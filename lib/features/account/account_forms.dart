@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/language.dart';
+import '../../app/providers.dart';
 import '../me/mailpit.dart';
 import 'account.dart';
 import 'kratos.dart';
@@ -136,13 +137,20 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _Submitting {
   Future<void> _submit() => run(() async {
     final result = await ref.read(accountProvider.notifier).login(_identifier.text, _password.text);
     if (!result.ok) return show(result);
-    if (mounted) context.go('/me');
+    if (mounted) context.go('/map');
   });
 
   @override
   Widget build(BuildContext context) => AccountPage(
     title: context.words('Log in', 'Accedi'),
     children: [
+      Text(
+        context.words(
+          'Aret needs an account: log in, or create one below.',
+          'Per usare Aret serve un account: accedi, oppure creane uno qui sotto.',
+        ),
+      ),
+      const SizedBox(height: 8),
       TextField(
         controller: _identifier,
         autofillHints: const [AutofillHints.username, AutofillHints.email],
@@ -166,13 +174,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _Submitting {
         child: Text(context.words('Log in', 'Accedi')),
       ),
       TextButton(
-        onPressed: () => context.push('/me/recover'),
+        onPressed: () => context.push('/recover'),
         child: Text(context.words('Forgot your password?', 'Password dimenticata?')),
       ),
       TextButton(
-        onPressed: () => context.pushReplacement('/me/register'),
+        onPressed: () => context.pushReplacement('/register'),
         child: Text(context.words('No account yet? Create one', 'Non hai un account? Creane uno')),
       ),
+      // A dev build is pointed at its backend (e.g. the home server) before anyone can log in
+      if (ref.watch(appConfigProvider).isDev)
+        TextButton(
+          onPressed: () => context.push('/dev'),
+          child: Text(context.words('Developer tools', 'Strumenti per sviluppatori')),
+        ),
     ],
   );
 }
@@ -203,7 +217,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
         .read(accountProvider.notifier)
         .register(email: _email.text, username: _username.text, password: _password.text);
     if (!result.ok) return show(result);
-    if (mounted) context.go('/me/verify');
+    if (mounted) context.go('/verify');
   });
 
   @override
@@ -259,7 +273,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
         child: Text(context.words('Create account', 'Crea account')),
       ),
       TextButton(
-        onPressed: () => context.pushReplacement('/me/login'),
+        onPressed: () => context.pushReplacement('/login'),
         child: Text(context.words('Already have an account? Log in', 'Hai già un account? Accedi')),
       ),
     ],
@@ -286,7 +300,7 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
   Future<void> _submit() => run(() async {
     final result = await ref.read(accountProvider.notifier).verify(_code.text);
     if (result.state != 'passed_challenge') return show(result);
-    if (mounted) context.go('/me');
+    if (mounted) context.go('/map');
   });
 
   Future<void> _resend() => run(() async {
@@ -332,7 +346,7 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
         ),
         const MailpitButton(),
         TextButton(
-          onPressed: () => context.go('/me'),
+          onPressed: () => context.go('/map'),
           child: Text(context.words('Later', 'Più tardi')),
         ),
       ],

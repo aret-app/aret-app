@@ -113,10 +113,12 @@ void main() {
     expect(state().open, isNull);
   });
 
-  test('only tracks and account calls carry the login', () {
+  test('every API call carries the login, except the health checks and Kratos', () {
     expect(needsLogin('/api/tracks/v1/tracks'), isTrue);
     expect(needsLogin('/api/identity/v1/account'), isTrue);
-    expect(needsLogin('/api/places/v1/places'), isFalse);
+    expect(needsLogin('/api/places/v1/places'), isTrue);
+    expect(needsLogin('/api/weather/v1/radar'), isTrue);
+    expect(needsLogin('/api/places/health'), isFalse);
     expect(needsLogin('/kratos/sessions/whoami'), isFalse);
     expect(TrackSummary, isNotNull);
   });

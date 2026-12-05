@@ -22,6 +22,17 @@ class WeatherClient {
       "openapi.servers": [
         {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
       ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
     },
     CancelToken? cancelToken,
     Options? options,
@@ -56,6 +67,17 @@ class WeatherClient {
       "openapi.servers": [
         {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
       ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
     },
     CancelToken? cancelToken,
     Options? options,
@@ -81,6 +103,17 @@ class WeatherClient {
       "openapi.servers": [
         {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
       ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
     },
     CancelToken? cancelToken,
     Options? options,
@@ -143,6 +176,17 @@ class WeatherClient {
       "openapi.servers": [
         {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
       ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
     },
     CancelToken? cancelToken,
     Options? options,

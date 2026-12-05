@@ -13,9 +13,15 @@ Future<void> pumpApp(
   WidgetTester tester, {
   Map<String, Object> saved = const {},
   Flavor flavor = Flavor.dev,
+  bool signedIn = true,
+  String location = '/me',
 }) async {
   SharedPreferences.setMockInitialValues(saved);
   final preferences = await SharedPreferences.getInstance();
+  // Tall enough that "Me" builds all of its sections (a list builds only what's on screen)
+  tester.view.physicalSize = const Size(800, 2400);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   // The map needs a platform view, so tests open on "Me"
   await tester.pumpWidget(
     ProviderScope(
@@ -24,11 +30,13 @@ Future<void> pumpApp(
           AppConfig(flavor: flavor, apiBaseUrl: AppConfig.localStack),
         ),
         sharedPreferencesProvider.overrideWithValue(preferences),
-        // A signed-out Kratos and no secure storage: no network or plugins in tests
-        dioProvider.overrideWithValue(FakeKratos().api.dio()),
-        sessionStoreProvider.overrideWithValue(MemorySessionStore()),
+        // A fake Kratos and no secure storage: no network or plugins in tests
+        dioProvider.overrideWithValue((FakeKratos()..signedIn = signedIn).api.dio()),
+        sessionStoreProvider.overrideWithValue(
+          MemorySessionStore()..token = signedIn ? 'token-1' : null,
+        ),
       ],
-      child: const AretApp(initialLocation: '/me'),
+      child: AretApp(initialLocation: location),
     ),
   );
   await tester.pumpAndSettle();
@@ -41,8 +49,8 @@ void main() {
     expect(find.byWidgetPredicate((w) => w is Banner && w.message == 'DEV'), findsOneWidget);
     expect(find.text('Developer tools'), findsOneWidget);
     expect(find.textContaining('Backend: http://127.0.0.1:8080'), findsOneWidget);
-    expect(find.text('Log in'), findsOneWidget);
-    expect(find.text('Create an account'), findsOneWidget);
+    // Signed in: the account, not a login form
+    expect(find.text('Log out'), findsOneWidget);
   });
 
   testWidgets('production profile hides debug information and request logs', (tester) async {
@@ -88,7 +96,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await pumpApp(tester);
-    expect(find.text('Accedi'), findsOneWidget);
+    expect(find.text('Esci'), findsOneWidget);
     expect(find.text('Pianifica'), findsWidgets);
     await tester.ensureVisible(find.text('Sistema'));
     await tester.tap(find.text('Sistema'));
@@ -99,11 +107,23 @@ void main() {
     expect(preferences.getString('ui.language'), 'en');
     await tester.pumpWidget(const SizedBox());
     await pumpApp(tester, saved: {'ui.language': preferences.getString('ui.language')!});
-    expect(find.text('Log in'), findsOneWidget);
+    expect(find.text('Log out'), findsOneWidget);
   });
 
   testWidgets('an address saved earlier is used at start', (tester) async {
     await pumpApp(tester, saved: {'dev.apiBaseUrl': 'https://beta.example.org'});
     expect(find.textContaining('Backend: https://beta.example.org'), findsOneWidget);
+  });
+
+  testWidgets('signed out, every page leads to the login page', (tester) async {
+    for (final location in ['/me', '/tracks', '/plan', '/me/password']) {
+      await pumpApp(tester, signedIn: false, location: location);
+      expect(find.text('Aret needs an account: log in, or create one below.'), findsOneWidget);
+      expect(find.byType(NavigationBar), findsNothing, reason: '$location: no way around it');
+    }
+    // A dev build can still be pointed at its backend before logging in
+    await tester.tap(find.text('Developer tools'));
+    await tester.pumpAndSettle();
+    expect(find.text('Use this address'), findsOneWidget);
   });
 }
