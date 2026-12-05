@@ -2,16 +2,20 @@
 /// for a selected route, dots travelling along it in walking order.
 library;
 
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
+import '../account/account.dart';
 import '../weather/radar.dart';
 import 'map_layers.dart';
 import 'route_flow.dart';
 import 'route_layers.dart';
+import 'web_tiles_stub.dart' if (dart.library.js_interop) 'web_tiles.dart';
 
 /// The map style (as in the backend's test console): our vector tiles from aret-tiles.pages.dev,
 /// TINITALY relief and the pre-built routes in one colour. Moves to aret-maps (aret-maps#19).
@@ -128,8 +132,9 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     }
     if (before?.answer?.value != answer) {
       final base = ref.read(apiBaseUrlProvider);
+      final prefix = await _sendLogin(base);
       await layers.setRadarFrames(
-        [for (final frame in answer.frames) '$base/api/weather/${frame.tiles}'],
+        [for (final frame in answer.frames) '$prefix$base/api/weather/${frame.tiles}'],
         minZoom: answer.minZoom,
         maxZoom: answer.maxZoom,
         bounds: [for (final b in answer.bounds) b.toDouble()],
@@ -137,6 +142,32 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       );
     }
     await layers.showRadarFrame(now.index);
+  }
+
+  /// Radar tiles need the login like every API call, but the map loads them itself. On phones it
+  /// sends the login header to our API; on the web the tiles go through [loadTilesWith]. Returns
+  /// what goes before the tile URLs. Called with every new radar list, every 5 minutes.
+  Future<String> _sendLogin(String base) async {
+    final account = ref.read(accountProvider.notifier);
+    if (kIsWeb) {
+      final dio = ref.read(dioProvider);
+      loadTilesWith((url) async {
+        final login = {'Authorization': 'Bearer ${await account.jwt()}'};
+        final tile = await dio.get<List<int>>(
+          url,
+          options: Options(responseType: ResponseType.bytes, headers: login),
+        );
+        return Uint8List.fromList(tile.data ?? const []);
+      });
+      return tilePrefix;
+    }
+    // A new JWT works 10 minutes, longer than the 5 until the next radar list renews it
+    final token = await account.jwt(fresh: true);
+    await _map?.setCustomHeaders(
+      {'Authorization': 'Bearer $token'},
+      ['^${RegExp.escape(base)}/api/'],
+    );
+    return '';
   }
 
   @override

@@ -37,8 +37,8 @@ class Radar extends Notifier<RadarState> {
   /// Time per frame while playing.
   static const step = Duration(milliseconds: 400);
 
-  /// While the radar is on, the frame list is fetched again this often: the newest frames, and
-  /// fresh tile links before the old ones expire (they work 15 to 30 minutes).
+  /// While the radar is on, the frame list is fetched again this often: the newest frames, and the
+  /// map's login header renewed before it expires (10 minutes, `aret_map.dart`).
   static const refresh = Duration(minutes: 5);
 
   Timer? _timer;

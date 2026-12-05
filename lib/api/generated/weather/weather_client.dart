@@ -103,8 +103,17 @@ class WeatherClient {
       "openapi.servers": [
         {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
       ],
-      "openapi.security": [{}],
-      "openapi.securitySchemes": {},
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
     },
     CancelToken? cancelToken,
     Options? options,
@@ -120,12 +129,6 @@ class WeatherClient {
 
     /// Row (from the north)
     required int y,
-
-    /// When the link stops working (Unix time).
-    required int exp,
-
-    /// Its signature.
-    required String sig,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(frame))) {
       throw ArgumentError('Invalid path segment.');
@@ -156,7 +159,6 @@ class WeatherClient {
           "/" +
           Uri.encodeComponent(y.toString()),
       options: _options,
-      queryParameters: <String, Object?>{"exp": exp, "sig": sig},
       cancelToken: cancelToken,
     );
     if (response.statusCode == 204) {
