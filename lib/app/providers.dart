@@ -79,9 +79,9 @@ final dioProvider = Provider<Dio>((ref) {
   return dio;
 });
 
-/// Whether a call to [path] needs the hiker's login: their tracks and their account.
-bool needsLogin(String path) =>
-    path.startsWith('/api/tracks/') || path.startsWith('/api/identity/');
+/// Whether a call to [path] needs the hiker's login: every API call except the health checks
+/// (Aret needs an account).
+bool needsLogin(String path) => path.startsWith('/api/') && !path.endsWith('/health');
 
 /// The Aret API, generated from the backend's OpenAPI contract. Calls that need a login carry
 /// the session JWT (10 minutes, renewed by the account).

@@ -37,11 +37,19 @@ class Radar extends Notifier<RadarState> {
   /// Time per frame while playing.
   static const step = Duration(milliseconds: 400);
 
+  /// While the radar is on, the frame list is fetched again this often: the newest frames, and
+  /// fresh tile links before the old ones expire (they work 15 to 30 minutes).
+  static const refresh = Duration(minutes: 5);
+
   Timer? _timer;
+  Timer? _refresh;
 
   @override
   RadarState build() {
-    ref.onDispose(() => _timer?.cancel());
+    ref.onDispose(() {
+      _timer?.cancel();
+      _refresh?.cancel();
+    });
     return const RadarState();
   }
 
@@ -52,11 +60,27 @@ class Radar extends Notifier<RadarState> {
     final answer = await AsyncValue.guard(() => ref.read(aretApiProvider).weather.radar());
     if (state.answer == null) return; // turned off meanwhile
     state = RadarState(answer: answer, index: (answer.value?.frames.length ?? 1) - 1);
+    _refresh?.cancel();
+    _refresh = Timer.periodic(refresh, (_) => _update());
+  }
+
+  /// Fetches the frame list again, keeping what's shown: playing, or the newest frame.
+  Future<void> _update() async {
+    final answer = await AsyncValue.guard(() => ref.read(aretApiProvider).weather.radar());
+    final count = answer.value?.frames.length ?? 0;
+    // Turned off meanwhile, or no answer: keep the frames already shown
+    if (state.answer == null || count == 0) return;
+    state = RadarState(
+      answer: answer,
+      index: state.playing ? state.index % count : count - 1,
+      playing: state.playing,
+    );
   }
 
   /// Turns the radar off.
   void hide() {
     _stop();
+    _refresh?.cancel();
     state = const RadarState();
   }
 
@@ -73,10 +97,11 @@ class Radar extends Notifier<RadarState> {
       state = RadarState(answer: state.answer, index: state.index);
       return;
     }
-    final count = state.frames.length;
-    if (count < 2) return;
+    if (state.frames.length < 2) return;
     state = RadarState(answer: state.answer, index: state.index, playing: true);
     _timer = Timer.periodic(step, (_) {
+      // The list can change while playing (refreshed every 5 minutes): count it every time
+      final count = state.frames.length;
       state = RadarState(answer: state.answer, index: (state.index + 1) % count, playing: true);
     });
   }

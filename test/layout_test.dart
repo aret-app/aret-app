@@ -44,15 +44,17 @@ void main() {
     }
   }
 
-  Future<void> app(WidgetTester tester, String location) async {
+  Future<void> app(WidgetTester tester, String location, {bool signedIn = false}) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(preferences),
-          dioProvider.overrideWithValue(FakeKratos().api.dio()),
-          sessionStoreProvider.overrideWithValue(MemorySessionStore()),
+          dioProvider.overrideWithValue((FakeKratos()..signedIn = signedIn).api.dio()),
+          sessionStoreProvider.overrideWithValue(
+            MemorySessionStore()..token = signedIn ? 'token-1' : null,
+          ),
         ],
         child: AretApp(initialLocation: location),
       ),
@@ -60,9 +62,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final location in ['/me', '/me/login', '/me/register', '/me/recover', '/me/verify']) {
+  // Signed out: the pages open without a login
+  for (final location in ['/login', '/register', '/recover', '/verify', '/dev']) {
     atEverySize(location, (tester) => app(tester, location));
   }
+  atEverySize('/me signed in', (tester) => app(tester, '/me', signedIn: true));
 
   atEverySize('a tour card in the panel', (tester) async {
     final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);

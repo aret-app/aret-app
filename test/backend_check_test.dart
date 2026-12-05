@@ -54,7 +54,7 @@ void main() {
 
     await tester.tap(find.text('Set address'));
     await tester.pumpAndSettle();
-    expect(find.text('Developer tools'), findsOneWidget);
+    expect(find.text('Use this address'), findsOneWidget, reason: 'the developer tools');
   });
 
   testWidgets('no banner when the backend answers', (tester) async {

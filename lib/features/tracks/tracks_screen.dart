@@ -129,7 +129,7 @@ class TracksPanel extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: () => context.go('/me/login'),
+            onPressed: () => context.go('/login'),
             child: Text(context.words('Log in', 'Accedi')),
           ),
         ],

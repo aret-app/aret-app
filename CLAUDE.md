@@ -26,6 +26,10 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
 - **Weather wording is a safety rule:** "rain likely", "storm risk", with the forecast's time; never imply
   it will stay dry. Always show the data's credit (OpenStreetMap, TINITALY, Radar-DPC, Open-Meteo).
 - **No springs or drinking water** anywhere.
+- **Aret needs an account.** Signed out, every page leads to `/login` (`buildRouter`'s redirect); only
+  `openWithoutLogin` (login, register, recover, verify, `/dev`) is reachable. Every API call carries the
+  session JWT (`needsLogin`): a new screen needs nothing extra. Radar tiles use the signed links the radar
+  list hands out, refreshed every 5 minutes.
 - Privacy: personal data stays on the device unless the user uploads it; the pace factor is computed on the
   phone from the user's own tracks.
 
