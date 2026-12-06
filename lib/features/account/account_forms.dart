@@ -101,11 +101,19 @@ mixin _Submitting<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// Shows a failed submission: field messages next to fields, the rest under the form.
   void show(KratosResult result) => setState(() {
     fieldErrors = result.fieldMessages;
-    message = result.messages.isEmpty && fieldErrors.isNotEmpty
-        ? null
-        : result.messages.isEmpty
-        ? result.summary
-        : result.messages.join(' ');
+    message = switch (result.errorId) {
+      // Sign-up turned off on the server (ARET_SIGNUP_OPEN=false): the closed beta
+      'self_service_flow_disabled' => context.words(
+        'Aret is in a closed beta: the Aret team creates the accounts. Ask them for one.',
+        'Aret è in beta chiusa: gli account li crea il team di Aret. Chiedine uno a loro.',
+      ),
+      _ =>
+        result.messages.isEmpty && fieldErrors.isNotEmpty
+            ? null
+            : result.messages.isEmpty
+            ? result.summary
+            : result.messages.join(' '),
+    };
     messageGood = false;
   });
 
