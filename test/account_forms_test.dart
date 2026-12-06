@@ -41,6 +41,35 @@ void main() {
     expect(find.text('admin is reserved: choose another username.'), findsOneWidget);
   });
 
+  testWidgets('sign-up closed on the server says so, in the app\'s words', (tester) async {
+    final kratos = await pump(tester, const RegisterScreen());
+    // What Kratos answers with ARET_SIGNUP_OPEN=false (checked on Kratos v26.2.0)
+    kratos.api.routes['/kratos/self-service/registration/api'] = (_) => (
+      status: 400,
+      body: {
+        'error': {
+          'id': 'self_service_flow_disabled',
+          'code': 400,
+          'status': 'Bad Request',
+          'reason': 'Registration is not allowed because it was disabled.',
+          'message': 'registration flow disabled',
+        },
+      },
+    );
+    final fields = find.byType(TextField);
+    await tester.enterText(fields.at(0), 'someone@example.org');
+    await tester.enterText(fields.at(1), 'someone');
+    await tester.enterText(fields.at(2), 'a-good-password');
+    await tester.tap(find.text('Create account'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Aret is in a closed beta: the Aret team creates the accounts. Ask them for one.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('disabled'), findsNothing, reason: 'not Kratos\'s own text');
+  });
+
   testWidgets('a wrong password says so under the form', (tester) async {
     await pump(tester, const LoginScreen());
     await tester.enterText(find.byType(TextField).at(0), 'mario');
