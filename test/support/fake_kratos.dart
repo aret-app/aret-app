@@ -7,6 +7,7 @@ import 'fake_api.dart';
 /// A session token kept in memory.
 class MemorySessionStore implements SessionStore {
   String? token;
+  String? account;
 
   @override
   Future<String?> read() async => token;
@@ -15,7 +16,16 @@ class MemorySessionStore implements SessionStore {
   Future<void> write(String token) async => this.token = token;
 
   @override
-  Future<void> delete() async => token = null;
+  Future<String?> readAccount() async => account;
+
+  @override
+  Future<void> writeAccount(String json) async => account = json;
+
+  @override
+  Future<void> delete() async {
+    token = null;
+    account = null;
+  }
 }
 
 /// A JWT whose payload expires at [exp] (unsigned: the app only reads the time).

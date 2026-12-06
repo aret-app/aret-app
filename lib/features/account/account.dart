@@ -12,26 +12,43 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import '../../app/providers.dart';
 import 'kratos.dart';
 
-/// Where a native session token is kept between launches (phones: Keychain / Keystore).
+/// Where a native session token is kept between launches (phones: Keychain / Keystore), with the
+/// last known account, so the app opens without signal.
 abstract class SessionStore {
   Future<String?> read();
   Future<void> write(String token);
+
+  /// The last known account ([KratosSession.toJson], as JSON).
+  Future<String?> readAccount();
+  Future<void> writeAccount(String json);
+
+  /// Forgets the token and the account.
   Future<void> delete();
 }
 
 /// The platform's secure storage.
 class SecureSessionStore implements SessionStore {
-  static const _key = 'kratos.sessionToken';
+  static const _token = 'kratos.sessionToken';
+  static const _account = 'kratos.account';
   final _storage = const FlutterSecureStorage();
 
   @override
-  Future<String?> read() => _storage.read(key: _key);
+  Future<String?> read() => _storage.read(key: _token);
 
   @override
-  Future<void> write(String token) => _storage.write(key: _key, value: token);
+  Future<void> write(String token) => _storage.write(key: _token, value: token);
 
   @override
-  Future<void> delete() => _storage.delete(key: _key);
+  Future<String?> readAccount() => _storage.read(key: _account);
+
+  @override
+  Future<void> writeAccount(String json) => _storage.write(key: _account, value: json);
+
+  @override
+  Future<void> delete() async {
+    await _storage.delete(key: _token);
+    await _storage.delete(key: _account);
+  }
 }
 
 /// Where session tokens are kept (overridden in tests).
@@ -68,15 +85,49 @@ class AccountController extends AsyncNotifier<KratosSession?> {
   Future<KratosSession?> build() async {
     _jwt = null; // a rebuild means another server (dev builds): its JWT isn't for this one
     final kratos = ref.watch(kratosProvider);
-    if (!kratos.browser) kratos.sessionToken ??= await _store.read();
-    return kratos.whoami();
+    if (kratos.browser) return kratos.whoami();
+    kratos.sessionToken ??= await _store.read();
+    try {
+      final session = await kratos.whoami();
+      if (session == null) {
+        // Kratos says the session is over (expired, logged out elsewhere, password changed)
+        kratos.sessionToken = null;
+        await _store.delete();
+      } else {
+        await _store.writeAccount(jsonEncode(session.toJson()));
+      }
+      return session;
+    } on DioException {
+      // No signal (or the server is down): still signed in as far as we know. The app works with
+      // what it has; the next call that reaches Kratos checks the session again.
+      final saved = kratos.sessionToken == null ? null : await _store.readAccount();
+      if (saved == null) rethrow;
+      return KratosSession.fromJson(jsonDecode(saved) as Map<String, Object?>);
+    }
   }
 
   Future<void> _signedIn() async {
     final token = _kratos.sessionToken;
     if (!_kratos.browser && token != null) await _store.write(token);
     _jwt = null;
-    state = AsyncData(await _kratos.whoami());
+    await _show(await _kratos.whoami());
+  }
+
+  /// Shows [session] (and remembers it for starts without signal), or signs out when Kratos said
+  /// there is none.
+  Future<void> _show(KratosSession? session) async {
+    if (session == null) return _sessionEnded();
+    if (!_kratos.browser) await _store.writeAccount(jsonEncode(session.toJson()));
+    state = AsyncData(session);
+  }
+
+  /// Kratos said the session is over: forget it here too, and the router shows the login page.
+  Future<void> _sessionEnded() async {
+    _kratos.sessionToken = null;
+    await _store.delete();
+    _jwt = null;
+    verificationFlowId = null;
+    state = const AsyncData(null);
   }
 
   /// Creates an account and signs in; Kratos emails a verification code.
@@ -146,7 +197,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
       flow = KratosFlow('verification', sent.json);
     }
     final result = await _kratos.submit(flow, {'method': 'code', 'code': code.trim()});
-    if (result.state == 'passed_challenge') state = AsyncData(await _kratos.whoami());
+    if (result.state == 'passed_challenge') await _show(await _kratos.whoami());
     return result;
   }
 
@@ -188,7 +239,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
       'traits': {'email': email, 'username': username.trim().toLowerCase()},
     });
     _checkPrivileged(result);
-    if (result.state == 'success') state = AsyncData(await _kratos.whoami());
+    if (result.state == 'success') await _show(await _kratos.whoami());
     return result;
   }
 
@@ -216,9 +267,15 @@ class AccountController extends AsyncNotifier<KratosSession?> {
         DateTime.now().isBefore(expires.subtract(const Duration(seconds: 30)))) {
       return _jwt;
     }
-    _jwt = await _kratos.jwt();
-    _jwtExpires = _jwt == null ? null : jwtExpiry(_jwt!);
-    return _jwt;
+    // Throws without signal: that call fails like any other, and the hiker stays signed in
+    final token = await _kratos.jwt();
+    if (token == null) {
+      if (state.value != null) await _sessionEnded();
+      return null;
+    }
+    _jwt = token;
+    _jwtExpires = jwtExpiry(token);
+    return token;
   }
 
   /// Deletes the account (ADR-0020): disabled at once, erased with all its data after 30 days.

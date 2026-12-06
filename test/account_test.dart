@@ -106,6 +106,76 @@ void main() {
     expect(container.read(kratosProvider).sessionToken, isNull);
   });
 
+  ProviderContainer restart() {
+    final again = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(kratos.api.dio()),
+        sessionStoreProvider.overrideWithValue(store),
+      ],
+    );
+    addTearDown(again.dispose);
+    return again;
+  }
+
+  test('when Kratos ends the session, the app signs out and forgets it', () async {
+    await account().login('mario', 'right-password');
+    expect(store.account, isNotNull, reason: 'the account is remembered for starts without signal');
+    kratos.signedIn = false; // expired, logged out elsewhere, or the password changed
+    expect(await account().jwt(fresh: true), isNull);
+    expect(session(), isNull, reason: 'the router now shows the login page');
+    expect(store.token, isNull);
+    expect(store.account, isNull);
+
+    // At start too
+    await account().login('mario', 'right-password');
+    kratos.signedIn = false;
+    expect(await restart().read(accountProvider.future), isNull);
+    expect(store.token, isNull);
+  });
+
+  test('without signal the app opens signed in, and a call failing keeps the login', () async {
+    await account().login('mario', 'right-password');
+    kratos.api.routes['/kratos/sessions/whoami'] = (_) => throw const SocketException('no signal');
+
+    // A start on the trail: the remembered account, the token kept for when the signal is back
+    final offline = await restart().read(accountProvider.future);
+    expect(offline!.username, 'mario');
+    expect(store.token, 'token-2');
+
+    // While using it: the call that needed a JWT fails, the hiker stays signed in
+    await expectLater(account().jwt(fresh: true), throwsA(isA<DioException>()));
+    expect(session(), isNotNull);
+    expect(store.token, 'token-2');
+  });
+
+  test('a server error or the rate limit is not a logout', () async {
+    await account().login('mario', 'right-password');
+    for (final status in [429, 500, 503]) {
+      kratos.api.routes['/kratos/sessions/whoami'] = (_) => (status: status, body: {'error': {}});
+      await expectLater(
+        account().jwt(fresh: true),
+        throwsA(isA<DioException>()),
+        reason: '$status',
+      );
+      expect(session(), isNotNull, reason: '$status');
+      expect((await restart().read(accountProvider.future))!.username, 'mario', reason: '$status');
+    }
+    expect(store.token, 'token-2');
+
+    // Nothing remembered (first start): an error, never "signed out" (no retries, to see it)
+    store.account = null;
+    final again = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(kratos.api.dio()),
+        sessionStoreProvider.overrideWithValue(store),
+      ],
+      retry: (_, _) => null,
+    );
+    addTearDown(again.dispose);
+    await expectLater(again.read(accountProvider.future), throwsA(isA<DioException>()));
+    expect(again.read(accountProvider), isA<AsyncError<KratosSession?>>());
+  });
+
   test('a JWT is reused until it is about to expire', () async {
     await account().login('mario', 'right-password');
     final first = await account().jwt();
