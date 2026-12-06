@@ -1,4 +1,5 @@
 {
   "ARET_FLAVOR": "prod",
-  "ARET_API_URL": "https://api.aret.invalid"
+  "ARET_API_URL": "https://api.aret.dev",
+  "ARET_CLOSED_BETA": true
 }

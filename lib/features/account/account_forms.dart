@@ -141,54 +141,77 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _Submitting {
   });
 
   @override
-  Widget build(BuildContext context) => AccountPage(
-    title: context.words('Log in', 'Accedi'),
-    children: [
-      Text(
-        context.words(
-          'Aret needs an account: log in, or create one below.',
-          'Per usare Aret serve un account: accedi, oppure creane uno qui sotto.',
+  Widget build(BuildContext context) {
+    final closedBeta = ref.watch(appConfigProvider).closedBeta;
+    return AccountPage(
+      title: context.words('Log in', 'Accedi'),
+      children: [
+        Text(
+          closedBeta
+              ? context.words(
+                  'Aret is in a closed beta: log in with the username and password you received.',
+                  'Aret è in beta chiusa: accedi con il nome utente e la password che hai ricevuto.',
+                )
+              : context.words(
+                  'Aret needs an account: log in, or create one below.',
+                  'Per usare Aret serve un account: accedi, oppure creane uno qui sotto.',
+                ),
         ),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _identifier,
-        autofillHints: const [AutofillHints.username, AutofillHints.email],
-        decoration: InputDecoration(
-          labelText: context.words('Email or username', 'Email o nome utente'),
-          errorText: fieldErrors['identifier'],
+        const SizedBox(height: 8),
+        TextField(
+          controller: _identifier,
+          autofillHints: const [AutofillHints.username, AutofillHints.email],
+          decoration: InputDecoration(
+            labelText: context.words('Email or username', 'Email o nome utente'),
+            errorText: fieldErrors['identifier'],
+          ),
         ),
-      ),
-      const SizedBox(height: 8),
-      TextField(
-        controller: _password,
-        obscureText: true,
-        autofillHints: const [AutofillHints.password],
-        decoration: InputDecoration(labelText: 'Password', errorText: fieldErrors['password']),
-        onSubmitted: (_) => _submit(),
-      ),
-      FormMessage(message, good: messageGood),
-      const SizedBox(height: 8),
-      FilledButton(
-        onPressed: busy ? null : _submit,
-        child: Text(context.words('Log in', 'Accedi')),
-      ),
-      TextButton(
-        onPressed: () => context.push('/recover'),
-        child: Text(context.words('Forgot your password?', 'Password dimenticata?')),
-      ),
-      TextButton(
-        onPressed: () => context.pushReplacement('/register'),
-        child: Text(context.words('No account yet? Create one', 'Non hai un account? Creane uno')),
-      ),
-      // A dev build is pointed at its backend (e.g. the home server) before anyone can log in
-      if (ref.watch(appConfigProvider).isDev)
-        TextButton(
-          onPressed: () => context.push('/dev'),
-          child: Text(context.words('Developer tools', 'Strumenti per sviluppatori')),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          autofillHints: const [AutofillHints.password],
+          decoration: InputDecoration(labelText: 'Password', errorText: fieldErrors['password']),
+          onSubmitted: (_) => _submit(),
         ),
-    ],
-  );
+        FormMessage(message, good: messageGood),
+        const SizedBox(height: 8),
+        FilledButton(
+          onPressed: busy ? null : _submit,
+          child: Text(context.words('Log in', 'Accedi')),
+        ),
+        // The closed beta sends no email: the team gives a new password instead
+        if (closedBeta)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Text(
+              context.words(
+                'Forgot your password? Ask the Aret team for a new one.',
+                'Password dimenticata? Chiedine una nuova al team di Aret.',
+              ),
+            ),
+          )
+        else ...[
+          TextButton(
+            onPressed: () => context.push('/recover'),
+            child: Text(context.words('Forgot your password?', 'Password dimenticata?')),
+          ),
+          TextButton(
+            onPressed: () => context.pushReplacement('/register'),
+            child: Text(
+              context.words('No account yet? Create one', 'Non hai un account? Creane uno'),
+            ),
+          ),
+        ],
+        // A dev build is pointed at its backend (e.g. the home server) before anyone can log in
+        if (ref.watch(appConfigProvider).isDev)
+          TextButton(
+            onPressed: () => context.push('/dev'),
+            child: Text(context.words('Developer tools', 'Strumenti per sviluppatori')),
+          ),
+      ],
+    );
+  }
 }
 
 /// Create an account: email, username, password. Signs in at once; a code verifies the email.
