@@ -1,9 +1,11 @@
 import 'package:aret/app/app.dart';
 import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
+import 'package:aret/app/router.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -153,5 +155,33 @@ void main() {
     await pumpApp(tester, signedIn: false, location: '/login');
     expect(find.text('No account yet? Create one'), findsOneWidget);
     expect(find.text('Forgot your password?'), findsOneWidget);
+  });
+
+  testWidgets('a release build has no developer tools page', (tester) async {
+    final release = buildRouter(signedOut: ValueNotifier(false));
+    final dev = buildRouter(signedOut: ValueNotifier(false), devTools: true);
+    List<String> paths(GoRouter router) =>
+        router.configuration.routes.whereType<GoRoute>().map((route) => route.path).toList();
+    expect(paths(release), isNot(contains('/dev')));
+    expect(paths(dev), contains('/dev'));
+  });
+
+  testWidgets('in the login\'s last week a banner asks for the password, which extends it', (
+    tester,
+  ) async {
+    final kratos = FakeKratos()..expiresAt = DateTime.now().add(const Duration(days: 3));
+    await pumpApp(tester, kratos: kratos);
+    expect(find.textContaining('Your login ends on'), findsOneWidget);
+    await tester.tap(find.text('Confirm password'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).last, 'right-password');
+    await tester.tap(find.text('Confirm'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    // Extended 30 days from now, without logging out: no banner
+    expect(find.textContaining('Your login ends on'), findsNothing);
+    final container = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    final ends = container.read(accountProvider).value!.expiresAt!;
+    expect(ends.difference(DateTime.now()).inDays, greaterThanOrEqualTo(29));
   });
 }

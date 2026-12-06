@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../me/mailpit.dart';
@@ -45,29 +46,9 @@ class FormMessage extends StatelessWidget {
     final text = this.text;
     if (text == null || text.isEmpty) return const SizedBox.shrink();
     final scheme = Theme.of(context).colorScheme;
-    final displayed = switch (text) {
-      'For your safety this needs your password again.' => context.words(
-        text,
-        'Per sicurezza devi inserire di nuovo la password.',
-      ),
-      'A new code is on its way.' => context.words(text, 'È stato inviato un nuovo codice.'),
-      'If that address has an account, a code is on its way.' => context.words(
-        text,
-        'Se esiste un account con questo indirizzo riceverai un codice.',
-      ),
-      'Code accepted: choose a new password.' => context.words(
-        text,
-        'Codice accettato. Scegli una nuova password.',
-      ),
-      'Too many wrong codes: ask for a new one.' => context.words(
-        text,
-        'Troppi codici errati. Richiedi un nuovo codice.',
-      ),
-      _ => text,
-    };
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      child: Text(displayed, style: TextStyle(color: good ? scheme.primary : scheme.error)),
+      child: Text(text, style: TextStyle(color: good ? scheme.primary : scheme.error)),
     );
   }
 }
@@ -90,9 +71,14 @@ mixin _Submitting<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     } on KratosException catch (error) {
       show(error.result);
     } on NeedsFreshLogin {
-      setState(() => message = 'For your safety this needs your password again.');
+      setState(
+        () => message = context.words(
+          'For your safety this needs your password again.',
+          'Per sicurezza devi inserire di nuovo la password.',
+        ),
+      );
     } on Exception catch (error) {
-      setState(() => message = 'Something went wrong: $error');
+      setState(() => message = describeApiError(error, italian: context.italian));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -336,8 +322,9 @@ class _VerifyScreenState extends ConsumerState<VerifyScreen> with _Submitting {
 
   Future<void> _resend() => run(() async {
     final result = await ref.read(accountProvider.notifier).sendVerificationCode();
+    if (!mounted) return;
     if (!result.ok) return show(result);
-    good('A new code is on its way.');
+    good(context.words('A new code is on its way.', 'È stato inviato un nuovo codice.'));
   });
 
   @override
@@ -412,7 +399,12 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
     final (result, flow) = await ref.read(accountProvider.notifier).recoverySendCode(_email.text);
     if (flow == null) return show(result);
     setState(() => _flow = flow);
-    good('If that address has an account, a code is on its way.');
+    good(
+      context.words(
+        'If that address has an account, a code is on its way.',
+        'Se esiste un account con questo indirizzo riceverai un codice.',
+      ),
+    );
   });
 
   Future<void> _checkCode() => run(() async {
@@ -422,12 +414,22 @@ class _RecoverScreenState extends ConsumerState<RecoverScreen> with _Submitting 
         .recoveryCheckCode(flow, _code.text);
     if (settings != null) {
       setState(() => _settingsFlowId = settings);
-      return good('Code accepted: choose a new password.');
+      return good(
+        context.words(
+          'Code accepted: choose a new password.',
+          'Codice accettato. Scegli una nuova password.',
+        ),
+      );
     }
     // After 5 wrong codes Kratos starts a new flow: a new code is needed
     if (result.ok && result.json['id'] != flow.id) {
       setState(() => _flow = null);
-      return setState(() => message = 'Too many wrong codes: ask for a new one.');
+      return setState(
+        () => message = context.words(
+          'Too many wrong codes: ask for a new one.',
+          'Troppi codici errati. Richiedi un nuovo codice.',
+        ),
+      );
     }
     show(result);
   });
@@ -595,58 +597,79 @@ class _ChangeScreenState extends ConsumerState<ChangeScreen> with _Submitting {
 }
 
 /// Asks for the password again (a "refresh" login, no logout); true when it was right.
-Future<bool> confirmPassword(BuildContext context, WidgetRef ref) async {
-  final password = TextEditingController();
-  String? error;
+Future<bool> confirmPassword(BuildContext context, WidgetRef ref, {String? reason}) async {
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (context) => StatefulBuilder(
-      builder: (context, setState) => AlertDialog(
-        title: Text(context.words('Confirm your password', 'Conferma la password')),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
+    builder: (_) => _ConfirmPasswordDialog(reason: reason),
+  );
+  return confirmed ?? false;
+}
+
+/// The password dialog: owns its field, so it's cleaned up only once the dialog is gone (its closing
+/// animation still draws it).
+class _ConfirmPasswordDialog extends ConsumerStatefulWidget {
+  const _ConfirmPasswordDialog({this.reason});
+
+  /// Why the password is asked for; by default, a privileged action needs a recent login.
+  final String? reason;
+
+  @override
+  ConsumerState<_ConfirmPasswordDialog> createState() => _ConfirmPasswordDialogState();
+}
+
+class _ConfirmPasswordDialogState extends ConsumerState<_ConfirmPasswordDialog> {
+  final _password = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _password.dispose();
+    super.dispose();
+  }
+
+  Future<void> _confirm() async {
+    final identifier = ref.read(accountProvider).value?.email ?? '';
+    final result = await ref
+        .read(accountProvider.notifier)
+        .login(identifier, _password.text, refresh: true);
+    if (!mounted) return;
+    if (result.ok) {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() => _error = result.summary);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: Text(context.words('Confirm your password', 'Conferma la password')),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          widget.reason ??
               context.words(
                 'For your safety this needs a recent login: you entered your password more '
                     'than 15 minutes ago.',
                 'Per sicurezza devi accedere di nuovo: hai inserito la password più di 15 minuti fa.',
               ),
-            ),
-            TextField(
-              controller: password,
-              obscureText: true,
-              autofocus: true,
-              decoration: InputDecoration(labelText: 'Password', errorText: error),
-            ),
-          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: Text(context.words('Cancel', 'Annulla')),
-          ),
-          FilledButton(
-            onPressed: () async {
-              final account = ref.read(accountProvider);
-              final identifier = account.value?.email ?? '';
-              final result = await ref
-                  .read(accountProvider.notifier)
-                  .login(identifier, password.text, refresh: true);
-              if (!context.mounted) return;
-              if (result.ok) {
-                Navigator.of(context).pop(true);
-              } else {
-                setState(() => error = result.summary);
-              }
-            },
-            child: Text(context.words('Confirm', 'Conferma')),
-          ),
-        ],
-      ),
+        TextField(
+          controller: _password,
+          obscureText: true,
+          autofocus: true,
+          decoration: InputDecoration(labelText: 'Password', errorText: _error),
+          onSubmitted: (_) => _confirm(),
+        ),
+      ],
     ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(false),
+        child: Text(context.words('Cancel', 'Annulla')),
+      ),
+      FilledButton(onPressed: _confirm, child: Text(context.words('Confirm', 'Conferma'))),
+    ],
   );
-  password.dispose();
-  return confirmed ?? false;
 }

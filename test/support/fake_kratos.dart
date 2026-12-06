@@ -70,9 +70,15 @@ Map<String, Object?> flow(
 };
 
 /// The whoami answer for a signed-in hiker.
-Map<String, Object?> whoami({bool verified = false, String username = 'mario'}) => {
+Map<String, Object?> whoami({
+  bool verified = false,
+  String username = 'mario',
+  DateTime? expiresAt,
+}) => {
   'active': true,
-  'expires_at': '2026-12-02T10:00:00Z',
+  'expires_at': (expiresAt ?? DateTime.now().add(const Duration(days: 30)))
+      .toUtc()
+      .toIso8601String(),
   'identity': {
     'id': 'id-1',
     'traits': {'email': 'mario@example.org', 'username': username},
@@ -91,6 +97,9 @@ class FakeKratos {
   bool verified = false;
   String username = 'mario';
   int tokenizeCalls = 0;
+
+  /// When the session ends; every login (a refresh too) moves it 30 days on, as Kratos does.
+  DateTime expiresAt = DateTime.now().add(const Duration(days: 30));
   int deleteStatus = 202;
 
   late final FakeApi api = FakeApi({
@@ -136,7 +145,14 @@ class FakeKratos {
         );
       }
       signedIn = true;
-      return (status: 200, body: {'session_token': 'token-2', 'session': whoami()});
+      expiresAt = DateTime.now().add(const Duration(days: 30));
+      return (
+        status: 200,
+        body: {
+          'session_token': 'token-2',
+          'session': whoami(expiresAt: expiresAt),
+        },
+      );
     },
     '/kratos/sessions/whoami': (request) {
       if (!signedIn || request.headers['X-Session-Token'] == null) {
@@ -152,12 +168,15 @@ class FakeKratos {
         return (
           status: 200,
           body: {
-            ...whoami(verified: verified, username: username),
+            ...whoami(verified: verified, username: username, expiresAt: expiresAt),
             'tokenized': fakeJwt(DateTime.now().add(const Duration(minutes: 10))),
           },
         );
       }
-      return (status: 200, body: whoami(verified: verified, username: username));
+      return (
+        status: 200,
+        body: whoami(verified: verified, username: username, expiresAt: expiresAt),
+      );
     },
     '/kratos/self-service/verification/flows': (_) =>
         (status: 200, body: flow('ver-1', state: 'sent_email')),
