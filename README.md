@@ -8,7 +8,7 @@ the [Aret backend](https://github.com/aret-app/aret-backend) through its gateway
 | Build | Name | Backend | Config |
 |---|---|---|---|
 | **dev** | "Aret Dev", with a DEV ribbon | Local stack `http://127.0.0.1:8080`, changeable in **Me → Developer tools** (e.g. the beta server, or this Mac's address from a phone) | `config/dev.json` |
-| **prod** | "Aret" | The production API (address set when the domain is chosen, aret-app/aret-infra#5) | `config/prod.json` |
+| **prod** | "Aret" | The production API, `https://api.aret.dev`, in **closed beta** (`ARET_CLOSED_BETA`): no sign-up and no password recovery by email, as the team creates testers' accounts (aret-backend README, "Closed beta") | `config/prod.json` |
 
 Pass the config at build time: `--dart-define-from-file=config/dev.json`. Without it, a build is a dev
 build against the local stack. App ids `app.aret` / `app.aret.dev` are **provisional** until the domain is

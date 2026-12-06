@@ -16,6 +16,7 @@ Future<void> pumpApp(
   bool signedIn = true,
   String location = '/me',
   FakeKratos? kratos,
+  bool closedBeta = false,
 }) async {
   SharedPreferences.setMockInitialValues(saved);
   final preferences = await SharedPreferences.getInstance();
@@ -28,7 +29,7 @@ Future<void> pumpApp(
     ProviderScope(
       overrides: [
         appConfigProvider.overrideWithValue(
-          AppConfig(flavor: flavor, apiBaseUrl: AppConfig.localStack),
+          AppConfig(flavor: flavor, apiBaseUrl: AppConfig.localStack, closedBeta: closedBeta),
         ),
         sharedPreferencesProvider.overrideWithValue(preferences),
         // A fake Kratos and no secure storage: no network or plugins in tests
@@ -140,5 +141,17 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Aret needs an account: log in, or create one below.'), findsOneWidget);
     expect(find.byType(NavigationBar), findsNothing);
+  });
+
+  testWidgets('the closed beta offers neither sign-up nor recovery by email', (tester) async {
+    await pumpApp(tester, signedIn: false, location: '/login', closedBeta: true);
+    expect(find.textContaining('closed beta'), findsOneWidget);
+    expect(find.text('No account yet? Create one'), findsNothing);
+    expect(find.text('Forgot your password?'), findsNothing);
+    expect(find.text('Forgot your password? Ask the Aret team for a new one.'), findsOneWidget);
+    // Open sign-up (local development): both are there
+    await pumpApp(tester, signedIn: false, location: '/login');
+    expect(find.text('No account yet? Create one'), findsOneWidget);
+    expect(find.text('Forgot your password?'), findsOneWidget);
   });
 }

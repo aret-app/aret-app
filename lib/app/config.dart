@@ -15,14 +15,15 @@ enum Flavor {
 /// What the build was configured with.
 class AppConfig {
   /// A configuration; normally [AppConfig.fromEnvironment].
-  const AppConfig({required this.flavor, required this.apiBaseUrl});
+  const AppConfig({required this.flavor, required this.apiBaseUrl, this.closedBeta = false});
 
-  /// Reads `ARET_FLAVOR` and `ARET_API_URL` given at build time. Without them (e.g. a plain
-  /// `flutter run`), a dev build against the local stack.
+  /// Reads `ARET_FLAVOR`, `ARET_API_URL` and `ARET_CLOSED_BETA` given at build time. Without them
+  /// (e.g. a plain `flutter run`), a dev build against the local stack, sign-up open.
   factory AppConfig.fromEnvironment() {
     const flavor = String.fromEnvironment('ARET_FLAVOR', defaultValue: 'dev');
     const apiBaseUrl = String.fromEnvironment('ARET_API_URL', defaultValue: localStack);
-    return AppConfig(flavor: parseFlavor(flavor), apiBaseUrl: apiBaseUrl);
+    const closedBeta = bool.fromEnvironment('ARET_CLOSED_BETA');
+    return AppConfig(flavor: parseFlavor(flavor), apiBaseUrl: apiBaseUrl, closedBeta: closedBeta);
   }
 
   /// The local stack's gateway (aret-backend `compose.yaml`).
@@ -34,6 +35,10 @@ class AppConfig {
   /// The backend's gateway address, without a trailing slash; in dev builds the default for
   /// the address the developer can change in the app.
   final String apiBaseUrl;
+
+  /// The closed beta (aret-backend README, "Closed beta"): the team creates testers' accounts and
+  /// no email is sent yet, so the app offers neither sign-up nor password recovery by email.
+  final bool closedBeta;
 
   /// Whether developer tools are shown.
   bool get isDev => flavor == Flavor.dev;
