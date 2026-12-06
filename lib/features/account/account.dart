@@ -259,6 +259,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
   }
 
   /// A JWT for Aret's services, renewed 30 seconds before it expires; null when signed out.
+  /// [fresh]: a new one even if the current one is still valid.
   Future<String?> jwt({bool fresh = false}) async {
     final expires = _jwtExpires;
     if (!fresh &&
@@ -267,6 +268,14 @@ class AccountController extends AsyncNotifier<KratosSession?> {
         DateTime.now().isBefore(expires.subtract(const Duration(seconds: 30)))) {
       return _jwt;
     }
+    if (fresh) return _newJwt();
+    // Many callers at once (a screenful of map tiles on the web) share one request
+    return _jwtCall ??= _newJwt().whenComplete(() => _jwtCall = null);
+  }
+
+  Future<String?>? _jwtCall;
+
+  Future<String?> _newJwt() async {
     // Throws without signal: that call fails like any other, and the hiker stays signed in
     final token = await _kratos.jwt();
     if (token == null) {

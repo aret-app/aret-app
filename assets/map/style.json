@@ -5,22 +5,22 @@
   "aret": {
    "type": "vector",
    "tiles": [
-    "https://aret-tiles.pages.dev/tiles/{z}/{x}/{y}.pbf"
+    "{api}/api/places/v1/maps/basemap/{z}/{x}/{y}"
    ],
    "minzoom": 0,
    "maxzoom": 14,
    "bounds": [
-    9.29,
-    43.38,
-    11.38,
-    44.45
+    6.6,
+    35.4,
+    18.6,
+    47.1
    ],
    "attribution": "© <a href=\"https://openmaptiles.org/\" target=\"_blank\">OpenMapTiles</a> © <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap contributors</a>"
   },
   "terrain": {
    "type": "raster-dem",
    "tiles": [
-    "https://aret-tiles.pages.dev/terrain/{z}/{x}/{y}.png"
+    "{api}/api/places/v1/maps/terrain/{z}/{x}/{y}"
    ],
    "tileSize": 512,
    "encoding": "mapbox",
@@ -37,7 +37,7 @@
   "routes": {
    "type": "vector",
    "tiles": [
-    "https://aret-tiles.pages.dev/routes/{z}/{x}/{y}.pbf"
+    "{api}/api/places/v1/maps/routes/{z}/{x}/{y}"
    ],
    "minzoom": 9,
    "maxzoom": 14,
