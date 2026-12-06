@@ -97,4 +97,13 @@ void main() {
   test('a point picked on the map is named by its coordinates', () {
     expect(PlanPoint.picked(const LatLng(44.03446, 10.32411)).name, '44.0345 N, 10.3241 E');
   });
+
+  test('a plan takes at most 8 points, as the backend', () async {
+    for (var i = 0; i < maxPlanPoints + 1; i++) {
+      await planner().add(PlanPoint('Point $i', LatLng(44.0 + i / 1000, 10.3)));
+    }
+    expect(state().points, hasLength(maxPlanPoints));
+    expect(state().full, isTrue);
+    expect(state().points.last.name, 'Point ${maxPlanPoints - 1}');
+  });
 }
