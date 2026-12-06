@@ -15,6 +15,7 @@ Future<void> pumpApp(
   Flavor flavor = Flavor.dev,
   bool signedIn = true,
   String location = '/me',
+  FakeKratos? kratos,
 }) async {
   SharedPreferences.setMockInitialValues(saved);
   final preferences = await SharedPreferences.getInstance();
@@ -31,7 +32,7 @@ Future<void> pumpApp(
         ),
         sharedPreferencesProvider.overrideWithValue(preferences),
         // A fake Kratos and no secure storage: no network or plugins in tests
-        dioProvider.overrideWithValue((FakeKratos()..signedIn = signedIn).api.dio()),
+        dioProvider.overrideWithValue(((kratos ?? FakeKratos())..signedIn = signedIn).api.dio()),
         sessionStoreProvider.overrideWithValue(
           MemorySessionStore()..token = signedIn ? 'token-1' : null,
         ),
@@ -125,5 +126,19 @@ void main() {
     await tester.tap(find.text('Developer tools'));
     await tester.pumpAndSettle();
     expect(find.text('Use this address'), findsOneWidget);
+  });
+
+  testWidgets('when the session ends while the app is open, the login page comes up', (
+    tester,
+  ) async {
+    final kratos = FakeKratos();
+    await pumpApp(tester, kratos: kratos);
+    expect(find.text('Log out'), findsOneWidget);
+    kratos.signedIn = false; // expired, or the password changed on another device
+    final container = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    await tester.runAsync(() => container.read(accountProvider.notifier).jwt(fresh: true));
+    await tester.pumpAndSettle();
+    expect(find.text('Aret needs an account: log in, or create one below.'), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
   });
 }

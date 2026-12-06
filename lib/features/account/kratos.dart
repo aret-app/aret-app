@@ -131,6 +131,19 @@ class KratosSession {
     );
   }
 
+  /// The same fields in whoami's shape, so [KratosSession.fromJson] reads them back (kept on the
+  /// device to open the app without signal).
+  Map<String, Object?> toJson() => {
+    'identity': {
+      'id': identityId,
+      'traits': {'email': email, 'username': ?username},
+      'verifiable_addresses': [
+        {'verified': verified},
+      ],
+    },
+    'expires_at': ?expiresAt?.toIso8601String(),
+  };
+
   final String identityId;
   final String email;
   final String? username;
@@ -208,22 +221,32 @@ class KratosClient {
 
   /// The current session, or null when signed out.
   Future<KratosSession?> whoami() async {
-    if (!browser && sessionToken == null) return null;
-    final response = await _dio.get<Object?>('/kratos/sessions/whoami', options: _options());
-    if (response.statusCode != 200) return null;
-    return KratosSession.fromJson(_json(response));
+    final json = await _whoami();
+    return json == null ? null : KratosSession.fromJson(json);
   }
 
   /// A JWT for Aret's services (tokenizer template `aret`, 10 minutes), or null when signed out.
-  Future<String?> jwt() async {
+  Future<String?> jwt() async =>
+      (await _whoami(query: {'tokenize_as': 'aret'}))?['tokenized'] as String?;
+
+  /// Kratos's `/sessions/whoami`: null only when it says there is no valid session (401). Any other
+  /// failure (no signal, a server error, the rate limit) throws: it says nothing about the login.
+  Future<Map<String, Object?>?> _whoami({Map<String, String>? query}) async {
     if (!browser && sessionToken == null) return null;
     final response = await _dio.get<Object?>(
       '/kratos/sessions/whoami',
-      queryParameters: {'tokenize_as': 'aret'},
+      queryParameters: query,
       options: _options(),
     );
-    if (response.statusCode != 200) return null;
-    return _json(response)['tokenized'] as String?;
+    if (response.statusCode == 401) return null;
+    if (response.statusCode != 200) {
+      throw DioException.badResponse(
+        statusCode: response.statusCode ?? 0,
+        requestOptions: response.requestOptions,
+        response: response,
+      );
+    }
+    return _json(response);
   }
 
   /// Ends the session.

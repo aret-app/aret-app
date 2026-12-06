@@ -32,6 +32,9 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
   list hands out, refreshed every 5 minutes.
 - Privacy: personal data stays on the device unless the user uploads it; the pace factor is computed on the
   phone from the user's own tracks.
+- **Hikers are often without signal.** Only Kratos answering 401 ("no valid session") signs the app out;
+  no signal, a server error or the rate limit never does. The last known account is kept in secure
+  storage, so the app opens signed in without signal (`lib/features/account/account.dart`).
 
 ## Checks before every pull request
 ```bash
