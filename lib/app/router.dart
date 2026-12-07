@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/account/account_forms.dart';
+import '../features/account/session_reminder.dart';
 import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
@@ -58,41 +59,47 @@ const openWithoutLogin = {'/login', '/register', '/recover', '/verify', '/dev'};
 
 /// The router, starting at [initialLocation]. While [signedOut] is true, every other page leads to
 /// the login page: Aret needs an account.
-GoRouter buildRouter({String initialLocation = '/map', required ValueListenable<bool> signedOut}) =>
-    GoRouter(
-      initialLocation: initialLocation,
-      refreshListenable: signedOut,
-      redirect: (context, state) =>
-          signedOut.value && !openWithoutLogin.contains(state.matchedLocation) ? '/login' : null,
-      routes: [
-        GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
-        GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
-        GoRoute(path: '/verify', builder: (_, _) => const VerifyScreen()),
-        GoRoute(path: '/recover', builder: (_, _) => const RecoverScreen()),
-        GoRoute(
-          path: '/dev',
-          builder: (context, _) => AccountPage(
-            title: context.words('Developer tools', 'Strumenti per sviluppatori'),
-            children: const [DeveloperTools()],
-          ),
+/// The developer tools page exists only with [devTools] (dev builds): in a release build `/dev`
+/// doesn't exist, so nobody can reach the backend address or the JWT details.
+GoRouter buildRouter({
+  String initialLocation = '/map',
+  required ValueListenable<bool> signedOut,
+  bool devTools = false,
+}) => GoRouter(
+  initialLocation: initialLocation,
+  refreshListenable: signedOut,
+  redirect: (context, state) =>
+      signedOut.value && !openWithoutLogin.contains(state.matchedLocation) ? '/login' : null,
+  routes: [
+    GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+    GoRoute(path: '/register', builder: (_, _) => const RegisterScreen()),
+    GoRoute(path: '/verify', builder: (_, _) => const VerifyScreen()),
+    GoRoute(path: '/recover', builder: (_, _) => const RecoverScreen()),
+    if (devTools)
+      GoRoute(
+        path: '/dev',
+        builder: (context, _) => AccountPage(
+          title: context.words('Developer tools', 'Strumenti per sviluppatori'),
+          children: const [DeveloperTools()],
         ),
-        StatefulShellRoute.indexedStack(
-          builder: (context, state, shell) => _Shell(shell: shell),
-          branches: [
-            for (final section in sections)
-              StatefulShellBranch(
-                routes: [
-                  GoRoute(
-                    path: section.path,
-                    builder: (context, state) => section.screen(),
-                    routes: section.routes,
-                  ),
-                ],
+      ),
+    StatefulShellRoute.indexedStack(
+      builder: (context, state, shell) => SessionReminder(child: _Shell(shell: shell)),
+      branches: [
+        for (final section in sections)
+          StatefulShellBranch(
+            routes: [
+              GoRoute(
+                path: section.path,
+                builder: (context, state) => section.screen(),
+                routes: section.routes,
               ),
-          ],
-        ),
+            ],
+          ),
       ],
-    );
+    ),
+  ],
+);
 
 /// Bottom navigation on phones, a side rail on wide screens (tablets, the web).
 class _Shell extends StatelessWidget {

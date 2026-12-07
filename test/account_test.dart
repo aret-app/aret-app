@@ -252,4 +252,28 @@ void main() {
     expect(jwtExpiry('not-a-jwt'), isNull);
     expect(Options, isNotNull);
   });
+
+  test('a 200 that is not a session is an error, never a logout', () async {
+    await account().login('mario', 'right-password');
+    // A proxy's page or a misconfigured server: 200, but no JWT and no identity
+    kratos.api.routes['/kratos/sessions/whoami'] = (_) => (status: 200, body: {'page': 'Welcome'});
+    await expectLater(account().jwt(fresh: true), throwsA(isA<DioException>()));
+    expect(session(), isNotNull);
+    expect(store.token, 'token-2');
+    // At start too: the remembered account, not "signed out"
+    expect((await restart().read(accountProvider.future))!.username, 'mario');
+    expect(store.token, 'token-2');
+  });
+
+  test('requests needing a JWT at the same time share one renewal', () async {
+    await account().login('mario', 'right-password');
+    final before = kratos.tokenizeCalls;
+    final tokens = await Future.wait([
+      account().jwt(fresh: true),
+      account().jwt(fresh: true),
+      account().jwt(fresh: true),
+    ]);
+    expect(kratos.tokenizeCalls, before + 1);
+    expect(tokens.toSet(), hasLength(1));
+  });
 }

@@ -78,6 +78,9 @@ class AccountController extends AsyncNotifier<KratosSession?> {
   String? _jwt;
   DateTime? _jwtExpires;
 
+  /// The renewal in progress: requests that need a JWT at the same time share it.
+  Future<String?>? _renewing;
+
   /// The verification flow that has the latest emailed code.
   String? verificationFlowId;
 
@@ -267,6 +270,10 @@ class AccountController extends AsyncNotifier<KratosSession?> {
         DateTime.now().isBefore(expires.subtract(const Duration(seconds: 30)))) {
       return _jwt;
     }
+    return _renewing ??= _renew().whenComplete(() => _renewing = null);
+  }
+
+  Future<String?> _renew() async {
     // Throws without signal: that call fails like any other, and the hiker stays signed in
     final token = await _kratos.jwt();
     if (token == null) {

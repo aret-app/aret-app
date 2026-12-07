@@ -30,6 +30,7 @@ class _AretAppState extends ConsumerState<AretApp> {
   late final GoRouter _router = buildRouter(
     initialLocation: widget.initialLocation,
     signedOut: _signedOut,
+    devTools: ref.read(appConfigProvider).isDev,
   );
 
   @override
