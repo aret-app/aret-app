@@ -25,6 +25,10 @@ class PlanPoint {
       placeDisplayName(name, kind ?? '', italian: italian);
 }
 
+/// Most points in one plan (start, waypoints, destination), as the backend accepts (aret-backend
+/// `plan.rs`, `MAX_POINTS`).
+const maxPlanPoints = 8;
+
 /// What the planner holds.
 class PlannerState {
   const PlannerState({this.points = const [], this.roundTrip = false, this.maxSac, this.route});
@@ -44,6 +48,9 @@ class PlannerState {
 
   /// Ready to plan.
   bool get canPlan => points.length >= 2;
+
+  /// No more points can be added ([maxPlanPoints]).
+  bool get full => points.length >= maxPlanPoints;
 
   /// The request for these settings; coordinates to 6 decimals (~10 cm), as `LatLng` re-wraps
   /// longitudes with float noise.
@@ -90,8 +97,11 @@ class Planner extends Notifier<PlannerState> {
   @override
   PlannerState build() => const PlannerState();
 
-  /// Adds a point at the end.
-  Future<void> add(PlanPoint point) => _change(state._with(points: [...state.points, point]));
+  /// Adds a point at the end, unless the plan is [PlannerState.full].
+  Future<void> add(PlanPoint point) async {
+    if (state.full) return;
+    await _change(state._with(points: [...state.points, point]));
+  }
 
   /// Removes the point at [index].
   Future<void> remove(int index) =>

@@ -221,17 +221,21 @@ class KratosClient {
 
   /// The current session, or null when signed out.
   Future<KratosSession?> whoami() async {
-    final json = await _whoami();
+    final json = await _whoami(expect: 'identity');
     return json == null ? null : KratosSession.fromJson(json);
   }
 
   /// A JWT for Aret's services (tokenizer template `aret`, 10 minutes), or null when signed out.
   Future<String?> jwt() async =>
-      (await _whoami(query: {'tokenize_as': 'aret'}))?['tokenized'] as String?;
+      (await _whoami(query: {'tokenize_as': 'aret'}, expect: 'tokenized'))?['tokenized'] as String?;
 
   /// Kratos's `/sessions/whoami`: null only when it says there is no valid session (401). Any other
-  /// failure (no signal, a server error, the rate limit) throws: it says nothing about the login.
-  Future<Map<String, Object?>?> _whoami({Map<String, String>? query}) async {
+  /// failure throws, it says nothing about the login: no signal, a server error, the rate limit, or
+  /// a 200 without [expect] (a proxy's page, a misconfigured server).
+  Future<Map<String, Object?>?> _whoami({
+    Map<String, String>? query,
+    required String expect,
+  }) async {
     if (!browser && sessionToken == null) return null;
     final response = await _dio.get<Object?>(
       '/kratos/sessions/whoami',
@@ -239,14 +243,15 @@ class KratosClient {
       options: _options(),
     );
     if (response.statusCode == 401) return null;
-    if (response.statusCode != 200) {
+    final json = _json(response);
+    if (response.statusCode != 200 || json[expect] == null) {
       throw DioException.badResponse(
         statusCode: response.statusCode ?? 0,
         requestOptions: response.requestOptions,
         response: response,
       );
     }
-    return _json(response);
+    return json;
   }
 
   /// Ends the session.

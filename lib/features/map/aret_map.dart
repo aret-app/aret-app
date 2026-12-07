@@ -136,8 +136,20 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     await layers.setVisible(RouteLayers.routeLayers, switches.routes);
   }
 
+  /// Radar updates, one after another: two at once (the radar turned off and on quickly, or turned
+  /// on as this map's style loads) both added the same layers, and the second failed.
+  Future<void> _radarJob = Future<void>.value();
+
+  /// Queues [_applyRadar] after the updates before it.
+  void _queueRadar(RadarState? before, RadarState now) {
+    _radarJob = _radarJob
+        .then((_) => _applyRadar(before, now))
+        .catchError((Object error) => debugPrint('radar update failed: $error'));
+  }
+
   /// Loads new radar frames into this map, or shows another frame.
   Future<void> _applyRadar(RadarState? before, RadarState now) async {
+    if (!mounted) return;
     final layers = _layers;
     if (layers == null) return;
     final answer = now.answer?.value;
@@ -210,7 +222,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
-    ref.listen(radarProvider, _applyRadar);
+    ref.listen(radarProvider, _queueRadar);
     // Reduced motion (an accessibility setting): no travelling dots
     final still = MediaQuery.disableAnimationsOf(context);
     if (still && _ticker.isActive) {
@@ -241,7 +253,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         await layers.install();
         // Switches set before this map existed (e.g. the radar turned on in another section)
         await _applyLayers(ref.read(mapLayersProvider));
-        await _applyRadar(null, ref.read(radarProvider));
+        _queueRadar(null, ref.read(radarProvider));
         widget.onReady(layers);
       },
       onCameraMoveStarted: (_) => _moving = true,

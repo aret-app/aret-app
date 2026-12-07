@@ -195,11 +195,17 @@ class _PlannerPanel extends ConsumerWidget {
         const SizedBox(height: 8),
         FilterChip(
           avatar: const Icon(Icons.touch_app, size: 18),
-          label: Text(
-            picking
-                ? context.words('Tap the map to add points', 'Tocca la mappa per aggiungere punti')
-                : context.words('Pick on the map', 'Scegli sulla mappa'),
-          ),
+          label: Text(switch ((picking, ref.watch(plannerProvider).full)) {
+            (true, true) => context.words(
+              '$maxPlanPoints points at most: remove one to add another',
+              'Al massimo $maxPlanPoints punti: togline uno per aggiungerne un altro',
+            ),
+            (true, false) => context.words(
+              'Tap the map to add points',
+              'Tocca la mappa per aggiungere punti',
+            ),
+            _ => context.words('Pick on the map', 'Scegli sulla mappa'),
+          }),
           selected: picking,
           onSelected: onPicking,
         ),
