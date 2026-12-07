@@ -178,6 +178,9 @@ void main() {
 
   test('a JWT is reused until it is about to expire', () async {
     await account().login('mario', 'right-password');
+    // Asked by many at once (map tiles): one request
+    final together = await Future.wait([for (var i = 0; i < 5; i++) account().jwt()]);
+    expect(together.toSet(), hasLength(1));
     final first = await account().jwt();
     final second = await account().jwt();
     expect(second, first);

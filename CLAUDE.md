@@ -28,8 +28,9 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
 - **No springs or drinking water** anywhere.
 - **Aret needs an account.** Signed out, every page leads to `/login` (`buildRouter`'s redirect); only
   `openWithoutLogin` (login, register, recover, verify, `/dev`) is reachable. Every API call carries the
-  session JWT (`needsLogin`): a new screen needs nothing extra. Radar tiles use the signed links the radar
-  list hands out, refreshed every 5 minutes.
+  session JWT (`needsLogin`): a new screen needs nothing extra. Map tiles (basemap, routes, relief, radar)
+  come from our API too: `AretMap` sends the login with them (a header on phones, renewed every 4 minutes;
+  `loadTilesWith` on the web).
 - Privacy: personal data stays on the device unless the user uploads it; the pace factor is computed on the
   phone from the user's own tracks.
 - **Hikers are often without signal.** Only Kratos answering 401 ("no valid session") signs the app out;
