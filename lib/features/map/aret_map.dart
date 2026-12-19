@@ -20,9 +20,8 @@ import 'route_flow.dart';
 import 'route_layers.dart';
 import 'web_tiles_stub.dart' if (dart.library.js_interop) 'web_tiles.dart';
 
-/// The map style: the basemap, TINITALY relief and the pre-built routes, all tiles from our API
-/// (`{api}` in the file is replaced by its address), and the pilot region's outline, where the routes
-/// are.
+/// The map style: the basemap, TINITALY relief and the pre-built routes of all of Italy, all tiles
+/// from our API (`{api}` in the file is replaced by its address).
 const mapStyle = 'assets/map/style.json';
 
 /// What the map shows before the style's tiles can carry the login.

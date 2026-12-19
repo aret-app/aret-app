@@ -27,10 +27,10 @@
    "minzoom": 5,
    "maxzoom": 12,
    "bounds": [
-    9.29,
-    43.38,
-    11.38,
-    44.45
+    6.6,
+    35.4,
+    18.6,
+    47.1
    ],
    "attribution": "Relief <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\">TINITALY/INGV</a> (CC BY 4.0)"
   },
@@ -42,46 +42,12 @@
    "minzoom": 9,
    "maxzoom": 14,
    "bounds": [
-    9.29,
-    43.38,
-    11.38,
-    44.45
+    6.6,
+    35.4,
+    18.6,
+    47.1
    ],
    "attribution": "Routes © <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\">OpenStreetMap contributors</a> (ODbL); elevation <a href=\"https://doi.org/10.13127/tinitaly/1.1\" target=\"_blank\">TINITALY/INGV</a> (CC BY 4.0)"
-  },
-  "pilot": {
-   "type": "geojson",
-   "data": {
-    "type": "Feature",
-    "properties": {},
-    "geometry": {
-     "type": "Polygon",
-     "coordinates": [
-      [
-       [
-        9.29,
-        43.38
-       ],
-       [
-        11.38,
-        43.38
-       ],
-       [
-        11.38,
-        44.45
-       ],
-       [
-        9.29,
-        44.45
-       ],
-       [
-        9.29,
-        43.38
-       ]
-      ]
-     ]
-    }
-   }
   }
  },
  "layers": [
@@ -483,16 +449,6 @@
     "text-color": "#d7301f",
     "text-halo-color": "#fff",
     "text-halo-width": 2
-   }
-  },
-  {
-   "id": "pilot-area",
-   "type": "line",
-   "source": "pilot",
-   "paint": {
-    "line-color": "#ff5717",
-    "line-width": 2,
-    "line-opacity": 0.6
    }
   },
   {
