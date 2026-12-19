@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/generated/aret_api.dart' show RadarAnswer;
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../recording/breaks.dart';
@@ -159,28 +160,39 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     await layers.setVisible(RouteLayers.routeLayers, switches.routes);
   }
 
-  /// Radar updates, one after another: two at once (the radar turned off and on quickly, or turned
-  /// on as this map's style loads) both added the same layers, and the second failed.
-  Future<void> _radarJob = Future<void>.value();
+  // MapLibre writes must be serial. While one is running, only keep the latest cursor position.
+  RadarAnswer? _installedRadar;
+  bool _radarBusy = false;
+  bool _radarPending = false;
+  bool _styleReady = false;
 
-  /// Queues [_applyRadar] after the updates before it.
-  void _queueRadar(RadarState? before, RadarState now) {
-    _radarJob = _radarJob
-        .then((_) => _applyRadar(before, now))
-        .catchError((Object error) => debugPrint('radar update failed: $error'));
+  Future<void> _syncRadar() async {
+    if (!_styleReady) return;
+    _radarPending = true;
+    if (_radarBusy) return;
+    _radarBusy = true;
+    try {
+      while (mounted && _radarPending) {
+        _radarPending = false;
+        try {
+          await _applyRadar(_layers!, ref.read(radarProvider));
+        } catch (error) {
+          debugPrint('radar update failed: $error');
+        }
+      }
+    } finally {
+      _radarBusy = false;
+    }
   }
 
-  /// Loads new radar frames into this map, or shows another frame.
-  Future<void> _applyRadar(RadarState? before, RadarState now) async {
-    if (!mounted) return;
-    final layers = _layers;
-    if (layers == null) return;
+  Future<void> _applyRadar(RouteLayers layers, RadarState now) async {
     final answer = now.answer?.value;
     if (answer == null) {
-      if (before?.answer?.value != null) await layers.clearRadar();
+      if (_installedRadar != null) await layers.clearRadar();
+      _installedRadar = null;
       return;
     }
-    if (before?.answer?.value != answer) {
+    if (!identical(_installedRadar, answer)) {
       final base = ref.read(apiBaseUrlProvider);
       await layers.setRadarFrames(
         [for (final frame in answer.frames) '$_tilePrefix$base/api/weather/${frame.tiles}'],
@@ -189,8 +201,9 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         bounds: [for (final b in answer.bounds) b.toDouble()],
         attribution: '${answer.data.attribution} (${answer.data.license})',
       );
+      _installedRadar = answer;
     }
-    await layers.showRadarFrame(now.index);
+    if (!_radarPending && now.frames.isNotEmpty) await layers.showRadarFrame(now.index);
   }
 
   /// Loads our style once the map sends the login with its tiles. Without signal the login can't be
@@ -245,7 +258,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
-    ref.listen(radarProvider, _queueRadar);
+    ref.listen(radarProvider, (_, _) => _syncRadar());
     final shown = ref.watch(shownRecordingProvider(widget.recordingRoute));
     final recording = shown == null
         ? const <RecordedFix>[]
@@ -289,7 +302,8 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         // Switches set before this map existed (e.g. the radar turned on in another section)
         await _applyLayers(ref.read(mapLayersProvider));
         await _showRecording();
-        _queueRadar(null, ref.read(radarProvider));
+        _styleReady = true;
+        unawaited(_syncRadar());
         widget.onReady(layers);
       },
       onCameraMoveStarted: (_) => _moving = true,

@@ -1,4 +1,5 @@
 import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/app/map_with_panel.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/weather/radar.dart';
 import 'package:aret/features/weather/radar_bar.dart';
@@ -44,6 +45,26 @@ void main() {
     expect(state().on, isFalse);
   });
 
+  testWidgets('a paused time survives a frame list refresh', (tester) async {
+    final answer = fixture('radar_answer');
+    final api = FakeApi({'/api/weather/v1/radar': (_) => (status: 200, body: answer)});
+    final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(api.dio())]);
+    addTearDown(container.dispose);
+    final radar = container.read(radarProvider.notifier);
+    final loading = radar.load();
+    await tester.pump(const Duration(seconds: 1));
+    await loading;
+    radar.show(3);
+    final time = container.read(radarProvider).frames[3].time;
+    (answer['frames']! as List<Object?>).removeAt(0);
+    await tester.pump(Radar.refresh);
+    await tester.pump(const Duration(seconds: 1));
+    final updated = container.read(radarProvider);
+    expect(updated.index, 2);
+    expect(updated.frames[updated.index].time, time);
+    radar.hide();
+  });
+
   testWidgets('the radar legend shows the backend\'s colours and rates', (tester) async {
     final answer = RadarAnswer.fromJson(fixture('radar_answer'));
     await tester.pumpWidget(
@@ -62,7 +83,11 @@ void main() {
     );
   });
 
-  Future<ProviderContainer> radarBar(WidgetTester tester, {required int frames}) async {
+  Future<ProviderContainer> radarBar(
+    WidgetTester tester, {
+    required int frames,
+    bool panel = false,
+  }) async {
     final answer = Map<String, Object?>.of(fixture('radar_answer'));
     answer['frames'] = (answer['frames']! as List<Object?>).take(frames).toList();
     final api = FakeApi({'/api/weather/v1/radar': (_) => (status: 200, body: answer)});
@@ -72,11 +97,57 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: const MaterialApp(home: Scaffold(body: RadarBottomBar())),
+        child: MaterialApp(
+          home: Scaffold(
+            body: MapWithPanel(
+              map: const SizedBox.expand(),
+              bottom: const RadarBottomBar(),
+              panel: panel ? const Text('Panel') : null,
+            ),
+          ),
+        ),
       ),
     );
     await tester.pumpAndSettle();
     return container;
+  }
+
+  for (final panel in [false, true]) {
+    testWidgets('scrubbing updates the paused radar during drag (panel: $panel)', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final container = await radarBar(tester, frames: 24, panel: panel);
+      RadarState state() => container.read(radarProvider);
+      final track = tester.getRect(find.byType(Slider));
+      final drag = await tester.startGesture(track.center);
+      await tester.pump();
+      final middle = state().index;
+      expect(middle, inInclusiveRange(11, 12));
+      expect(find.text(clock(state().frames[middle].time)), findsOneWidget);
+      await drag.moveBy(Offset(-track.width / 3, 0));
+      await tester.pump();
+      final selected = state().index;
+      expect(selected, lessThan(middle));
+      expect(find.text(clock(state().frames[selected].time)), findsOneWidget);
+      await drag.up();
+      await tester.pump(Radar.step * 2);
+      expect(state().index, selected);
+      await tester.tap(find.byIcon(Icons.play_arrow));
+      await tester.pump(const Duration(milliseconds: 999));
+      expect(state().index, selected);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(state().index, selected + 1);
+      await tester.tap(find.byIcon(Icons.pause));
+      await tester.pump(Radar.step * 2);
+      expect(state().index, selected + 1);
+      await tester.tap(find.byIcon(Icons.play_arrow));
+      await tester.pump();
+      await tester.drag(find.byType(Slider), Offset(track.width / 3, 0));
+      await tester.pump();
+      expect(state().playing, isFalse);
+      expect(state().index, greaterThan(middle));
+    });
   }
 
   testWidgets('with one radar picture, play is off and says why', (tester) async {

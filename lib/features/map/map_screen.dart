@@ -191,6 +191,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onTap: (point, _) => _tapped(point),
       ),
+      bottom: radarOn ? const RadarBottomBar() : null,
       overlay: Stack(
         children: [
           SafeArea(
@@ -233,7 +234,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               ),
             ),
           ),
-          if (radarOn) const RadarBottomBar(),
         ],
       ),
       panel: switch (state) {

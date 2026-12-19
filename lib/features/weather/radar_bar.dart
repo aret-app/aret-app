@@ -60,6 +60,7 @@ class RadarBar extends ConsumerWidget {
                           value: state.index.toDouble(),
                           max: (value.frames.length - 1).toDouble(),
                           divisions: value.frames.length - 1,
+                          onChangeStart: (_) => radar.show(state.index),
                           onChanged: (index) => radar.show(index.round()),
                         ),
                 ),
@@ -225,6 +226,7 @@ class RadarBottomBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
+    top: false,
     child: Align(
       alignment: Alignment.bottomCenter,
       child: Padding(
