@@ -25,6 +25,11 @@ class ExploreState {
   final PrebuiltRoute? route;
 }
 
+/// The routes nearest to a place (by place id): shown when no tour reaches it.
+final nearbyRoutesProvider = FutureProvider.autoDispose.family<RoutesNearAnswer, String>(
+  (ref, placeId) => ref.read(aretApiProvider).routes.routesNear(near: placeId, radiusM: 10000),
+);
+
 /// The map section's state.
 final exploreProvider = NotifierProvider<Explore, ExploreState>(Explore.new);
 

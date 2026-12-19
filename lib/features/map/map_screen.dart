@@ -66,6 +66,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final layers = _layers;
     if (layers == null) return;
     await layers.highlightPrebuiltRoute(state.route?.osmId);
+    // A route chosen from a list may be off screen
+    if (state.route?.start case (:final lon, :final lat)) {
+      await layers.map.animateCamera(CameraUpdate.newLatLngZoom(LatLng(lat, lon), 13));
+    }
     final place = state.place;
     // The place itself is a plain dot; numbers are for places along a route
     await layers.mark(state.tour == null && place != null ? _at(place.position) : null);
@@ -236,6 +240,60 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 }
 
+/// The routes nearest to [place], for when no tour reaches it: how far each passes, and its figures.
+class _NearbyRoutes extends ConsumerWidget {
+  const _NearbyRoutes({required this.place});
+
+  final PlaceHit place;
+
+  /// Enough to choose from without a long list.
+  static const _shown = 5;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    return switch (ref.watch(nearbyRoutesProvider(place.id))) {
+      AsyncData(:final value) when value.routes.isEmpty => Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text(
+          context.words('No marked routes within 10 km.', 'Nessun percorso segnato entro 10 km.'),
+        ),
+      ),
+      AsyncData(:final value) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            context.words('Nearest routes', 'Percorsi più vicini'),
+            style: theme.textTheme.titleMedium,
+          ),
+          for (final nearby in value.routes.take(_shown))
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.route),
+              title: Text(PrebuiltRoute.fromNearby(nearby).displayTitle(italian: context.italian)),
+              subtitle: Text(
+                [
+                  context.words(
+                    '${metresText(nearby.distanceM)} away',
+                    'a ${metresText(nearby.distanceM)}',
+                  ),
+                  km(nearby.lengthM, italian: context.italian),
+                  if (nearby.ascentM case final ascent?) '↗ ${metresText(ascent)}',
+                  if (nearby.difficulty != 'unknown')
+                    routeGradeLabel(nearby.difficulty, italian: context.italian),
+                ].join(' · '),
+              ),
+              onTap: () =>
+                  ref.read(exploreProvider.notifier).openRoute(PrebuiltRoute.fromNearby(nearby)),
+            ),
+        ],
+      ),
+      AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
+      _ => const Padding(padding: EdgeInsets.all(8), child: LinearProgressIndicator()),
+    };
+  }
+}
+
 /// A found place: what it is, and what to do with it.
 class _PlacePanel extends ConsumerWidget {
   const _PlacePanel({required this.place});
@@ -337,14 +395,20 @@ class _ToursPanel extends ConsumerWidget {
           ],
         ),
         switch (tours) {
-          AsyncData(:final value) when value.tours.isEmpty => Padding(
-            padding: const EdgeInsets.all(8),
-            child: Text(
-              context.words(
-                'No tours from a car park or village reach this place.',
-                'Nessuna escursione da parcheggi o paesi raggiunge questa località.',
+          AsyncData(:final value) when value.tours.isEmpty => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(
+                  context.words(
+                    'No tours from a car park or village reach this place.',
+                    'Nessuna escursione da parcheggi o paesi raggiunge questa località.',
+                  ),
+                ),
               ),
-            ),
+              _NearbyRoutes(place: place),
+            ],
           ),
           AsyncData(:final value) => Column(
             crossAxisAlignment: CrossAxisAlignment.start,

@@ -2,7 +2,9 @@
 /// CAI trails, with elevation from TINITALY; ADR-0015).
 library;
 
-/// One route's fields from a tapped tile feature.
+import '../../api/generated/aret_api.dart';
+
+/// One route's fields from a tapped tile feature, or from the routes near a place.
 class PrebuiltRoute {
   const PrebuiltRoute({
     required this.osmId,
@@ -17,6 +19,7 @@ class PrebuiltRoute {
     this.eleMax,
     this.durationMin,
     this.durationReverseMin,
+    this.start,
   });
 
   /// The route from a feature's properties, or null without an OpenStreetMap id. Vector tiles
@@ -39,6 +42,26 @@ class PrebuiltRoute {
       durationReverseMin: _int(properties['duration_reverse_min']),
     );
   }
+
+  /// The route from `/v1/routes` (routes near a place).
+  factory PrebuiltRoute.fromNearby(NearbyRoute route) => PrebuiltRoute(
+    osmId: route.osmId,
+    name: route.name,
+    ref: route.ref,
+    network: route.network,
+    difficulty: route.difficulty,
+    complete: route.complete,
+    lengthM: route.lengthM.round(),
+    ascentM: route.ascentM?.round(),
+    descentM: route.descentM?.round(),
+    eleMax: route.eleMax?.round(),
+    durationMin: route.durationMin,
+    durationReverseMin: route.durationReverseMin,
+    start: switch (route.start) {
+      [final lon, final lat, ...] => (lon: lon.toDouble(), lat: lat.toDouble()),
+      _ => null,
+    },
+  );
 
   /// The OpenStreetMap relation.
   final int osmId;
@@ -66,6 +89,10 @@ class PrebuiltRoute {
 
   /// Walking time back down.
   final int? durationReverseMin;
+
+  /// Where it starts, when known (routes listed near a place; not from a tapped tile, already in
+  /// view): the map moves there.
+  final ({double lon, double lat})? start;
 
   /// The name, or `CAI <ref>` for a route with only a number: a name is never made up.
   String get title => displayTitle();
