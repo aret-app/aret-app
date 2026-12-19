@@ -131,3 +131,36 @@ List<LatLng> flowDots(FlowPath path, Duration elapsed, double zoom) {
   final progress = elapsed.inMicroseconds / flowPeriod.inMicroseconds;
   return path.dots(progress * spacing, spacing);
 }
+
+/// The shortest distance in metres from [point] to the route drawn by [lines] (to its segments, not
+/// only its vertices), or null for an empty route. Flat-earth within each segment: segments are
+/// short, and this is compared with a couple of hundred metres.
+double? metresToRoute(LatLng point, List<List<LatLng>> lines) {
+  double? best;
+  void consider(double metres) {
+    if (best == null || metres < best!) best = metres;
+  }
+
+  // Metres per degree around the point
+  const perDegreeLat = 111194.9;
+  final perDegreeLon = perDegreeLat * math.cos(point.latitude * math.pi / 180);
+  ({double x, double y}) xy(LatLng p) => (
+    x: (p.longitude - point.longitude) * perDegreeLon,
+    y: (p.latitude - point.latitude) * perDegreeLat,
+  );
+
+  for (final line in lines) {
+    if (line.length == 1) consider(metresBetween(point, line.single));
+    for (var i = 1; i < line.length; i++) {
+      final a = xy(line[i - 1]);
+      final b = xy(line[i]);
+      final dx = b.x - a.x;
+      final dy = b.y - a.y;
+      final length2 = dx * dx + dy * dy;
+      // The point is the origin: project it onto the segment, clamped to its ends
+      final t = length2 == 0 ? 0.0 : ((-a.x * dx - a.y * dy) / length2).clamp(0.0, 1.0);
+      consider(math.sqrt(math.pow(a.x + t * dx, 2) + math.pow(a.y + t * dy, 2)));
+    }
+  }
+  return best;
+}

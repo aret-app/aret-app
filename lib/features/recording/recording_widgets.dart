@@ -31,8 +31,8 @@ String _errorMessage(BuildContext context, String? code) => switch (code) {
   _ => context.words('GPS recording is unavailable.', 'La registrazione GPS non è disponibile.'),
 };
 
-/// How close to a route's start a recording can begin: trailhead positions are often off by tens of
-/// metres, and the car park may be a short walk away.
+/// How close to a route a recording can begin, anywhere along it (a hiker may join it from a village
+/// or a car park beside it): positions are often off by tens of metres.
 const startReachM = 200.0;
 
 void _tell(BuildContext context, String message) =>
@@ -72,13 +72,13 @@ String _stopLabel(BuildContext context, RecordingState status) => status.points 
     ? context.words('Stop · waiting for GPS', 'Ferma · in attesa del GPS')
     : context.words('Stop · ${status.points} points', 'Ferma · ${status.points} punti');
 
-/// In a route's panel: starts recording once the hiker is within [startReachM] of the route's
-/// [start]; until then it shows how far the start is. While recording it stops it.
+/// In a route's panel: starts recording once the hiker is within [startReachM] of the [route],
+/// anywhere along it; until then it shows how far the route is. While recording it stops it.
 class StartRecordingButton extends ConsumerStatefulWidget {
-  const StartRecordingButton({super.key, required this.start});
+  const StartRecordingButton({super.key, required this.route});
 
-  /// Where the route begins.
-  final LatLng start;
+  /// The route's lines.
+  final List<List<LatLng>> route;
 
   @override
   ConsumerState<StartRecordingButton> createState() => _StartRecordingButtonState();
@@ -106,7 +106,7 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
       );
     } else {
       final here = ref.watch(userPositionProvider);
-      final away = here == null ? null : metresBetween(here, widget.start);
+      final away = here == null ? null : metresToRoute(here, widget.route);
       final atStart = away != null && away <= startReachM;
       button = FilledButton.icon(
         onPressed: atStart && !_busy ? () => _toggle(false) : null,
@@ -118,8 +118,8 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
           ),
           _ when atStart => context.words('Start', 'Inizia'),
           final metres => context.words(
-            'Go to the start · ${km(metres, italian: false)}',
-            'Raggiungi l’inizio · ${km(metres, italian: true)}',
+            'Go to the route · ${km(metres, italian: false)}',
+            'Avvicinati al percorso · ${km(metres, italian: true)}',
           ),
         }),
       );
@@ -232,8 +232,8 @@ class LocalRecordingsPanel extends ConsumerWidget {
         switch (ref.watch(localRecordingsProvider)) {
           AsyncData(:final value) when value.isEmpty => Text(
             context.words(
-              'Open a route and tap Start at its start.',
-              'Apri un percorso e tocca Inizia quando sei alla partenza.',
+              'Open a route and tap Start when you are on it.',
+              'Apri un percorso e tocca Inizia quando ci sei sopra.',
             ),
           ),
           AsyncData(:final value) => Column(

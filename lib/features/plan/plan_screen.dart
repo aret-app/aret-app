@@ -301,10 +301,9 @@ class _PlannerPanel extends ConsumerWidget {
                   credit: routeCredit(value.data, italian: context.italian),
                   onMark: onMark,
                   onGpx: () => _gpx(context, ref, title),
-                  action: switch (RouteView.fromPlan(value.route, title: title).positions) {
-                    [final start, ...] => StartRecordingButton(start: start),
-                    _ => null,
-                  },
+                  action: StartRecordingButton(
+                    route: RouteView.fromPlan(value.route, title: title).lines,
+                  ),
                   weather: RainAlongTheWay(
                     // A new route starts a new check
                     key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
