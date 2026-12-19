@@ -194,8 +194,8 @@ void main() {
     expect(find.text('To resume'), findsNothing);
     expect(find.textContaining('2 GPS points · 5 min'), findsOneWidget);
     expect(find.text('1 break · 5 min'), findsOneWidget);
-    // Saving to the account was declined
-    expect(find.text('On this phone'), findsOneWidget);
+    // Sync is internal: Activities never shows its state
+    expect(find.text('On this phone'), findsNothing);
   });
 
   testWidgets('a hike stopped to resume later reads Resume and continues the same recording', (

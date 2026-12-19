@@ -252,10 +252,6 @@ class TrackSyncer extends Notifier<int> {
     return 0;
   }
 
-  /// Where a recording stands; see [TrackSync.statusOf]. Only on phones that record.
-  RecordingSync statusOf(String id, {required int points, bool? completed}) =>
-      _sync.statusOf(id, points: points, completed: completed);
-
   Future<List<RecordedFix>> _fixes(String id) async {
     try {
       return await readFixes(id);
