@@ -91,28 +91,32 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         },
       ),
       // Relief, routes and the rain radar, as on the map section
-      overlay: SafeArea(
-        child: Align(
-          alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  const LayersButton(),
-                  CompassButton(
-                    bearing: _bearing,
-                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+      overlay: Stack(
+        children: [
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topRight,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 420),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const LayersButton(),
+                      CompassButton(
+                        bearing: _bearing,
+                        onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                      ),
+                    ],
                   ),
-                  if (ref.watch(radarProvider.select((radar) => radar.on))) const RadarBar(),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+          if (ref.watch(radarProvider.select((radar) => radar.on))) const RadarBottomBar(),
+        ],
       ),
       panel: _PlannerPanel(
         picking: _picking,

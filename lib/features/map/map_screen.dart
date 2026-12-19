@@ -183,46 +183,51 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onTap: (point, _) => _tapped(point),
       ),
-      overlay: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+      overlay: Stack(
+        children: [
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: PlaceSearchField(
-                          hint: context.words('Search for a destination', 'Cerca una meta'),
-                          onSelected: ref.read(exploreProvider.notifier).select,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Column(
-                        mainAxisSize: MainAxisSize.min,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const LayersButton(),
-                          CompassButton(
-                            bearing: _bearing,
-                            onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                          Expanded(
+                            child: PlaceSearchField(
+                              hint: context.words('Search for a destination', 'Cerca una meta'),
+                              onSelected: ref.read(exploreProvider.notifier).select,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const LayersButton(),
+                              CompassButton(
+                                bearing: _bearing,
+                                onNorthUp: () =>
+                                    _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                              ),
+                            ],
                           ),
                         ],
                       ),
+                      const Align(alignment: Alignment.centerRight, child: RecordingStopBar()),
                     ],
                   ),
-                  const Align(alignment: Alignment.centerRight, child: RecordingStopBar()),
-                  if (radarOn) const RadarBar(),
-                ],
+                ),
               ),
             ),
           ),
-        ),
+          if (radarOn) const RadarBottomBar(),
+        ],
       ),
       panel: switch (state) {
         ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
