@@ -7,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/save_file.dart';
 import '../map/route_flow.dart';
@@ -17,7 +16,6 @@ import 'breaks.dart';
 import 'free_recording.dart';
 import 'position.dart';
 import 'sync_consent.dart';
-import 'track_sync.dart';
 
 String _errorMessage(BuildContext context, String? code) => switch (code) {
   'permission' => context.words(
@@ -295,44 +293,6 @@ class _BreaksText extends ConsumerWidget {
   }
 }
 
-/// Whether recording [id] (with [points] fixes; [completed] once stopped) is on the account.
-class _SyncText extends ConsumerWidget {
-  const _SyncText({required this.id, required this.points, this.completed});
-
-  final String id;
-  final int points;
-  final bool? completed;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(trackSyncProvider);
-    if (ref.watch(syncTracksProvider) != true) {
-      return Text(context.words('On this phone', 'Sul telefono'));
-    }
-    final status = ref
-        .read(trackSyncProvider.notifier)
-        .statusOf(id, points: points, completed: completed);
-    if (status.error case final error?) {
-      final detail = describeApiError(error, italian: context.italian);
-      return Text(
-        context.words('Not synced: $detail', 'Non sincronizzata: $detail'),
-        style: TextStyle(color: Theme.of(context).colorScheme.error),
-      );
-    }
-    return Text(switch (status) {
-      (synced: true, pending: _, error: _) => context.words('Synced', 'Sincronizzata'),
-      (pending: 0, synced: _, error: _) => context.words(
-        'Waiting for network',
-        'In attesa di rete',
-      ),
-      (:final pending, synced: _, error: _) => context.words(
-        'Waiting for network · $pending points',
-        'In attesa di rete · $pending punti',
-      ),
-    });
-  }
-}
-
 /// The running recording, at the top of Activities, with its stop button.
 class _CurrentRecording extends ConsumerWidget {
   const _CurrentRecording();
@@ -351,10 +311,7 @@ class _CurrentRecording extends ConsumerWidget {
               status.title ?? context.words('Recording', 'Registrazione in corso'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
-            if (status.id case final id?) ...[
-              _BreaksText(id: id),
-              _SyncText(id: id, points: status.points),
-            ],
+            if (status.id case final id?) ...[_BreaksText(id: id)],
             const SizedBox(height: 8),
             const StopRecordingButton(),
           ],
@@ -462,7 +419,6 @@ class LocalRecordingsPanel extends ConsumerWidget {
                         ].join(' · '),
                       ),
                       _BreaksText(id: item.id),
-                      _SyncText(id: item.id, points: item.points, completed: item.completed),
                     ],
                   ),
                   trailing: PopupMenuButton<String>(
