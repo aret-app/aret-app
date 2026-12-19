@@ -139,4 +139,47 @@ void main() {
     expect(find.textContaining('Thunderstorm forecast from km 6.0'), findsOneWidget);
     expect(find.text('3.5'), findsOneWidget, reason: 'one cell per 500 m');
   });
+
+  Future<ProviderContainer> radarBar(WidgetTester tester, {required int frames}) async {
+    final answer = Map<String, Object?>.of(fixture('radar_answer'));
+    answer['frames'] = (answer['frames']! as List<Object?>).take(frames).toList();
+    final api = FakeApi({'/api/weather/v1/radar': (_) => (status: 200, body: answer)});
+    final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(api.dio())]);
+    addTearDown(container.dispose);
+    await tester.runAsync(container.read(radarProvider.notifier).load);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: const MaterialApp(home: Scaffold(body: RadarBottomBar())),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return container;
+  }
+
+  testWidgets('with one radar picture, play is off and says why', (tester) async {
+    await radarBar(tester, frames: 1);
+    final play = tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.play_arrow));
+    expect(play.onPressed, isNull);
+    expect(play.tooltip, 'Only one picture so far: the next in 5 minutes.');
+    expect(find.byType(Slider), findsNothing);
+  });
+
+  testWidgets('the radar bar plays, and its (i) shows the legend and the credit', (tester) async {
+    final container = await radarBar(tester, frames: 24);
+    // A slim bar: no credit or long text in it
+    expect(find.textContaining('mm/h'), findsNothing);
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.play_arrow));
+    await tester.pump();
+    expect(container.read(radarProvider).playing, isTrue);
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.pause));
+    await tester.pump();
+
+    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.pumpAndSettle();
+    final answer = RadarAnswer.fromJson(fixture('radar_answer'));
+    expect(find.text(' mm/h'), findsOneWidget);
+    expect(find.textContaining(answer.data.attribution), findsOneWidget);
+    expect(find.textContaining('24 pictures'), findsOneWidget);
+  });
 }
