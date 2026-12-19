@@ -189,6 +189,15 @@ class _PlannerPanel extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Keep failures visible even when the map sheet is collapsed.
+        if (state.route case AsyncError(:final error))
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              describeApiError(error, italian: context.italian),
+              style: TextStyle(color: theme.colorScheme.error),
+            ),
+          ),
         Row(
           children: [
             Expanded(
@@ -355,11 +364,8 @@ class _PlannerPanel extends ConsumerWidget {
                 ),
               ],
             ),
-            AsyncError(:final error) => Text(
-              describeApiError(error, italian: context.italian),
-              style: TextStyle(color: theme.colorScheme.error),
-            ),
-            _ => const LinearProgressIndicator(),
+            AsyncLoading() => const LinearProgressIndicator(),
+            _ => const SizedBox.shrink(),
           },
       ],
     );

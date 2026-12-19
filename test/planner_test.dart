@@ -1,5 +1,6 @@
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/route/route_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -52,7 +53,12 @@ void main() {
       ],
       'round_trip': false,
     });
-    expect(state().route!.value!.route.lengthM, 3887);
+    final route = state().route!.requireValue.route;
+    expect(route.lengthM, 3887);
+    final line = RouteView.fromPlan(route, title: state().title).lines.single;
+    expect(line.length, greaterThan(2));
+    expect(line.first, piglionico.position);
+    expect(line.last, pania.position);
     expect(state().title, 'Foce del Piglionico → Pania della Croce');
   });
 
