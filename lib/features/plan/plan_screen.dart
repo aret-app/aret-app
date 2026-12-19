@@ -118,6 +118,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         },
       ),
       // Relief, routes and the rain radar, as on the map section
+      bottom: ref.watch(radarProvider.select((radar) => radar.on)) ? const RadarBottomBar() : null,
       overlay: Stack(
         children: [
           SafeArea(
@@ -142,7 +143,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               ),
             ),
           ),
-          if (ref.watch(radarProvider.select((radar) => radar.on))) const RadarBottomBar(),
         ],
       ),
       panel: _PlannerPanel(

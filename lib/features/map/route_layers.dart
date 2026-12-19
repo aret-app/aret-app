@@ -414,7 +414,7 @@ class RouteLayers {
       await map.addRasterLayer(
         id,
         id,
-        const RasterLayerProperties(rasterOpacity: 0, rasterFadeDuration: 0),
+        const RasterLayerProperties(rasterOpacity: 0.75, rasterFadeDuration: 0, visibility: 'none'),
         belowLayerId: 'routes',
       );
     }
@@ -425,15 +425,9 @@ class RouteLayers {
   Future<void> showRadarFrame(int index) async {
     if (index == _radarShown || index >= _radarFrames) return;
     final previous = _radarShown;
-    await map.setLayerProperties(
-      'aret-radar-$index',
-      const RasterLayerProperties(rasterOpacity: 0.75),
-    );
-    if (previous != null && previous < _radarFrames) {
-      await map.setLayerProperties(
-        'aret-radar-$previous',
-        const RasterLayerProperties(rasterOpacity: 0),
-      );
+    await map.setLayerVisibility('aret-radar-$index', true);
+    if (previous != null) {
+      await map.setLayerVisibility('aret-radar-$previous', false);
     }
     _radarShown = index;
   }

@@ -10,7 +10,7 @@ const wideLayout = 800.0;
 
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
 class MapWithPanel extends StatelessWidget {
-  const MapWithPanel({super.key, required this.map, this.panel, this.overlay});
+  const MapWithPanel({super.key, required this.map, this.panel, this.overlay, this.bottom});
 
   final Widget map;
 
@@ -20,14 +20,19 @@ class MapWithPanel extends StatelessWidget {
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
 
+  /// Controls above the bottom edge, kept accessible when a sheet is open.
+  final Widget? bottom;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final panel = this.panel;
     // The map keeps its place in the tree (first child) whether or not there is a panel, so
     // showing or hiding the panel never recreates the map
-    final mapArea = Stack(children: [map, ?overlay]);
+    final bottom = this.bottom;
     final width = MediaQuery.sizeOf(context).width;
+    final underSheet = width < wideLayout && panel != null;
+    final mapArea = Stack(children: [map, ?overlay, if (!underSheet) ?bottom]);
     if (width >= wideLayout) {
       return Row(
         // Keep the map mounted as the first child, with the panel beside the rail.
@@ -55,33 +60,40 @@ class MapWithPanel extends StatelessWidget {
       children: [
         mapArea,
         if (panel != null)
-          DraggableScrollableSheet(
-            initialChildSize: 0.42,
-            minChildSize: 0.14,
-            maxChildSize: 0.92,
-            builder: (context, scroll) => Material(
-              elevation: 6,
-              color: theme.colorScheme.surface,
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-              child: ListView(
-                controller: scroll,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                children: [
-                  Center(
-                    child: Container(
-                      width: 36,
-                      height: 4,
-                      margin: const EdgeInsets.only(bottom: 12),
-                      decoration: BoxDecoration(
-                        color: theme.colorScheme.outlineVariant,
-                        borderRadius: BorderRadius.circular(2),
-                      ),
+          Column(
+            children: [
+              Expanded(
+                child: DraggableScrollableSheet(
+                  initialChildSize: 0.42,
+                  minChildSize: 0.14,
+                  maxChildSize: 0.92,
+                  builder: (context, scroll) => Material(
+                    elevation: 6,
+                    color: theme.colorScheme.surface,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                    child: ListView(
+                      controller: scroll,
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 4,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.outlineVariant,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                        panel,
+                      ],
                     ),
                   ),
-                  panel,
-                ],
+                ),
               ),
-            ),
+              ?bottom,
+            ],
           ),
       ],
     );

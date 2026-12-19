@@ -35,7 +35,7 @@ final radarProvider = NotifierProvider<Radar, RadarState>(Radar.new);
 /// Loads the frames and steps through them.
 class Radar extends Notifier<RadarState> {
   /// Time per frame while playing.
-  static const step = Duration(milliseconds: 400);
+  static const step = Duration(seconds: 1);
 
   /// While the radar is on, the frame list is fetched again this often: the newest frames, and the
   /// map's login header renewed before it expires (10 minutes, `aret_map.dart`).
@@ -43,6 +43,7 @@ class Radar extends Notifier<RadarState> {
 
   Timer? _timer;
   Timer? _refresh;
+  DateTime? _pausedAt;
 
   @override
   RadarState build() {
@@ -56,6 +57,7 @@ class Radar extends Notifier<RadarState> {
   /// Turns the radar on: loads the frames and shows the newest.
   Future<void> load() async {
     _stop();
+    _pausedAt = null;
     state = const RadarState(answer: AsyncLoading());
     final answer = await AsyncValue.guard(() => ref.read(aretApiProvider).weather.radar());
     if (state.answer == null) return; // turned off meanwhile
@@ -64,15 +66,16 @@ class Radar extends Notifier<RadarState> {
     _refresh = Timer.periodic(refresh, (_) => _update());
   }
 
-  /// Fetches the frame list again, keeping what's shown: playing, or the newest frame.
+  /// Follow the newest frame until the user picks a time or pauses playback.
   Future<void> _update() async {
     final answer = await AsyncValue.guard(() => ref.read(aretApiProvider).weather.radar());
     final count = answer.value?.frames.length ?? 0;
     // Turned off meanwhile, or no answer: keep the frames already shown
     if (state.answer == null || count == 0) return;
+    final paused = answer.requireValue.frames.indexWhere((frame) => frame.time == _pausedAt);
     state = RadarState(
       answer: answer,
-      index: state.playing ? state.index % count : count - 1,
+      index: state.playing ? state.index % count : (paused >= 0 ? paused : count - 1),
       playing: state.playing,
     );
   }
@@ -86,15 +89,16 @@ class Radar extends Notifier<RadarState> {
 
   /// Shows frame [index] (and stops playing).
   void show(int index) {
+    if (index < 0 || index >= state.frames.length) return;
     _stop();
+    _pausedAt = state.frames[index].time;
     state = RadarState(answer: state.answer, index: index);
   }
 
   /// Plays or pauses the animation.
   void togglePlay() {
     if (state.playing) {
-      _stop();
-      state = RadarState(answer: state.answer, index: state.index);
+      show(state.index);
       return;
     }
     if (state.frames.length < 2) return;
