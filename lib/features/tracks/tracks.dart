@@ -109,14 +109,17 @@ List<LatLng> trackLine(TrackDetail track) => [
   for (final p in track.points) LatLng(p.lat.toDouble(), p.lon.toDouble()),
 ];
 
-/// A track's elevation profile for the chart: distance from the start and elevation.
+/// A track's elevation profile for the chart: distance from the start and elevation, one sample
+/// per point. A point without elevation repeats the last known one (the first known at the start).
 List<Sample> trackProfile(TrackDetail track) {
   final line = trackLine(track);
   final samples = <Sample>[];
   var distance = 0.0;
+  var ele = track.points.map((p) => p.ele).nonNulls.firstOrNull ?? 0;
   for (var i = 0; i < line.length; i++) {
     if (i > 0) distance += metresBetween(line[i - 1], line[i]);
-    samples.add((distance: distance, ele: track.points[i].ele.toDouble()));
+    ele = track.points[i].ele ?? ele;
+    samples.add((distance: distance, ele: ele.toDouble()));
   }
   return samples;
 }

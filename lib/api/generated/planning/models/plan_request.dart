@@ -4,7 +4,7 @@
 class PlanRequest {
   const PlanRequest({
     /// [longitude, latitude] of the start, the waypoints in order, and the destination (for a round
-    /// trip, the last point is where you turn back).
+    /// trip, the last point is where you turn back): 2 to 8 points.
     required this.points,
 
     /// Come back to the start.
@@ -28,7 +28,7 @@ class PlanRequest {
   );
 
   /// [longitude, latitude] of the start, the waypoints in order, and the destination (for a round
-  /// trip, the last point is where you turn back).
+  /// trip, the last point is where you turn back): 2 to 8 points.
   final List<List<num>> points;
 
   /// Come back to the start.

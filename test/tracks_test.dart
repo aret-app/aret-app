@@ -18,6 +18,8 @@ Map<String, Object?> summary(String id, String title, String day) => {
   'ascent_m': 841.0,
   'descent_m': 845.0,
   'point_count': 3,
+  'completed': true,
+  'break_count': 0,
 };
 
 void main() {
@@ -49,9 +51,10 @@ void main() {
           ...summary('t1', 'Procinto', '09-02'),
           'points': [
             {'lat': 44.0, 'lon': 10.3, 'ele': 1000.0, 'time': '2026-09-02T08:00:00Z'},
-            {'lat': 44.0009, 'lon': 10.3, 'ele': 1050.0, 'time': '2026-09-02T09:00:00Z'},
+            {'lat': 44.0009, 'lon': 10.3, 'time': '2026-09-02T09:00:00Z'},
             {'lat': 44.0018, 'lon': 10.3, 'ele': 1100.0, 'time': '2026-09-02T11:30:00Z'},
           ],
+          'breaks': <Object>[],
         },
       ),
     });
@@ -107,6 +110,7 @@ void main() {
     final profile = trackProfile(track);
     expect(profile.first.distance, 0);
     expect(profile.last.distance, closeTo(200, 1));
+    expect(profile[1].ele, 1000, reason: 'no elevation: the last known one');
     expect(profile.last.ele, 1100);
     expect(trackStats(track), contains('recorded 3 h 30 · 8.1 km · ↗ 841 m · ↘ 845 m · 3 points'));
     tracks().close();

@@ -16,7 +16,7 @@ class WeatherClient {
 
   /// `GET /v1/forecast?lat=&lon=`: hourly rain at the grid point nearest to a place.
   ///
-  /// Hourly rain for the next 48 hours at the forecast grid point (0.1°) nearest to the place. Values cover the hour before each time.
+  /// Hourly rain for the next 24 hours at the forecast grid point on land (0.15°, about 15 km) nearest to the place. Values cover the hour before each time.
   Future<models.ForecastAnswer> forecast({
     Map<String, Object?> extra = const {
       "openapi.servers": [
@@ -170,7 +170,7 @@ class WeatherClient {
 
   /// `POST /v1/route`: when the hiker reaches each point of a route, and the forecast there then.
   ///
-  /// Arrival times every 500 m along the route (DIN 33466 times scaled by the hiker's pace) with the forecast for each hour of arrival. Absence of rain in the answer never means it will stay dry.
+  /// Arrival times every 500 m along the route (DIN 33466 times scaled by the hiker's pace) with the forecast for each hour of arrival, and the Protezione Civile alerts on the zones it crosses or passes within 5 km of on the day of the hike. Absence of rain or of alerts in the answer never means it will stay dry or safe.
   Future<models.RouteRainAnswer> routeRain({
     Map<String, Object?> extra = const {
       "openapi.servers": [
