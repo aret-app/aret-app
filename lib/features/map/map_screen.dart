@@ -17,6 +17,7 @@ import '../../app/map_with_panel.dart';
 import '../../app/providers.dart';
 import '../../app/save_file.dart';
 import '../plan/planner.dart';
+import '../recording/free_recording.dart';
 import '../recording/recording_widgets.dart';
 import '../route/backend_labels.dart';
 import '../route/credit.dart';
@@ -526,10 +527,7 @@ class _TourPanel extends ConsumerWidget {
                 credit: routeCredit(value.data, italian: context.italian),
                 onMark: onMark,
                 onGpx: () => _gpx(context, ref, value),
-                action: switch (RouteView.fromTour(value.tour).positions) {
-                  [final start, ...] => StartRecordingButton(start: start),
-                  _ => null,
-                },
+                action: StartRecordingButton(route: RouteView.fromTour(value.tour).lines),
                 weather: RainAlongTheWay(
                   key: ValueKey(value.tour.id),
                   route: RouteView.fromTour(value.tour),
@@ -632,6 +630,20 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             ],
           ),
         ],
+        // Recording starts anywhere along the route: its geometry comes with its detail
+        if (ref.watch(freeRecordingSupportedProvider))
+          switch (ref.watch(routeDetailProvider(route.osmId))) {
+            AsyncData(:final value) => Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: StartRecordingButton(
+                route: [
+                  for (final line in value.route.geometry.coordinates)
+                    [for (final c in line) LatLng(c[1].toDouble(), c[0].toDouble())],
+                ],
+              ),
+            ),
+            _ => const SizedBox.shrink(),
+          },
         const SizedBox(height: 8),
         TextButton.icon(
           onPressed: () => launchUrl(route.osmUrl, webOnlyWindowName: '_blank'),

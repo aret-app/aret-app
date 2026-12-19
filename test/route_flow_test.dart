@@ -90,4 +90,16 @@ void main() {
     expect(dots[3].latitude, lessThan(dots[4].latitude));
     expect(dots[5].latitude, lessThan(dots[4].latitude));
   });
+
+  test('distance to a route: to its segments, not only to its points', () {
+    const route = [
+      [LatLng(44.0, 10.0), LatLng(44.0, 10.1)], // ~8 km going east
+      [LatLng(45.0, 10.0)], // a lone point far away
+    ];
+    // Beside the middle of the long segment, ~4 km from either end
+    expect(metresToRoute(const LatLng(44.001, 10.05), route), closeTo(111, 1));
+    // Past its end: the distance to the end
+    expect(metresToRoute(const LatLng(44.0, 10.11), route), closeTo(800, 5));
+    expect(metresToRoute(const LatLng(44.0, 10.0), const []), isNull);
+  });
 }

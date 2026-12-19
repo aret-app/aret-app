@@ -9,10 +9,13 @@ import 'package:material_ui/material_ui.dart';
 
 const _channel = MethodChannel('app.aret/free_recording');
 
-/// A route's start, and spots near it and far from it.
-const _start = LatLng(44.0, 10.0);
-const _near = LatLng(44.001, 10.0); // ~111 m
-const _far = LatLng(44.03, 10.0); // ~3.3 km
+/// A 4 km route going east, a spot ~111 m from its middle (2 km from its start: recording may begin
+/// anywhere along it), and one ~3.3 km away.
+const _route = [
+  [LatLng(44.0, 10.0), LatLng(44.0, 10.05)],
+];
+const _near = LatLng(44.001, 10.025);
+const _far = LatLng(44.03, 10.025);
 
 /// Puts the phone at [at], as the map would.
 void _standAt(WidgetTester tester, LatLng at) =>
@@ -22,7 +25,7 @@ void _standAt(WidgetTester tester, LatLng at) =>
 
 const _controls = Column(
   children: [
-    StartRecordingButton(start: _start),
+    StartRecordingButton(route: _route),
     RecordingStopBar(),
     LocalRecordingsPanel(),
   ],
@@ -76,13 +79,13 @@ void main() {
     });
     await tester.pumpWidget(app(_controls));
     await tester.pumpAndSettle();
-    expect(find.text('Open a route and tap Start at its start.'), findsOneWidget);
+    expect(find.text('Open a route and tap Start when you are on it.'), findsOneWidget);
     // No position yet, then too far: the button is there but disabled
     expect(find.text('Start · waiting for position'), findsOneWidget);
     _standAt(tester, _far);
     await tester.pumpAndSettle();
-    expect(find.text('Go to the start · 3.3 km'), findsOneWidget);
-    await tester.tap(find.text('Go to the start · 3.3 km'));
+    expect(find.text('Go to the route · 3.3 km'), findsOneWidget);
+    await tester.tap(find.text('Go to the route · 3.3 km'));
     await tester.pumpAndSettle();
     expect(calls, isNot(contains('start')));
     // At the start
@@ -121,7 +124,7 @@ void main() {
       if (call.method == 'start') throw PlatformException(code: 'permission');
       return {'recording': false, 'points': 0};
     });
-    await tester.pumpWidget(app(const StartRecordingButton(start: _start)));
+    await tester.pumpWidget(app(const StartRecordingButton(route: _route)));
     await tester.pumpAndSettle();
     _standAt(tester, _near);
     await tester.pumpAndSettle();

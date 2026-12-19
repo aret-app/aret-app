@@ -30,6 +30,11 @@ final nearbyRoutesProvider = FutureProvider.autoDispose.family<RoutesNearAnswer,
   (ref, placeId) => ref.read(aretApiProvider).routes.routesNear(near: placeId, radiusM: 10000),
 );
 
+/// One pre-built route's detail (by OpenStreetMap id), with its geometry.
+final routeDetailProvider = FutureProvider.autoDispose.family<RouteDetailAnswer, int>(
+  (ref, osmId) => ref.read(aretApiProvider).routes.routeDetail(osmId: osmId),
+);
+
 /// The map section's state.
 final exploreProvider = NotifierProvider<Explore, ExploreState>(Explore.new);
 
