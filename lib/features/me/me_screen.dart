@@ -179,8 +179,10 @@ class _DeveloperToolsState extends ConsumerState<DeveloperTools> {
           decoration: InputDecoration(
             labelText: context.words('Backend address', 'Indirizzo del backend'),
             helperText: context.words(
-              'Local stack: http://127.0.0.1:8080 (from a phone: this Mac\'s address)',
-              'Stack locale: http://127.0.0.1:8080 (dal telefono usa l’indirizzo del Mac)',
+              'Production: https://api.aret.dev · local stack: http://127.0.0.1:8080 '
+                  '(from a phone: this Mac\'s address)',
+              'Produzione: https://api.aret.dev · stack locale: http://127.0.0.1:8080 '
+                  '(dal telefono usa l’indirizzo del Mac)',
             ),
             errorText: _addressError == null
                 ? null

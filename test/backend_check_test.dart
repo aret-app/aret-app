@@ -1,5 +1,6 @@
 import 'package:aret/app/app.dart';
 import 'package:aret/app/backend_check.dart';
+import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -39,6 +40,10 @@ void main() {
           dioProvider.overrideWithValue(api.dio()),
           sessionStoreProvider.overrideWithValue(MemorySessionStore()),
           onPhoneProvider.overrideWithValue(true),
+          // A developer testing against the local stack (dev builds start on production)
+          appConfigProvider.overrideWithValue(
+            const AppConfig(flavor: Flavor.dev, apiBaseUrl: AppConfig.localStack),
+          ),
         ],
         child: const AretApp(initialLocation: '/me'),
       ),

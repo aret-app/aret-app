@@ -15,10 +15,10 @@ void main() {
     expect((prod.appName, prod.isDev), ('Aret', false));
   });
 
-  test('a plain build is a dev build against the local stack', () {
+  test('a plain build is a dev build against the production server', () {
     final config = AppConfig.fromEnvironment();
     expect(config.flavor, Flavor.dev);
-    expect(config.apiBaseUrl, 'http://127.0.0.1:8080');
+    expect(config.apiBaseUrl, 'https://api.aret.dev');
   });
 
   test('accepts only http(s) backend addresses, without trailing slashes', () {

@@ -1,8 +1,8 @@
 /// Dev builds only: whether the backend answers, and a banner saying what to do when it doesn't.
 ///
-/// The dev build's default address is the local stack on the developer's Mac (`127.0.0.1:8080`).
-/// On a phone, `127.0.0.1` is the phone itself, so the phone needs the Mac's Wi-Fi address (and
-/// the bridge, README "Run it on an iPhone"): the banner says so instead of failing silently.
+/// Dev builds start on the production server; set to the local stack on the developer's Mac
+/// (`127.0.0.1:8080`), a phone reaches only itself at `127.0.0.1`, so it needs the Mac's Wi-Fi address
+/// (and the bridge, README "Run it on an iPhone"): the banner says so instead of failing silently.
 library;
 
 import 'package:dio/dio.dart';
