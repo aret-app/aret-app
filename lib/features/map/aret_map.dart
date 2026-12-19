@@ -14,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../account/account.dart';
+import '../recording/position.dart';
 import '../weather/radar.dart';
 import 'map_layers.dart';
 import 'route_flow.dart';
@@ -238,6 +239,10 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       trackCameraPosition: true,
       // Our own compass sits under the layers button: the built-in one is in the same corner
       compassEnabled: false,
+      // Phones show where the hiker is; the route panel needs it to start a recording at the start
+      myLocationEnabled: !kIsWeb,
+      onUserLocationUpdated: (location) =>
+          ref.read(userPositionProvider.notifier).update(location.position),
       onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;

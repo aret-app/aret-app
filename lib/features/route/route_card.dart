@@ -22,6 +22,7 @@ class RouteCard extends StatelessWidget {
     this.onMark,
     this.onGpx,
     this.weather,
+    this.action,
   });
 
   final RouteView route;
@@ -37,6 +38,9 @@ class RouteCard extends StatelessWidget {
 
   /// Optional weather panel, between the overview and the detailed route data.
   final Widget? weather;
+
+  /// Optional main action (starting a recording at the route's start), above the GPX download.
+  final Widget? action;
 
   /// The stats line: time, length, climb, descent, highest, lowest, hardest grade, shape.
   static String stats(RouteView route) => [
@@ -274,6 +278,7 @@ class RouteCard extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         Text(credit, style: theme.textTheme.bodySmall),
+        if (action case final action?) ...[const SizedBox(height: 16), action],
         if (onGpx != null) ...[
           const SizedBox(height: 16),
           SizedBox(

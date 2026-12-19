@@ -30,6 +30,7 @@ import 'aret_map.dart';
 import 'compass_button.dart';
 import 'explore.dart';
 import 'layers_button.dart';
+import 'peak_tap.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
 import 'prebuilt_route.dart';
@@ -100,17 +101,49 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
   }
 
-  /// A tap on a pre-built route opens its details; a tap beside it closes them. While tours are
-  /// shown, their lines take the taps (as [RouteLayers.onRouteTapped]).
+  /// A tap on a peak shows it as a search would (then its tours); on a pre-built route, its details;
+  /// beside them, closes the details. While tours are shown, their lines take the taps (as
+  /// [RouteLayers.onRouteTapped]).
   Future<void> _tapped(Point<double> point) async {
     final layers = _layers;
     if (layers == null || ref.read(exploreProvider).tours != null) return;
-    final route = await layers.prebuiltRouteAt(point);
     final explore = ref.read(exploreProvider.notifier);
+    if (await layers.peakAt(point) case final peak?) {
+      await _openPeak(peak);
+      return;
+    }
+    final route = await layers.prebuiltRouteAt(point);
     if (route != null) {
       explore.openRoute(route);
     } else if (ref.read(exploreProvider).route != null) {
       explore.clear();
+    }
+  }
+
+  /// Finds the tapped [peak] in the place catalogue (by name, at the same spot) and selects it.
+  Future<void> _openPeak(TappedPeak peak) async {
+    try {
+      final answer = await ref.read(aretApiProvider).places.searchPlaces(q: peak.name, limit: 10);
+      if (!mounted) return;
+      final hit = matchingPeak(answer.places, peak);
+      if (hit != null) {
+        ref.read(exploreProvider.notifier).select(hit);
+        return;
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            context.words(
+              '${peak.name} is not in the route catalogue.',
+              '${peak.name} non è nel catalogo dei percorsi.',
+            ),
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(describeApiError(error, italian: context.italian))));
     }
   }
 
@@ -178,7 +211,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                     ],
                   ),
-                  const Align(alignment: Alignment.centerRight, child: RecordButton()),
+                  const Align(alignment: Alignment.centerRight, child: RecordingStopBar()),
                   if (radarOn) const RadarBar(),
                 ],
               ),
@@ -429,6 +462,10 @@ class _TourPanel extends ConsumerWidget {
                 credit: routeCredit(value.data, italian: context.italian),
                 onMark: onMark,
                 onGpx: () => _gpx(context, ref, value),
+                action: switch (RouteView.fromTour(value.tour).positions) {
+                  [final start, ...] => StartRecordingButton(start: start),
+                  _ => null,
+                },
                 weather: RainAlongTheWay(
                   key: ValueKey(value.tour.id),
                   route: RouteView.fromTour(value.tour),
