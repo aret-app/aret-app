@@ -6,7 +6,7 @@ import 'forecast_hour.dart';
 /// `GET /v1/forecast`.
 class ForecastAnswer {
   const ForecastAnswer({
-    /// Longitude of the forecast grid point used (0.1° grid).
+    /// Longitude of the forecast grid point used (0.15° grid, about 15 km, land points only).
     required this.lon,
 
     /// Latitude of the forecast grid point used.
@@ -18,7 +18,7 @@ class ForecastAnswer {
     /// When weather-svc fetched the forecast (RFC 3339).
     required this.fetchedAt,
 
-    /// True when the forecast is older than two refresh intervals (6 hours by default).
+    /// True when the forecast is older than two refresh intervals (12 hours by default).
     required this.stale,
 
     /// Source credit.
@@ -41,7 +41,7 @@ class ForecastAnswer {
     },
   );
 
-  /// Longitude of the forecast grid point used (0.1° grid).
+  /// Longitude of the forecast grid point used (0.15° grid, about 15 km, land points only).
   final num lon;
 
   /// Latitude of the forecast grid point used.
@@ -53,7 +53,7 @@ class ForecastAnswer {
   /// When weather-svc fetched the forecast (RFC 3339).
   final DateTime fetchedAt;
 
-  /// True when the forecast is older than two refresh intervals (6 hours by default).
+  /// True when the forecast is older than two refresh intervals (12 hours by default).
   final bool stale;
 
   /// Source credit.

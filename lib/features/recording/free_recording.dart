@@ -16,7 +16,7 @@ final freeRecordingSupportedProvider = Provider<bool>(
 );
 
 /// Which route a recording follows: `tour` (ref: the tour's id), `route` (ref: the OpenStreetMap
-/// relation id) or `plan` (ref: empty).
+/// relation id) or `plan` (ref: `planRef` of its points; empty in recordings made before it).
 typedef RecordingRoute = ({String kind, String ref});
 
 RecordingRoute? _route(Object? data) => switch (data) {
@@ -95,11 +95,23 @@ class RecordedFix {
   final DateTime time;
 }
 
-/// Local summaries, available even when signed out or offline.
-final localRecordingsProvider = FutureProvider<List<LocalRecording>>((_) async {
+/// The stopped recordings on the phone; the running one is not listed.
+Future<List<LocalRecording>> listRecordings() async {
   final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('list');
   return [for (final row in rows ?? <Map<Object?, Object?>>[]) LocalRecording.fromMap(row)];
-});
+}
+
+/// Recording [id]'s fixes from the [from]th on; works on the running one too.
+Future<List<RecordedFix>> readFixes(String id, {int from = 0}) async {
+  final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('points', {
+    'id': id,
+    'from': from,
+  });
+  return [for (final row in rows ?? <Map<Object?, Object?>>[]) RecordedFix.fromMap(row)];
+}
+
+/// Local summaries, available even when signed out or offline.
+final localRecordingsProvider = FutureProvider<List<LocalRecording>>((_) => listRecordings());
 
 /// The local recording of [route] the hiker stopped to resume later (the newest), if any.
 final resumableRecordingProvider = Provider.family<LocalRecording?, RecordingRoute?>((ref, route) {
@@ -148,14 +160,9 @@ class RecordedFixes extends Notifier<List<RecordedFix>> {
     try {
       do {
         _again = false;
-        final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('points', {
-          'id': id,
-          'from': state.length,
-        });
+        final fixes = await readFixes(id, from: state.length);
         if (!ref.mounted) return;
-        if (rows != null && rows.isNotEmpty) {
-          state = [...state, for (final row in rows) RecordedFix.fromMap(row)];
-        }
+        if (fixes.isNotEmpty) state = [...state, ...fixes];
       } while (_again);
     } on PlatformException {
       // A deleted recording: nothing to draw
