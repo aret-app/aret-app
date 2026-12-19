@@ -76,6 +76,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     await layers.mark(state.tour == null && place != null ? _at(place.position) : null);
     final tour = state.tour?.value?.tour;
     final tours = state.tours?.value?.tours;
+    // The rain panel draws its marks for an open tour; nothing else has them
+    if (tour == null) await layers.showWeather(const []);
     if (tour != null) {
       final route = RouteView.fromTour(tour);
       await layers.showLines([(lines: route.lines, color: routeColor)]);
@@ -244,7 +246,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   Widget _panel(ExploreState state) {
     final tour = state.tour;
-    if (tour != null) return _TourPanel(tour: tour, onMark: (spot) => _layers?.mark(spot));
+    if (tour != null) {
+      return _TourPanel(
+        tour: tour,
+        onMark: (spot) => _layers?.mark(spot),
+        onWeather: (marks) => _layers?.showWeather(marks),
+      );
+    }
     final tours = state.tours;
     if (tours != null) return _ToursPanel(place: state.place!, tours: tours);
     return _PlacePanel(place: state.place!);
@@ -484,10 +492,11 @@ class _ToursPanel extends ConsumerWidget {
 
 /// One tour's detail card.
 class _TourPanel extends ConsumerWidget {
-  const _TourPanel({required this.tour, required this.onMark});
+  const _TourPanel({required this.tour, required this.onMark, required this.onWeather});
 
   final AsyncValue<TourDetailAnswer> tour;
   final ValueChanged<LatLng?> onMark;
+  final ValueChanged<List<WeatherMark>> onWeather;
 
   Future<void> _gpx(BuildContext context, WidgetRef ref, TourDetailAnswer answer) async {
     final italian = context.italian;
@@ -547,6 +556,8 @@ class _TourPanel extends ConsumerWidget {
                 weather: RainAlongTheWay(
                   key: ValueKey(value.tour.id),
                   route: RouteView.fromTour(value.tour),
+                  recordingRoute: (kind: 'tour', ref: value.tour.id),
+                  onMarks: onWeather,
                 ),
               ),
             ],

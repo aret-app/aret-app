@@ -77,6 +77,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     if (route == null) {
       await layers.showLines([]);
       await layers.showPlaces([]);
+      await layers.showWeather(const []);
       if (state.points.length == 1) {
         await layers.map.animateCamera(
           CameraUpdate.newLatLngZoom(state.points.single.position, 13),
@@ -148,17 +149,24 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         picking: _picking,
         onPicking: (on) => setState(() => _picking = on),
         onMark: (spot) => _layers?.mark(spot),
+        onWeather: (marks) => _layers?.showWeather(marks),
       ),
     );
   }
 }
 
 class _PlannerPanel extends ConsumerWidget {
-  const _PlannerPanel({required this.picking, required this.onPicking, required this.onMark});
+  const _PlannerPanel({
+    required this.picking,
+    required this.onPicking,
+    required this.onMark,
+    required this.onWeather,
+  });
 
   final bool picking;
   final ValueChanged<bool> onPicking;
   final ValueChanged<LatLng?> onMark;
+  final ValueChanged<List<WeatherMark>> onWeather;
 
   Future<void> _gpx(BuildContext context, WidgetRef ref, String title) async {
     final italian = context.italian;
@@ -341,6 +349,8 @@ class _PlannerPanel extends ConsumerWidget {
                     // A new route starts a new check
                     key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
                     route: RouteView.fromPlan(value.route, title: title),
+                    recordingRoute: planRecording(value.route),
+                    onMarks: onWeather,
                   ),
                 ),
               ],

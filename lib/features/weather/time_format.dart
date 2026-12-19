@@ -26,7 +26,11 @@ String clock(DateTime time) {
 }
 
 /// `Wed 2 Dec, 11:00`, local time.
-String dayAndClock(DateTime time, {bool italian = false}) {
+String dayAndClock(DateTime time, {bool italian = false}) =>
+    '${day(time, italian: italian)}, ${clock(time)}';
+
+/// `Wed 2 Dec` (`mer 2 dic`), local time.
+String day(DateTime time, {bool italian = false}) {
   final local = time.toLocal();
   if (italian) {
     const days = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
@@ -44,11 +48,7 @@ String dayAndClock(DateTime time, {bool italian = false}) {
       'nov',
       'dic',
     ];
-    return '${days[local.weekday - 1]} ${local.day} ${months[local.month - 1]}, ${clock(local)}';
+    return '${days[local.weekday - 1]} ${local.day} ${months[local.month - 1]}';
   }
-  return '${_days[local.weekday - 1]} ${local.day} ${_months[local.month - 1]}, ${clock(local)}';
+  return '${_days[local.weekday - 1]} ${local.day} ${_months[local.month - 1]}';
 }
-
-/// The next full hour after [now].
-DateTime nextFullHour(DateTime now) =>
-    DateTime(now.year, now.month, now.day, now.hour).add(const Duration(hours: 1));
