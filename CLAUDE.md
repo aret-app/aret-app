@@ -33,8 +33,9 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
   session JWT (`needsLogin`): a new screen needs nothing extra. Map tiles (basemap, routes, relief, radar)
   come from our API too: `AretMap` sends the login with them (a header on phones, renewed every 4 minutes;
   `loadTilesWith` on the web).
-- Privacy: personal data stays on the device unless the user uploads it; the pace factor is computed on the
-  phone from the user's own tracks.
+- Privacy: personal data leaves the phone only with the user's consent. Recorded hikes sync to the account
+  only if the hiker said yes (asked once at the first Start, switch in Profilo); the sync is silent, with no
+  sync state shown. Weather along a route uses the standard CAI pace, not a personal one.
 - **Hikers are often without signal.** Only Kratos answering 401 ("no valid session") signs the app out;
   no signal, a server error or the rate limit never does. The last known account is kept in secure
   storage, so the app opens signed in without signal (`lib/features/account/account.dart`).
