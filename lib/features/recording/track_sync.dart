@@ -1,0 +1,308 @@
+/// Uploads recordings to the hiker's account, with their consent ([syncTracksProvider]).
+///
+/// Offline first: the phone keeps every fix, and the upload follows when there is signal, oldest
+/// recording first, in small batches sent one at a time. What the server acknowledged is kept in
+/// the settings store, so a killed app resumes from the first batch not acknowledged.
+library;
+
+import 'dart:async';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../../api/generated/aret_api.dart';
+import '../../app/providers.dart';
+import '../tracks/tracks.dart';
+import 'breaks.dart';
+import 'free_recording.dart';
+import 'sync_consent.dart';
+
+/// At most this many points per request.
+const syncBatchSize = 500;
+
+/// While recording, pending points go up this often.
+const syncInterval = Duration(minutes: 5);
+
+/// The first wait after a network or server failure; it doubles on each failure in a row...
+const firstRetry = Duration(seconds: 30);
+
+/// ...up to this.
+const lastRetry = Duration(minutes: 15);
+
+/// One recording to upload: [completed] is the hiker's answer at stop, null while it runs.
+typedef SyncSource = ({String id, String? title, RecordingRoute? route, bool? completed});
+
+/// Where one recording stands: points not acknowledged yet, whether everything (points and, once
+/// stopped, the completed flag) is on the server, and the failure that stopped its upload.
+typedef RecordingSync = ({int pending, bool synced, Object? error});
+
+/// The upload queue's decisions, without the platform channel or timers: what to send, in which
+/// batches, and when to try again. The HTTP client is passed to [run].
+class TrackSync {
+  /// Uploads with progress kept in [prefs], reading a recording's fixes with [readFixes];
+  /// [onChange] is called after every step the hiker could see.
+  TrackSync(
+    this._prefs, {
+    required this.readFixes,
+    this.onChange = _nothing,
+    this.now = DateTime.now,
+  });
+
+  static void _nothing() {}
+
+  final SharedPreferences _prefs;
+
+  /// The clock, for the waits after failures.
+  final DateTime Function() now;
+
+  /// All the fixes of a recording, the running one too.
+  final Future<List<RecordedFix>> Function(String id) readFixes;
+
+  /// Called when progress, a failure or the completed flag changed.
+  final void Function() onChange;
+
+  /// Recordings the server refused (400), with the error: skipped until the app restarts.
+  final _failed = <String, Object>{};
+
+  Duration? _backoff;
+
+  /// When to try again after the last run failed on the network or the server; null otherwise.
+  DateTime? retryAt;
+
+  /// Whether a failure asked to wait and the wait is not over.
+  bool get backingOff => retryAt?.isAfter(now()) ?? false;
+
+  bool get _consented => _prefs.getBool(syncTracksKey) ?? false;
+
+  static String _uploadedKey(String id) => 'recording.uploaded.$id';
+  static String _closedKey(String id) => 'recording.closed.$id';
+
+  /// How many of recording [id]'s fixes (from the first) the server acknowledged.
+  int uploaded(String id) => _prefs.getInt(_uploadedKey(id)) ?? 0;
+
+  /// The completed flag the server last accepted for recording [id]; true too when it answered
+  /// that the track is already completed (409). Null before.
+  bool? closed(String id) => _prefs.getBool(_closedKey(id));
+
+  /// Where recording [id] stands, with [points] fixes on the phone and the hiker's [completed]
+  /// answer (null while it runs).
+  RecordingSync statusOf(String id, {required int points, bool? completed}) {
+    final closed = this.closed(id);
+    final pending = closed == true ? 0 : (points - uploaded(id)).clamp(0, points);
+    return (
+      pending: pending,
+      synced:
+          points == 0 ||
+          closed == true ||
+          (pending == 0 && (completed == null || closed == completed)),
+      error: _failed[id],
+    );
+  }
+
+  /// Uploads [queue] (oldest first) one batch at a time through [tracks]. Stops at the first
+  /// network or server failure and sets [retryAt]; a refused recording (400) is set aside and the
+  /// next one goes on. Nothing is sent without consent. True if the server took anything.
+  Future<bool> run(TracksClient tracks, List<SyncSource> queue) async {
+    retryAt = null;
+    var sent = false;
+    for (final recording in queue) {
+      if (!_consented) break;
+      if (_failed.containsKey(recording.id) || closed(recording.id) == true) continue;
+      try {
+        if (await _upload(tracks, recording)) sent = true;
+      } on DioException catch (error) {
+        switch (error.response?.statusCode) {
+          case 400:
+            _failed[recording.id] = error;
+          case 409:
+            await _prefs.setBool(_closedKey(recording.id), true);
+          default:
+            // No signal, a timeout, 5xx, 401 (the account renews or signs out): keep everything
+            final doubled = _backoff == null ? firstRetry : _backoff! * 2;
+            _backoff = doubled > lastRetry ? lastRetry : doubled;
+            retryAt = now().add(_backoff!);
+            return sent;
+        }
+        onChange();
+      }
+    }
+    return sent;
+  }
+
+  /// Sends [recording]'s fixes not acknowledged yet, then, once stopped, its completed flag.
+  Future<bool> _upload(TracksClient tracks, SyncSource recording) async {
+    final id = recording.id;
+    final fixes = await readFixes(id);
+    // No fix, no track on the server: nothing to send, not even the flag
+    if (fixes.isEmpty) return false;
+    final breaks = findBreaks(fixes);
+    var from = uploaded(id).clamp(0, fixes.length);
+    var sent = false;
+    while (from < fixes.length && _consented) {
+      final to = (from + syncBatchSize).clamp(0, fixes.length);
+      final route = recording.route;
+      await tracks.appendPoints(
+        id: id,
+        body: PointBatch(
+          // Used by the server only when the first batch creates the track
+          title: from == 0 ? recording.title : null,
+          route: from == 0 && route != null
+              ? RouteRef(kind: RouteKind.fromJson(route.kind), ref: route.ref)
+              : null,
+          points: [
+            for (final fix in fixes.sublist(from, to))
+              RecordedPoint(
+                time: fix.time,
+                lat: fix.position.latitude,
+                lon: fix.position.longitude,
+                ele: fix.elevation,
+                speed: fix.speed,
+              ),
+          ],
+          breaks: [
+            for (final pause in breaksInBatch(breaks, fixes, from, to))
+              TrackBreak(
+                startedAt: pause.startedAt,
+                endedAt: pause.endedAt,
+                lat: pause.position.latitude,
+                lon: pause.position.longitude,
+              ),
+          ],
+        ),
+      );
+      _backoff = null;
+      from = to;
+      sent = true;
+      await _prefs.setInt(_uploadedKey(id), from);
+      onChange();
+    }
+    final completed = recording.completed;
+    if (from == fixes.length && completed != null && closed(id) != completed && _consented) {
+      await tracks.updateTrack(
+        id: id,
+        body: TrackUpdate(completed: completed),
+      );
+      _backoff = null;
+      await _prefs.setBool(_closedKey(id), completed);
+      onChange();
+    }
+    return sent;
+  }
+}
+
+/// The [breaks] the batch of [fixes] from [from] to [to] (exclusive) carries: those overlapping
+/// it, from the last fix of the batch before, so a break that was still going when that batch
+/// left goes again, now closed (the server updates a break by its start).
+Iterable<RecordingBreak> breaksInBatch(
+  List<RecordingBreak> breaks,
+  List<RecordedFix> fixes,
+  int from,
+  int to,
+) {
+  final since = from == 0 ? null : fixes[from - 1].time;
+  final until = fixes[to - 1].time;
+  return breaks.where(
+    (pause) =>
+        !pause.startedAt.isAfter(until) &&
+        (since == null || !(pause.endedAt?.isBefore(since) ?? false)),
+  );
+}
+
+/// The upload, running in the background of the app on phones that record. Its value changes
+/// whenever a recording's [RecordingSync] may have: watch it to redraw.
+final trackSyncProvider = NotifierProvider<TrackSyncer, int>(TrackSyncer.new);
+
+/// Starts uploads: when the app opens or returns to the foreground, when consent is given, when
+/// a recording starts, resumes or stops, every [syncInterval] while recording, and after a failure
+/// once its wait is over. One run at a time.
+class TrackSyncer extends Notifier<int> {
+  late TrackSync _sync;
+  Timer? _retry;
+  bool _running = false;
+  bool _again = false;
+
+  @override
+  int build() {
+    if (!ref.watch(freeRecordingSupportedProvider)) return 0;
+    _sync = TrackSync(
+      ref.watch(sharedPreferencesProvider),
+      readFixes: _fixes,
+      onChange: () {
+        if (ref.mounted) state++;
+      },
+    );
+    ref.listen(syncTracksProvider, (_, sync) {
+      if (sync == true) unawaited(this.sync());
+    });
+    ref.listen(recordingProvider.select((status) => status.recording), (_, _) => unawaited(sync()));
+    final tick = Timer.periodic(syncInterval, (_) {
+      if (ref.read(recordingProvider).recording && !_sync.backingOff) unawaited(sync());
+    });
+    final lifecycle = AppLifecycleListener(onResume: () => unawaited(sync()));
+    ref.onDispose(() {
+      tick.cancel();
+      _retry?.cancel();
+      lifecycle.dispose();
+    });
+    // After build: the run reads the state build returns
+    unawaited(Future.microtask(sync));
+    return 0;
+  }
+
+  /// Where a recording stands; see [TrackSync.statusOf]. Only on phones that record.
+  RecordingSync statusOf(String id, {required int points, bool? completed}) =>
+      _sync.statusOf(id, points: points, completed: completed);
+
+  Future<List<RecordedFix>> _fixes(String id) async {
+    try {
+      return await readFixes(id);
+    } on PlatformException {
+      // Deleted meanwhile
+      return const [];
+    }
+  }
+
+  Future<List<SyncSource>> _queue() async {
+    final List<LocalRecording> stopped;
+    try {
+      stopped = await listRecordings();
+    } on Exception {
+      // The next trigger tries again
+      return const [];
+    }
+    stopped.sort((a, b) => a.started.compareTo(b.started));
+    final running = ref.read(recordingProvider);
+    return [
+      for (final r in stopped) (id: r.id, title: r.title, route: r.route, completed: r.completed),
+      // Last: still growing, and older recordings are complete
+      if (running.id case final id? when running.recording)
+        (id: id, title: running.title, route: running.route, completed: null),
+    ];
+  }
+
+  /// Uploads what is pending; a call during a run makes it run once more afterwards.
+  Future<void> sync() async {
+    if (ref.read(syncTracksProvider) != true) return;
+    if (_running) {
+      _again = true;
+      return;
+    }
+    _running = true;
+    try {
+      do {
+        _again = false;
+        final sent = await _sync.run(ref.read(aretApiProvider).tracks, await _queue());
+        if (sent && ref.mounted) ref.invalidate(tracksProvider);
+      } while (_again && ref.mounted);
+    } finally {
+      _running = false;
+    }
+    _retry?.cancel();
+    if (_sync.retryAt case final at? when ref.mounted) {
+      _retry = Timer(at.difference(DateTime.now()), () => unawaited(sync()));
+    }
+  }
+}

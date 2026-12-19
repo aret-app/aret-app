@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/account/account.dart';
+import '../features/recording/track_sync.dart';
 import 'backend_check.dart';
 import 'language.dart';
 import 'providers.dart';
@@ -41,6 +42,8 @@ class _AretAppState extends ConsumerState<AretApp> {
       (_, account) => _signedOut.value = account is AsyncData && account.value == null,
       fireImmediately: true,
     );
+    // Uploads recordings in the background, whatever section is open
+    ref.listenManual(trackSyncProvider, (_, _) {});
   }
 
   @override

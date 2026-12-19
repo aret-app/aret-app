@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
@@ -27,8 +28,25 @@ import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
 
-/// How a planned route is kept with its recording: plans have no id yet, so all plans share one.
-const RecordingRoute planRecording = (kind: 'plan', ref: '');
+/// How a planned route is kept with its recording: by [planRef] of the points asked for, so
+/// Resume offers only this plan's unfinished recording.
+RecordingRoute planRecording(PlannedRoute route) => (kind: 'plan', ref: planRef(route.points));
+
+/// A short id for a plan, the same for the same [points] (`[lon, lat]`, rounded to ~1 m): 12 hex
+/// digits from two polynomial hashes modulo primes below 2^31, exact on the web too.
+String planRef(List<List<num>> points) {
+  var a = 0;
+  var b = 0;
+  for (final point in points) {
+    for (final degrees in point.take(2)) {
+      final value = (degrees * 1e5).round();
+      a = (a * 1000003 + value) % 2147483647;
+      b = (b * 999983 + value) % 2147483629;
+    }
+  }
+  String hex(int hash) => (hash % 0x1000000).toRadixString(16).padLeft(6, '0');
+  return hex(a) + hex(b);
+}
 
 /// The plan section.
 class PlanScreen extends ConsumerStatefulWidget {
@@ -86,7 +104,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           final route? => RouteView.fromPlan(route, title: planned.title).lines,
           null => null,
         },
-        recordingRoute: planned.route?.value == null ? null : planRecording,
+        recordingRoute: switch (planned.route?.value) {
+          final value? => planRecording(value.route),
+          null => null,
+        },
         onReady: (layers) {
           _layers = layers;
           _draw(ref.read(plannerProvider));
@@ -312,7 +333,7 @@ class _PlannerPanel extends ConsumerWidget {
                   onGpx: () => _gpx(context, ref, title),
                   action: StartRecordingButton(
                     lines: RouteView.fromPlan(value.route, title: title).lines,
-                    route: planRecording,
+                    route: planRecording(value.route),
                     title: title,
                     loop: state.roundTrip,
                   ),
