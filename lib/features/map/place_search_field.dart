@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../route/backend_labels.dart';
@@ -19,11 +20,13 @@ class PlaceSearchField extends ConsumerStatefulWidget {
     super.key,
     required this.onSelected,
     this.hint,
+    this.floating = false,
     this.clearOnSelect = false,
   });
 
   final ValueChanged<PlaceHit> onSelected;
   final String? hint;
+  final bool floating;
 
   /// Empty the field after a choice (e.g. when adding planner points).
   final bool clearOnSelect;
@@ -33,6 +36,7 @@ class PlaceSearchField extends ConsumerStatefulWidget {
 }
 
 class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
+  final _focus = FocusNode();
   final _query = TextEditingController();
   Timer? _debounce;
   List<PlaceHit> _results = const [];
@@ -42,6 +46,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
   @override
   void dispose() {
     _debounce?.cancel();
+    _focus.dispose();
     _query.dispose();
     super.dispose();
   }
@@ -99,25 +104,84 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SearchBar(
-          controller: _query,
-          hintText:
-              widget.hint ??
-              context.words(
-                'Search peaks, huts, passes, villages',
-                'Cerca cime, rifugi, valichi, paesi',
+        if (widget.floating)
+          Glass(
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onTap: _focus.requestFocus,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 45),
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+                child: Row(
+                  children: [
+                    const LineIcon(Glyph.search, size: 16),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        focusNode: _focus,
+                        controller: _query,
+                        onChanged: _onChanged,
+                        textInputAction: TextInputAction.search,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          letterSpacing: 0,
+                          fontWeight: FontWeight.bold,
+                        ),
+                        decoration: InputDecoration.collapsed(
+                          hintText: widget.hint,
+                          filled: false,
+                          hintStyle: TextStyle(
+                            fontSize: 14,
+                            letterSpacing: 0,
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder(
+                      valueListenable: _query,
+                      builder: (context, value, _) => value.text.isEmpty
+                          ? const Text(
+                              'ARET',
+                              style: TextStyle(
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.53,
+                              ),
+                            )
+                          : IconButton(
+                              tooltip: context.words('Clear', 'Cancella'),
+                              icon: const Icon(Icons.close),
+                              onPressed: _clear,
+                            ),
+                    ),
+                  ],
+                ),
               ),
-          leading: const Icon(Icons.search),
-          trailing: [
-            if (_query.text.isNotEmpty)
-              IconButton(
-                tooltip: context.words('Clear', 'Cancella'),
-                icon: const Icon(Icons.close),
-                onPressed: _clear,
-              ),
-          ],
-          onChanged: _onChanged,
-        ),
+            ),
+          )
+        else
+          SearchBar(
+            controller: _query,
+            hintText:
+                widget.hint ??
+                context.words(
+                  'Search peaks, huts, passes, villages',
+                  'Cerca cime, rifugi, valichi, paesi',
+                ),
+            leading: const Icon(Icons.search),
+            trailing: [
+              if (_query.text.isNotEmpty)
+                IconButton(
+                  tooltip: context.words('Clear', 'Cancella'),
+                  icon: const Icon(Icons.close),
+                  onPressed: _clear,
+                ),
+            ],
+            onChanged: _onChanged,
+          ),
         if (_error != null)
           Card(
             child: Padding(
@@ -139,6 +203,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
             clipBehavior: Clip.antiAlias,
             child: ListView(
               shrinkWrap: true,
+              physics: widget.floating ? const NeverScrollableScrollPhysics() : null,
               padding: EdgeInsets.zero,
               children: [
                 for (final place in _results)

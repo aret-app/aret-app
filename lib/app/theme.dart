@@ -3,20 +3,112 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
-/// The light theme.
-ThemeData lightTheme() => _theme(false);
+import 'appearance.dart';
 
-/// The dark theme.
-ThemeData darkTheme() => _theme(true);
+ThemeData lightTheme([Palette palette = Palette.obsidian]) => _theme(false, palette);
+ThemeData darkTheme([Palette palette = Palette.obsidian]) => _theme(true, palette);
 
-ThemeData _theme(bool dark) {
-  final background = dark ? const Color(0xFF121719) : const Color(0xFFF5F4F0);
-  final surface = dark ? const Color(0xFF1B2326) : Colors.white;
-  final secondarySurface = dark ? const Color(0xFF263135) : const Color(0xFFECEDE7);
-  final ink = dark ? const Color(0xFFF1F4F1) : const Color(0xFF182220);
-  final muted = dark ? const Color(0xFFAFBAB4) : const Color(0xFF59635E);
-  final action = dark ? const Color(0xFFFF8A5B) : const Color(0xFFC6451B);
-  final actionInk = dark ? background : Colors.white;
+// Kit order: background, card, text, secondary text, rule, glass, accent, on accent, selection.
+class MinimalColors {
+  const MinimalColors(
+    this.background,
+    this.surface,
+    this.ink,
+    this.muted,
+    this.line,
+    this.glass,
+    this.action,
+    this.actionInk,
+    this.tint,
+  );
+  final Color background, surface, ink, muted, line, glass, action, actionInk, tint;
+}
+
+MinimalColors colorsFor(Palette palette, bool dark) => switch ((palette, dark)) {
+  (Palette.obsidian, true) => const MinimalColors(
+    Color(0xff101012),
+    Color(0xff1b1b1e),
+    Color(0xfff9f5ef),
+    Color(0xffbcb6af),
+    Color(0xff343438),
+    Color(0xd91f1f22),
+    Color(0xffff995c),
+    Color(0xff1b1009),
+    Color(0xff452a20),
+  ),
+  (Palette.obsidian, false) => const MinimalColors(
+    Color(0xfff4f1ed),
+    Color(0xfffffdfa),
+    Color(0xff191817),
+    Color(0xff59534e),
+    Color(0xffe4ddd4),
+    Color(0xd9fff9f1),
+    Color(0xff9c3811),
+    Color(0xffffffff),
+    Color(0xfffae3d3),
+  ),
+  (Palette.slate, true) => const MinimalColors(
+    Color(0xff101b22),
+    Color(0xff1b2b34),
+    Color(0xfff0f5f8),
+    Color(0xffb1c1c9),
+    Color(0xff334650),
+    Color(0xec172936),
+    Color(0xff9bd3f2),
+    Color(0xff102936),
+    Color(0xff203e51),
+  ),
+  (Palette.slate, false) => const MinimalColors(
+    Color(0xfff4f4f0),
+    Color(0xffffffff),
+    Color(0xff14212a),
+    Color(0xff455862),
+    Color(0xffdce4e5),
+    Color(0xedf8fbfb),
+    Color(0xff145b85),
+    Color(0xffffffff),
+    Color(0xffdbeaf3),
+  ),
+  (Palette.petroleum, true) => const MinimalColors(
+    Color(0xff0e1b1d),
+    Color(0xff172a2c),
+    Color(0xffeef9f8),
+    Color(0xffafc9c8),
+    Color(0xff2f4748),
+    Color(0xe8172b2d),
+    Color(0xff79dcd0),
+    Color(0xff102a2a),
+    Color(0xff1d4745),
+  ),
+  (Palette.petroleum, false) => const MinimalColors(
+    Color(0xfff1f6f5),
+    Color(0xfffbfefd),
+    Color(0xff172b30),
+    Color(0xff425b60),
+    Color(0xffd2e3e3),
+    Color(0xdeeff9f7),
+    Color(0xff105c64),
+    Color(0xffffffff),
+    Color(0xffd6eeeb),
+  ),
+};
+
+ThemeData _theme(bool dark, Palette palette) {
+  final MinimalColors(
+    :background,
+    :surface,
+    :ink,
+    :muted,
+    :line,
+    :glass,
+    :action,
+    :actionInk,
+    tint: secondarySurface,
+  ) = colorsFor(
+    palette,
+    dark,
+  );
+
   final scheme =
       ColorScheme.fromSeed(
         seedColor: action,
@@ -33,10 +125,14 @@ ThemeData _theme(bool dark) {
         onSurface: ink,
         onSurfaceVariant: muted,
         outline: muted,
+        outlineVariant: line,
+        primaryContainer: secondarySurface,
+        onPrimaryContainer: action,
       );
   final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
   const minimum = Size(48, 48);
   return ThemeData(
+    extensions: [GlassTint(glass)],
     fontFamily: 'Inter',
     useMaterial3: true,
     colorScheme: scheme,
@@ -47,16 +143,10 @@ ThemeData _theme(bool dark) {
       style: FilledButton.styleFrom(minimumSize: minimum, shape: shape),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(
-        minimumSize: minimum,
-        foregroundColor: dark ? action : const Color(0xFF9F3515),
-      ),
+      style: TextButton.styleFrom(minimumSize: minimum, foregroundColor: action),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
-      style: OutlinedButton.styleFrom(
-        minimumSize: minimum,
-        foregroundColor: dark ? action : const Color(0xFF9F3515),
-      ),
+      style: OutlinedButton.styleFrom(minimumSize: minimum, foregroundColor: action),
     ),
     cardTheme: CardThemeData(
       color: surface,
@@ -82,4 +172,13 @@ ThemeData _theme(bool dark) {
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
     ),
   );
+}
+
+class GlassTint extends ThemeExtension<GlassTint> {
+  const GlassTint(this.color);
+  final Color color;
+  @override
+  GlassTint copyWith({Color? color}) => GlassTint(color ?? this.color);
+  @override
+  GlassTint lerp(GlassTint? other, double t) => GlassTint(Color.lerp(color, other?.color, t)!);
 }

@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/providers.dart';
@@ -31,6 +32,7 @@ import 'aret_map.dart';
 import 'compass_button.dart';
 import 'explore.dart';
 import 'layers_button.dart';
+import 'map_layers.dart';
 import 'peak_tap.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
@@ -191,50 +193,34 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onTap: (point, _) => _tapped(point),
       ),
-      bottom: radarOn ? const RadarBottomBar() : null,
-      overlay: Stack(
-        children: [
-          SafeArea(
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: PlaceSearchField(
-                              hint: context.words('Search for a destination', 'Cerca una meta'),
-                              onSelected: ref.read(exploreProvider.notifier).select,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const LayersButton(),
-                              CompassButton(
-                                bearing: _bearing,
-                                onNorthUp: () =>
-                                    _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ],
+      bottom: radarOn ? const RadarBottomBar(minimal: true) : const OpenRadar(),
+      overlay: SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 582),
+            child: SingleChildScrollView(
+              hitTestBehavior: HitTestBehavior.deferToChild,
+              padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  PlaceSearchField(
+                    floating: true,
+                    hint: context.words('Search for a destination', 'Cerca una meta'),
+                    onSelected: ref.read(exploreProvider.notifier).select,
                   ),
-                ),
+                  const SizedBox(height: 12),
+                  const LayersButton(floating: true),
+                  CompassButton(
+                    bearing: _bearing,
+                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                  ),
+                ],
               ),
             ),
           ),
-        ],
+        ),
       ),
       panel: switch (state) {
         ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
@@ -694,4 +680,53 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
       ],
     );
   }
+}
+
+class OpenRadar extends ConsumerWidget {
+  const OpenRadar({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
+    top: false,
+    child: Align(
+      alignment: Alignment.bottomCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 582),
+        child: Align(
+          alignment: Alignment.bottomRight,
+          heightFactor: 1,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 0, 13, 14),
+            child: Glass(
+              radius: 30,
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        LineIcon(Glyph.layers, size: 16),
+                        SizedBox(width: 6),
+                        Text(
+                          'Radar',
+                          style: TextStyle(
+                            fontSize: 12,
+                            letterSpacing: 0,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }

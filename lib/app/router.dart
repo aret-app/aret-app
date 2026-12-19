@@ -11,24 +11,16 @@ import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
 import '../features/tracks/tracks_screen.dart';
+import 'glass.dart';
 import 'language.dart';
 import 'map_with_panel.dart';
 
 /// One section of the app.
 class Section {
-  const Section(
-    this.path,
-    this.label,
-    this.icon,
-    this.selectedIcon,
-    this.screen, {
-    this.routes = const [],
-  });
+  const Section(this.path, this.glyph, this.screen, {this.routes = const []});
 
   final String path;
-  final String label;
-  final IconData icon;
-  final IconData selectedIcon;
+  final Glyph glyph;
   final Widget Function() screen;
 
   /// Screens inside the section (e.g. `/me/login`).
@@ -37,14 +29,12 @@ class Section {
 
 /// The sections, in navigation order.
 final sections = <Section>[
-  const Section('/map', 'Map', Icons.map_outlined, Icons.map, MapScreen.new),
-  const Section('/plan', 'Plan', Icons.route_outlined, Icons.route, PlanScreen.new),
-  const Section('/tracks', 'Tracks', Icons.timeline_outlined, Icons.timeline, TracksScreen.new),
+  const Section('/map', Glyph.map, MapScreen.new),
+  const Section('/plan', Glyph.plan, PlanScreen.new),
+  const Section('/tracks', Glyph.activity, TracksScreen.new),
   Section(
     '/me',
-    'Me',
-    Icons.person_outline,
-    Icons.person,
+    Glyph.profile,
     MeScreen.new,
     routes: [
       GoRoute(path: 'username', builder: (_, _) => const ChangeScreen.username()),
@@ -117,56 +107,102 @@ class _Shell extends StatelessWidget {
       '/tracks' => context.words('Tracks', 'Attività'),
       _ => context.words('Me', 'Profilo'),
     };
-    final size = MediaQuery.sizeOf(context);
-    if (size.width >= wideLayout) {
-      return Scaffold(
-        body: Row(
-          children: [
-            // Scrolls when even the icons don't fit (a banner above a phone in landscape)
-            LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: IntrinsicHeight(
-                    child: NavigationRail(
-                      selectedIndex: shell.currentIndex,
-                      onDestinationSelected: _go,
-                      // Phones in landscape are too short for four labelled destinations
-                      labelType: size.height >= 480
-                          ? NavigationRailLabelType.all
-                          : NavigationRailLabelType.none,
-                      destinations: [
-                        for (final s in sections)
-                          NavigationRailDestination(
-                            icon: Icon(s.icon),
-                            selectedIcon: Icon(s.selectedIcon),
-                            label: Text(label(s)),
-                          ),
-                      ],
-                    ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final wide = box.maxWidth >= wideLayout || (box.maxHeight < 420 && box.maxWidth >= 540);
+        final dock = Glass(
+          radius: 26,
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: Flex(
+              direction: wide ? Axis.vertical : Axis.horizontal,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, section) in sections.indexed)
+                  if (wide)
+                    _destination(context, index, label(section))
+                  else
+                    Expanded(child: _destination(context, index, label(section))),
+              ],
+            ),
+          ),
+        );
+        if (wide) {
+          return Scaffold(
+            body: Row(
+              children: [
+                SafeArea(
+                  right: false,
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(8),
+                    child: SizedBox(width: 96, child: dock),
                   ),
                 ),
-              ),
+                Expanded(child: shell),
+              ],
             ),
-            const VerticalDivider(width: 1),
-            Expanded(child: shell),
-          ],
+          );
+        }
+        return Scaffold(
+          extendBody: shell.currentIndex == 0,
+          body: shell,
+          bottomNavigationBar: SafeArea(
+            top: false,
+            minimum: const EdgeInsets.fromLTRB(12, 0, 12, 13),
+            child: Align(
+              heightFactor: 1,
+              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: dock),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _destination(BuildContext context, int index, String label) {
+    final active = index == shell.currentIndex;
+    final scheme = Theme.of(context).colorScheme;
+    final color = active ? scheme.primary : scheme.onSurfaceVariant;
+    return Semantics(
+      selected: active,
+      button: true,
+      child: InkWell(
+        onTap: () => _go(index),
+        borderRadius: BorderRadius.circular(21),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 46, minWidth: 44),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(1, 6, 1, 1),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LineIcon(sections[index].glyph, color: color),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 10,
+                    letterSpacing: 0,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    fontVariations: const [FontVariation.weight(650)],
+                    color: color,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Container(
+                  width: 11,
+                  height: 2,
+                  decoration: BoxDecoration(
+                    color: active ? color : Colors.transparent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
-      );
-    }
-    return Scaffold(
-      body: shell,
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: shell.currentIndex,
-        onDestinationSelected: _go,
-        destinations: [
-          for (final s in sections)
-            NavigationDestination(
-              icon: Icon(s.icon),
-              selectedIcon: Icon(s.selectedIcon),
-              label: label(s),
-            ),
-        ],
       ),
     );
   }

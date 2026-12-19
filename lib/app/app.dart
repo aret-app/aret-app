@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/account/account.dart';
 import '../features/recording/track_sync.dart';
+import 'appearance.dart';
 import 'backend_check.dart';
 import 'language.dart';
 import 'providers.dart';
@@ -57,14 +58,16 @@ class _AretAppState extends ConsumerState<AretApp> {
   Widget build(BuildContext context) {
     final config = ref.watch(appConfigProvider);
     final language = ref.watch(languageProvider);
+    final palette = ref.watch(paletteProvider);
     return MaterialApp.router(
+      themeMode: ref.watch(themeModeProvider),
       locale: language == null ? null : Locale(language),
       supportedLocales: aretLocales,
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       localeListResolutionCallback: resolveLanguage,
       title: config.appName,
-      theme: lightTheme(),
-      darkTheme: darkTheme(),
+      theme: lightTheme(palette),
+      darkTheme: darkTheme(palette),
       routerConfig: _router,
       // A corner banner so a dev build is never mistaken for the real app
       debugShowCheckedModeBanner: false,
