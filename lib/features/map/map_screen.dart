@@ -157,6 +157,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(exploreProvider, (_, next) => _draw(next));
     final state = ref.watch(exploreProvider);
     final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
+    listenToRecordingErrors(context, ref);
     return MapWithPanel(
       map: AretMap(
         bearing: _bearing,
@@ -168,6 +169,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             outAndBack: tour.shape == TourShape.outAndBack,
           ),
           null => null,
+        },
+        recordingRoute: switch (state) {
+          ExploreState(:final route?) => (kind: 'route', ref: '${route.osmId}'),
+          ExploreState(tour: AsyncData(:final value)) => (kind: 'tour', ref: value.tour.id),
+          _ => null,
         },
         onReady: (layers) async {
           _layers = layers;
@@ -216,7 +222,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       ),
                     ],
                   ),
-                  const Align(alignment: Alignment.centerRight, child: RecordingStopBar()),
                   if (radarOn) const RadarBar(),
                 ],
               ),
@@ -527,7 +532,13 @@ class _TourPanel extends ConsumerWidget {
                 credit: routeCredit(value.data, italian: context.italian),
                 onMark: onMark,
                 onGpx: () => _gpx(context, ref, value),
-                action: StartRecordingButton(route: RouteView.fromTour(value.tour).lines),
+                // Loops and out-and-backs both end where they start
+                action: StartRecordingButton(
+                  lines: RouteView.fromTour(value.tour).lines,
+                  route: (kind: 'tour', ref: value.tour.id),
+                  title: _tourTitle(value, italian: context.italian),
+                  loop: true,
+                ),
                 weather: RainAlongTheWay(
                   key: ValueKey(value.tour.id),
                   route: RouteView.fromTour(value.tour),
@@ -636,10 +647,12 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             AsyncData(:final value) => Padding(
               padding: const EdgeInsets.only(top: 12),
               child: StartRecordingButton(
-                route: [
+                lines: [
                   for (final line in value.route.geometry.coordinates)
                     [for (final c in line) LatLng(c[1].toDouble(), c[0].toDouble())],
                 ],
+                route: (kind: 'route', ref: '${route.osmId}'),
+                title: route.displayTitle(italian: context.italian),
               ),
             ),
             _ => const SizedBox.shrink(),

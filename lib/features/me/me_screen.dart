@@ -10,6 +10,8 @@ import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
+import '../recording/free_recording.dart';
+import '../recording/sync_consent.dart';
 import 'mailpit.dart';
 import 'request_log_view.dart';
 
@@ -62,6 +64,24 @@ class MeScreen extends ConsumerWidget {
                 onChanged: (value) =>
                     ref.read(languageProvider.notifier).select(value == 'system' ? null : value),
               ),
+              if (ref.watch(freeRecordingSupportedProvider))
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    context.words(
+                      'Save hikes to your account',
+                      'Salva le escursioni sul tuo account',
+                    ),
+                  ),
+                  subtitle: Text(
+                    context.words(
+                      'They sync automatically when there is signal. Off: they stay on this phone.',
+                      'Si sincronizzano automaticamente quando c’è segnale. Disattivato: restano sul telefono.',
+                    ),
+                  ),
+                  value: ref.watch(syncTracksProvider) ?? false,
+                  onChanged: ref.read(syncTracksProvider.notifier).set,
+                ),
               if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
               const SizedBox(height: 24),
               Text(context.words('Credits', 'Attribuzioni'), style: theme.textTheme.titleMedium),

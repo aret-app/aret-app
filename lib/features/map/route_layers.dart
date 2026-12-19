@@ -20,6 +20,9 @@ const tourColors = [
 /// The selected tour or planned route.
 const routeColor = '#2a6fdb';
 
+/// The path walked in a recording, dotted over the route.
+const recordingColor = '#d9480f';
+
 const _font = ['Noto Sans Regular'];
 const _empty = <String, dynamic>{'type': 'FeatureCollection', 'features': <Object>[]};
 
@@ -38,6 +41,8 @@ class RouteLayers {
   static const _points = 'aret-points';
   static const _mark = 'aret-mark';
   static const _flow = 'aret-flow';
+  static const _recording = 'aret-recording';
+  static const _breaks = 'aret-breaks';
 
   /// A wide, invisible line over the routes: a finger hits it more easily than the 4 px line.
   static const _tapArea = 'aret-lines-tap';
@@ -49,7 +54,7 @@ class RouteLayers {
   Future<void> install() async {
     if (_installed) return;
     _installed = true;
-    for (final source in [_lines, _flow, _places, _points, _mark]) {
+    for (final source in [_lines, _recording, _breaks, _flow, _places, _points, _mark]) {
       await map.addGeoJsonSource(source, _empty);
     }
     await map.addLineLayer(
@@ -83,6 +88,29 @@ class RouteLayers {
       final feature = int.tryParse(id) ?? double.tryParse(id)?.toInt();
       if (feature != null) onRouteTapped?.call(feature ~/ idsPerRoute);
     });
+    // The walked path, dotted over the route, and where the hiker stopped
+    await map.addLineLayer(
+      _recording,
+      _recording,
+      const LineLayerProperties(
+        lineColor: recordingColor,
+        lineWidth: 4,
+        lineDasharray: [1, 1.5],
+        lineJoin: 'round',
+      ),
+      enableInteraction: false,
+    );
+    await map.addCircleLayer(
+      _breaks,
+      _breaks,
+      const CircleLayerProperties(
+        circleRadius: 5,
+        circleColor: '#ffffff',
+        circleStrokeColor: recordingColor,
+        circleStrokeWidth: 2.5,
+      ),
+      enableInteraction: false,
+    );
     // The direction dots: on the route line, under the numbered places
     await map.addCircleLayer(
       _flow,
@@ -187,6 +215,41 @@ class RouteLayers {
       'type': 'FeatureCollection',
       'features': [
         for (final p in dots)
+          {
+            'type': 'Feature',
+            'properties': <String, Object>{},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [p.longitude, p.latitude],
+            },
+          },
+      ],
+    });
+  }
+
+  /// A recording's [path] as a dotted line, with a marker at each of its [breaks] (empty to hide).
+  Future<void> showRecording(List<LatLng> path, List<LatLng> breaks) async {
+    if (!_installed) return;
+    await map.setGeoJsonSource(_recording, {
+      'type': 'FeatureCollection',
+      'features': [
+        if (path.length >= 2)
+          {
+            'type': 'Feature',
+            'properties': <String, Object>{},
+            'geometry': {
+              'type': 'LineString',
+              'coordinates': [
+                for (final p in path) [p.longitude, p.latitude],
+              ],
+            },
+          },
+      ],
+    });
+    await map.setGeoJsonSource(_breaks, {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final p in breaks)
           {
             'type': 'Feature',
             'properties': <String, Object>{},
