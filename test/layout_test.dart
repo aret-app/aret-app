@@ -11,6 +11,7 @@ import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
+import 'package:aret/features/weather/rain_along_the_way.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -105,5 +106,46 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  });
+
+  atEverySize('the rain panel and its details', (tester) async {
+    final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);
+    final api = FakeApi({
+      '/api/weather/v1/route': (_) => (
+        status: 200,
+        body: {
+          ...fixture('route_rain_answer'),
+          'stale': true,
+          'alerts': [
+            {
+              'date': '2026-12-02',
+              'zone': 'Serchio-Garfagnana-Lima',
+              'level': 'orange',
+              'storms': 'orange',
+              'floods': 'yellow',
+              'landslides': 'yellow',
+              'distance_m': 2300,
+            },
+          ],
+        },
+      ),
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [dioProvider.overrideWithValue(api.dio())],
+        child: MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(child: RainAlongTheWay(route: route)),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.pumpAndSettle();
+    expect(find.text('Rain along the way'), findsOneWidget);
   });
 }

@@ -23,6 +23,10 @@ const routeColor = '#2a6fdb';
 /// The path walked in a recording, dotted over the route.
 const recordingColor = '#d9480f';
 
+/// Where rain becomes likely, and where a storm is a risk, along the route.
+const rainColor = '#1971c2';
+const stormColor = '#7b1fa2';
+
 const _font = ['Noto Sans Regular'];
 const _empty = <String, dynamic>{'type': 'FeatureCollection', 'features': <Object>[]};
 
@@ -43,6 +47,7 @@ class RouteLayers {
   static const _flow = 'aret-flow';
   static const _recording = 'aret-recording';
   static const _breaks = 'aret-breaks';
+  static const _weather = 'aret-weather';
 
   /// A wide, invisible line over the routes: a finger hits it more easily than the 4 px line.
   static const _tapArea = 'aret-lines-tap';
@@ -54,7 +59,7 @@ class RouteLayers {
   Future<void> install() async {
     if (_installed) return;
     _installed = true;
-    for (final source in [_lines, _recording, _breaks, _flow, _places, _points, _mark]) {
+    for (final source in [_lines, _recording, _breaks, _flow, _places, _points, _weather, _mark]) {
       await map.addGeoJsonSource(source, _empty);
     }
     await map.addLineLayer(
@@ -148,6 +153,34 @@ class RouteLayers {
         enableInteraction: false,
       );
     }
+    // The style has no sprite and its font no weather symbols: a coloured dot and a word
+    await map.addCircleLayer(
+      _weather,
+      _weather,
+      const CircleLayerProperties(
+        circleRadius: 7,
+        circleColor: ['get', 'color'],
+        circleStrokeColor: '#ffffff',
+        circleStrokeWidth: 2,
+      ),
+      enableInteraction: false,
+    );
+    await map.addSymbolLayer(
+      _weather,
+      '$_weather-labels',
+      const SymbolLayerProperties(
+        textField: ['get', 'label'],
+        textFont: _font,
+        textSize: 12,
+        textColor: ['get', 'color'],
+        textHaloColor: '#ffffff',
+        textHaloWidth: 1.5,
+        textAnchor: 'top',
+        textRadialOffset: 0.9,
+        textAllowOverlap: true,
+      ),
+      enableInteraction: false,
+    );
     await map.addCircleLayer(
       _mark,
       _mark,
@@ -256,6 +289,26 @@ class RouteLayers {
             'geometry': {
               'type': 'Point',
               'coordinates': [p.longitude, p.latitude],
+            },
+          },
+      ],
+    });
+  }
+
+  /// Where rain becomes likely or a storm is a risk along the route, each with a short [label]
+  /// (empty to hide them).
+  Future<void> showWeather(List<({LatLng at, bool storm, String label})> marks) async {
+    if (!_installed) return;
+    await map.setGeoJsonSource(_weather, {
+      'type': 'FeatureCollection',
+      'features': [
+        for (final mark in marks)
+          {
+            'type': 'Feature',
+            'properties': {'color': mark.storm ? stormColor : rainColor, 'label': mark.label},
+            'geometry': {
+              'type': 'Point',
+              'coordinates': [mark.at.longitude, mark.at.latitude],
             },
           },
       ],
@@ -397,7 +450,7 @@ class RouteLayers {
 
   /// Clears everything Aret drew.
   Future<void> clear() async {
-    for (final source in [_lines, _flow, _places, _points, _mark]) {
+    for (final source in [_lines, _flow, _places, _points, _weather, _mark]) {
       if (_installed) await map.setGeoJsonSource(source, _empty);
     }
   }

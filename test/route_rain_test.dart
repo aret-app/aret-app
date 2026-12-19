@@ -1,0 +1,437 @@
+import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/app/providers.dart';
+import 'package:aret/features/recording/free_recording.dart';
+import 'package:aret/features/recording/position.dart';
+import 'package:aret/features/route/route_view.dart';
+import 'package:aret/features/weather/rain_along_the_way.dart';
+import 'package:aret/features/weather/route_rain.dart';
+import 'package:aret/features/weather/time_format.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
+import 'package:material_ui/material_ui.dart';
+
+import 'support/fake_api.dart';
+
+/// Words that would tell the hiker it will stay dry.
+const _dryWords = [
+  'dry',
+  'no rain',
+  'sunny',
+  'asciutt',
+  'niente pioggia',
+  'nessuna pioggia prevista',
+  'bel tempo',
+  'sereno',
+  'sole',
+];
+
+void expectNoDryWords(List<String> lines) {
+  final text = lines.join(' ').toLowerCase();
+  for (final word in _dryWords) {
+    expect(text, isNot(contains(word)), reason: word);
+  }
+}
+
+const _tourId = 'node/3140315349~way/299132725';
+
+/// A forecast for one grid cell: [hours] hours from the one holding [from], with the chance
+/// [pct] gives for each (by index) and a storm where [storm] says.
+ForecastAnswer cell(
+  double lon,
+  double lat,
+  DateTime from, {
+  int hours = 24,
+  num Function(int hour)? pct,
+  bool Function(int hour)? storm,
+  bool stale = false,
+}) {
+  final hour = DateTime.utc(from.year, from.month, from.day, from.hour);
+  // As weather-svc: an hour's values cover the hour before its time
+  final first = hour == from ? hour : hour.add(const Duration(hours: 1));
+  return ForecastAnswer(
+    lon: lon,
+    lat: lat,
+    hours: [
+      for (var i = 0; i < hours; i++)
+        ForecastHour(
+          time: first.add(Duration(hours: i)),
+          precipitationMm: 0,
+          probabilityPct: pct?.call(i) ?? 10,
+          storm: storm?.call(i) ?? false,
+        ),
+    ],
+    fetchedAt: DateTime.utc(2026, 12, 2, 6),
+    stale: stale,
+    data: const Credit(
+      attribution: 'Weather data by Open-Meteo.com',
+      license: 'CC BY 4.0',
+      url: 'https://open-meteo.com',
+    ),
+  );
+}
+
+class _Walking extends FreeRecorder {
+  @override
+  RecordingState build() => (
+    recording: true,
+    points: 0,
+    error: null,
+    id: 'r1',
+    route: (kind: 'tour', ref: _tourId),
+    title: null,
+    end: null,
+  );
+}
+
+void main() {
+  final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);
+  final server = RouteRainAnswer.fromJson(fixture('route_rain_answer'));
+  RouteRainAnswer with_(Map<String, Object?> changes) =>
+      RouteRainAnswer.fromJson({...server.toJson(), ...changes});
+  const real = {
+    'attribution': 'Weather data by Open-Meteo.com',
+    'license': 'CC BY 4.0',
+    'url': 'https://open-meteo.com',
+  };
+  const alert = {
+    'date': '2026-12-02',
+    'zone': 'Serchio-Garfagnana-Lima',
+    'level': 'orange',
+    'storms': 'orange',
+    'landslides': 'yellow',
+    'distance_m': 0,
+  };
+
+  test('the rain request carries the route, now, the CAI pace and the card\'s numbers', () {
+    final body = rainRequest(route, DateTime.utc(2026, 12, 2, 10)).toJson();
+    final points = body['points']! as List;
+    expect(points, hasLength(route.samples.length));
+    expect(points.first, [
+      closeTo(route.positions.first.longitude, 1e-6),
+      closeTo(route.positions.first.latitude, 1e-6),
+      closeTo(route.samples.first.ele, 0.05),
+    ]);
+    expect(body['start'], '2026-12-02T10:00:00.000Z');
+    expect(body['pace'], 1);
+    expect(body['walking_min'], 330);
+    expect(body['length_m'], 7974);
+  });
+
+  group('the summary', () {
+    test('rain likely before a storm risk: both, rain first, with time and km', () {
+      final lines = rainSummary(server);
+      expect(lines[0], 'Rain likely from ${clock(server.rainLikelyFrom!.arrival)}, at km 3.5');
+      expect(lines[1], 'Storm risk from ${clock(server.stormRiskFrom!.arrival)}, at km 6.0');
+      final italian = rainSummary(server, italian: true);
+      expect(
+        italian[0],
+        'Pioggia probabile dalle ${clock(server.rainLikelyFrom!.arrival)}, al km 3,5',
+      );
+      expect(
+        italian[1],
+        'Rischio temporali dalle ${clock(server.stormRiskFrom!.arrival)}, al km 6,0',
+      );
+      expectNoDryWords([...lines, ...italian]);
+    });
+
+    test('a storm risk not later than the rain comes first, alone', () {
+      final storm = with_({'storm_risk_from': server.rainLikelyFrom!.toJson()});
+      final lines = rainSummary(storm, italian: true);
+      expect(lines.first, startsWith('Rischio temporali dalle'));
+      expect(lines.where((line) => line.startsWith('Pioggia probabile')), isEmpty);
+      expect(lines.where((line) => line.startsWith('Rischio temporali')), hasLength(1));
+    });
+
+    test('neither: none likely until the end, with the forecast\'s time', () {
+      final calm = with_({'rain_likely_from': null, 'storm_risk_from': null, 'data': real});
+      final at = clock(calm.fetchedAt);
+      expect(rainSummary(calm), ['No likely rain forecast until the end (forecast of $at)']);
+      expect(rainSummary(calm, italian: true), [
+        'Nessuna pioggia probabile prevista fino all’arrivo (previsione delle $at)',
+      ]);
+      expectNoDryWords(rainSummary(calm));
+    });
+
+    test('past the forecast: only the part covered, and says the end is not', () {
+      final beyond = with_({
+        'rain_likely_from': null,
+        'storm_risk_from': null,
+        'beyond_forecast': true,
+      });
+      final lines = rainSummary(beyond, italian: true);
+      expect(lines.first, contains('nel tratto coperto dalla previsione'));
+      expect(lines, contains('L’ultimo tratto del percorso non è coperto dalla previsione'));
+      expect(rainSummary(beyond), contains('The last part of the route is past the forecast'));
+      expectNoDryWords([...lines, ...rainSummary(beyond)]);
+    });
+
+    test('outdated, demo and alerts each get a short line', () {
+      final answer = with_({
+        'stale': true,
+        'alerts': [alert],
+        'alerts_checked': true,
+      });
+      expect(
+        rainSummary(answer),
+        containsAll(['DEMO DATA, not real weather', 'Outdated forecast']),
+      );
+      expect(
+        rainSummary(answer, italian: true),
+        containsAll([
+          'DEMO: dati meteo simulati',
+          'Previsione non aggiornata',
+          'Allerta arancione (temporali, frane) – Serchio-Garfagnana-Lima, mer 2 dic',
+        ]),
+      );
+      expect(
+        rainSummary(answer),
+        contains('Orange alert (storms, landslides) – Serchio-Garfagnana-Lima, Wed 2 Dec'),
+      );
+      expect(rainSummary(with_({'data': real})), isNot(contains('DEMO DATA, not real weather')));
+    });
+  });
+
+  test('the part left starts at the route point nearest the hiker', () {
+    expect(nearestPoint(route, route.positions[20]), 20);
+    final near = LatLng(route.positions[40].latitude + 0.00005, route.positions[40].longitude);
+    expect(nearestPoint(route, near), 40);
+    final samples = route.samples;
+    expect(
+      remainingShare(route, 20),
+      closeTo((samples.last.distance - samples[20].distance) / samples.last.distance, 1e-9),
+    );
+    expect(remainingShare(route, 0), 1);
+  });
+
+  test('a distance along the route becomes a point between two samples', () {
+    final samples = route.samples;
+    final perCard = route.lengthM / (samples.last.distance - samples.first.distance);
+    final half = (samples[3].distance + samples[4].distance) / 2;
+    final at = whereOnRoute(route, half * perCard)!;
+    final a = route.positions[3];
+    final b = route.positions[4];
+    expect(at.latitude, closeTo((a.latitude + b.latitude) / 2, 1e-9));
+    expect(at.longitude, closeTo((a.longitude + b.longitude) / 2, 1e-9));
+    // Counted from where the part left starts
+    expect(whereOnRoute(route, 0, from: 10), route.positions[10]);
+    expect(whereOnRoute(route, 1e9), route.positions.last);
+    expect(forecastPlaces(route), [route.positions.first, route.positions.last]);
+  });
+
+  group('worked out on the phone', () {
+    final start = DateTime.utc(2026, 12, 2, 10);
+    final here = route.positions.first;
+
+    test('as weather-svc: DIN arrivals to the card\'s time, chance from 50 %, storms', () {
+      // 11:00–12:00 has rain likely, 12:00–13:00 a storm
+      final cells = [
+        cell(
+          here.longitude,
+          here.latitude,
+          start,
+          pct: (h) => h == 2 ? 80 : 10,
+          storm: (h) => h == 3,
+        ),
+      ];
+      final answer = localRouteRain(
+        route: route,
+        from: 0,
+        start: start,
+        cells: cells,
+        first: with_({
+          'alerts': [alert],
+          'alerts_checked': true,
+        }),
+      );
+      expect(answer.durationMin, 330);
+      expect(answer.samples.first.arrival, start);
+      expect(answer.samples.last.arrival.difference(start).inMinutes, inInclusiveRange(329, 330));
+      expect(answer.samples.last.distanceM, 7974);
+      expect(answer.samples[1].distanceM, 500);
+      final rain = answer.rainLikelyFrom!;
+      expect(rain.arrival.isAfter(DateTime.utc(2026, 12, 2, 11)), isTrue);
+      expect(rain.arrival.isAfter(DateTime.utc(2026, 12, 2, 12)), isFalse);
+      final storm = answer.stormRiskFrom!;
+      expect(storm.arrival.isAfter(DateTime.utc(2026, 12, 2, 12)), isTrue);
+      expect(storm.arrival.isAfter(DateTime.utc(2026, 12, 2, 13)), isFalse);
+      expect(answer.beyondForecast, isFalse);
+      expect(answer.alerts.single.zone, 'Serchio-Garfagnana-Lima');
+      expect(answer.data.attribution, 'Weather data by Open-Meteo.com');
+      expect(answer.alertsData.attribution, server.alertsData.attribution);
+    });
+
+    test('the part left: from the nearest point, its share of the card\'s time', () {
+      final from = nearestPoint(route, route.positions[80]);
+      final share = remainingShare(route, from);
+      final answer = localRouteRain(
+        route: route,
+        from: from,
+        start: start,
+        cells: [cell(here.longitude, here.latitude, start)],
+        first: server,
+      );
+      expect(answer.durationMin, (330 * share / 5).round() * 5);
+      expect(answer.samples.last.distanceM, (7974 * share).round());
+      expect(answer.samples.last.arrival.difference(start).inMinutes, closeTo(330 * share, 1));
+      expect(answer.rainLikelyFrom, isNull);
+      expect(rainSummary(answer).first, startsWith('No likely rain forecast until the end'));
+    });
+
+    test('arrivals past the cached hours have no values and say so', () {
+      final answer = localRouteRain(
+        route: route,
+        from: 0,
+        start: start,
+        cells: [cell(here.longitude, here.latitude, start, hours: 3)],
+        first: server,
+      );
+      expect(answer.beyondForecast, isTrue);
+      expect(answer.samples.last.probabilityPct, isNull);
+    });
+  });
+
+  test('forecast cells: once, then after 3 hours or when the walk outlasts them', () async {
+    final now = DateTime.utc(2026, 12, 2, 10);
+    var calls = 0;
+    var fail = false;
+    final cache = ForecastCache((place) async {
+      calls++;
+      if (fail) throw Exception('no signal');
+      // Two places in the same grid cell
+      return cell(10.35, place.latitude > 44.5 ? 44.7 : 44.1, now);
+    });
+    final places = [const LatLng(44.05, 10.3), const LatLng(44.06, 10.3), const LatLng(44.8, 10.3)];
+    final until = now.add(const Duration(hours: 6));
+    expect(await cache.forPlaces(places, now: now, until: until), hasLength(2));
+    expect(calls, 3);
+    await cache.forPlaces(places, now: now.add(const Duration(hours: 2)), until: until);
+    expect(calls, 3, reason: 'cached');
+    await cache.forPlaces(places, now: now, until: now.add(const Duration(hours: 30)));
+    expect(calls, 6, reason: 'the walk ends after the last hour');
+    fail = true;
+    final kept = await cache.forPlaces(
+      places,
+      now: now.add(const Duration(hours: 3)),
+      until: until,
+    );
+    expect(calls, 9, reason: '3 hours old');
+    expect(kept, hasLength(2), reason: 'without signal the cells stay');
+  });
+
+  test('the map marks: rain and storm where the answer says', () {
+    final marks = weatherMarks(route, server, italian: true);
+    expect([for (final m in marks) (m.storm, m.label)], [(false, 'pioggia'), (true, 'temporale')]);
+    expect(marks.first.at, whereOnRoute(route, 3500));
+  });
+
+  Future<FakeApi> panel(
+    WidgetTester tester, {
+    bool walking = false,
+    List<List<WeatherMark>>? marks,
+  }) async {
+    final api = FakeApi({
+      '/api/weather/v1/route': (_) => (
+        status: 200,
+        body: {
+          ...fixture('route_rain_answer'),
+          'alerts': [alert],
+          'alerts_checked': true,
+        },
+      ),
+      '/api/weather/v1/forecast': (request) => (
+        status: 200,
+        body: cell(10.35, 44.1, DateTime.now().toUtc(), pct: (h) => h == 1 ? 90 : 10).toJson(),
+      ),
+    });
+    final container = ProviderContainer(
+      overrides: [
+        dioProvider.overrideWithValue(api.dio()),
+        if (walking) recordingProvider.overrideWith(_Walking.new),
+      ],
+    );
+    addTearDown(container.dispose);
+    if (walking) container.read(userPositionProvider.notifier).update(route.positions[40]);
+    tester.view.physicalSize = const Size(900, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: RainAlongTheWay(
+                route: route,
+                recordingRoute: (kind: 'tour', ref: _tourId),
+                onMarks: marks?.add,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    return api;
+  }
+
+  testWidgets('the panel: one status line, short lines, details and credits behind the (i)', (
+    tester,
+  ) async {
+    final marks = <List<WeatherMark>>[];
+    final api = await panel(tester, marks: marks);
+    expect(api.requests.single.uri.path, '/api/weather/v1/route');
+    expect(jsonBody(api.requests.single)['pace'], 1);
+    expect(find.textContaining('Rain likely from'), findsOneWidget);
+    expect(find.textContaining('Storm risk from'), findsOneWidget);
+    expect(find.text('DEMO DATA, not real weather'), findsOneWidget);
+    expect(find.textContaining('Orange alert (storms, landslides)'), findsOneWidget);
+    // Slim: no credits or arrivals in the panel
+    expect(find.textContaining('Protezione Civile'), findsNothing);
+    expect(marks.last, hasLength(2));
+
+    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.pumpAndSettle();
+    final answer = RouteRainAnswer.fromJson(fixture('route_rain_answer'));
+    expect(find.textContaining(answer.data.attribution), findsOneWidget);
+    expect(find.textContaining(answer.alertsData.attribution), findsOneWidget);
+    expect(find.textContaining('Forecast of'), findsOneWidget);
+    expect(find.textContaining('standard CAI pace'), findsOneWidget);
+    expect(find.textContaining('Updated at'), findsOneWidget);
+    expect(find.textContaining('Serchio-Garfagnana-Lima, alert orange'), findsOneWidget);
+    expect(find.textContaining('does not rule out rain'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('walking: the part left every 15 minutes, on the phone, no route request', (
+    tester,
+  ) async {
+    final marks = <List<WeatherMark>>[];
+    final api = await panel(tester, walking: true, marks: marks);
+    final paths = [for (final r in api.requests) r.uri.path];
+    // One answer from the server (with the alerts), then the forecast of the route's places
+    expect(paths.where((p) => p == '/api/weather/v1/route'), hasLength(1));
+    expect(paths.where((p) => p == '/api/weather/v1/forecast'), hasLength(2));
+    // The local answer: rain likely in the next hour but one, the server's alerts kept
+    expect(find.textContaining('Rain likely from'), findsOneWidget);
+    expect(find.textContaining('Storm risk'), findsNothing);
+    expect(find.textContaining('Orange alert'), findsOneWidget);
+    expect(marks.last.single.storm, isFalse);
+    final before = api.requests.length;
+    final updates = marks.length;
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(refreshEvery);
+      await tester.pump();
+    }
+    expect(api.requests.length, before, reason: 'an hour of walking, no server call');
+    expect(marks.length, updates + 4, reason: 'worked out again every 15 minutes');
+
+    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('for the rest of the route from its point nearest'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+}
