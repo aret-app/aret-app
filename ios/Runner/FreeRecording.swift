@@ -9,7 +9,25 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     let lat: Double
     let lon: Double
     let elevation: Double?
+    /// Metres per second; absent when Core Location has no valid speed (and in older files).
+    let speed: Double?
     let time: Date
+  }
+
+  /// The route a recording follows, kept beside its fixes in `<id>.json`.
+  private struct Meta: Codable {
+    struct Route: Codable {
+      let kind: String
+      let ref: String
+    }
+
+    let route: Route?
+    let title: String?
+    /// `[lon, lat]` where the hike ends; for a loop or an out-and-back, its start.
+    let end: [Double]?
+    let loop: Bool
+    var completed: Bool
+    let created: Date
   }
 
   private let locations = CLLocationManager()
@@ -18,8 +36,10 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   private let encoder = JSONEncoder()
   private let decoder = JSONDecoder()
   private var pendingStart: FlutterResult?
+  private var pendingArgs: [String: Any] = [:]
   private var started: Date?
   private var currentFile: URL?
+  private var currentMeta: Meta?
   private var lastTime: Date?
   private var count = 0
 
@@ -41,18 +61,26 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       case "status":
         reply(self.status)
       case "start":
-        self.requestStart(reply)
+        self.requestStart(call.arguments as? [String: Any] ?? [:], reply)
       case "stop":
         let points = self.count
-        self.stop()
+        let completed = (call.arguments as? [String: Any])?["completed"] as? Bool ?? false
+        self.stop(completed: completed)
         reply(points)
       case "list":
         self.read(reply) { try self.list() }
+      case "points":
+        let args = call.arguments as? [String: Any]
+        self.read(reply) {
+          try self.points(id: args?["id"] as? String, from: args?["from"] as? Int ?? 0)
+        }
       case "gpx":
         self.read(reply) { try self.gpx(id: call.arguments as? String) }
       case "delete":
         self.read(reply) {
-          try self.files.removeItem(at: self.savedFile(id: call.arguments as? String))
+          let file = try self.savedFile(id: call.arguments as? String)
+          try self.files.removeItem(at: file)
+          try? self.files.removeItem(at: self.metaFile(file))
           return NSNull()
         }
       default:
@@ -61,7 +89,19 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     }
   }
 
-  private var status: [String: Any] { ["recording": started != nil, "points": count] }
+  private var status: [String: Any] {
+    var status: [String: Any] = ["recording": started != nil, "points": count]
+    if started != nil, let file = currentFile {
+      status["id"] = file.deletingPathExtension().lastPathComponent
+      if let meta = currentMeta {
+        if let route = meta.route { status["route"] = ["kind": route.kind, "ref": route.ref] }
+        if let title = meta.title { status["title"] = title }
+        if let end = meta.end { status["end"] = end }
+        status["loop"] = meta.loop
+      }
+    }
+    return status
+  }
 
   private func fail(_ result: FlutterResult, _ code: String) {
     result(FlutterError(code: code, message: nil, details: nil))
@@ -80,17 +120,18 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     return dir
   }
 
-  private func requestStart(_ reply: @escaping FlutterResult) {
+  private func requestStart(_ args: [String: Any], _ reply: @escaping FlutterResult) {
     guard started == nil, pendingStart == nil else {
       fail(reply, "busy")
       return
     }
+    pendingArgs = args
     switch locations.authorizationStatus {
     case .notDetermined:
       pendingStart = reply
       locations.requestWhenInUseAuthorization()
     case .authorizedAlways, .authorizedWhenInUse:
-      begin(reply)
+      begin(reply, args)
     default:
       fail(reply, "permission")
     }
@@ -101,7 +142,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     case .authorizedAlways, .authorizedWhenInUse:
       if let reply = pendingStart {
         pendingStart = nil
-        begin(reply)
+        begin(reply, pendingArgs)
       }
     case .notDetermined:
       break
@@ -114,19 +155,44 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     }
   }
 
-  private func begin(_ reply: FlutterResult) {
+  private func begin(_ reply: FlutterResult, _ args: [String: Any]) {
     guard locations.accuracyAuthorization == .fullAccuracy else {
       fail(reply, "accuracy")
       return
     }
     do {
-      let file = try directory().appendingPathComponent(UUID().uuidString + ".jsonl")
-      // Excluded from backup; this class still allows appending once the phone locks.
-      try Data().write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
-      currentFile = file
+      if let id = args["id"] as? String {
+        // Resume: append to the same file, after the fixes it already has.
+        let file = try savedFile(id: id)
+        guard let meta = try? readMeta(file), !meta.completed else {
+          fail(reply, "resume")
+          return
+        }
+        let saved = try fixes(in: file)
+        currentFile = file
+        currentMeta = meta
+        lastTime = saved.last?.time
+        count = saved.count
+      } else {
+        let file = try directory().appendingPathComponent(UUID().uuidString + ".jsonl")
+        // Excluded from backup; this class still allows appending once the phone locks.
+        try Data().write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        let route = args["route"] as? [String: Any]
+        let meta = Meta(
+          route: (route?["kind"] as? String).map { Meta.Route(kind: $0, ref: route?["ref"] as? String ?? "") },
+          title: args["title"] as? String,
+          end: (args["end"] as? [NSNumber])?.map(\.doubleValue),
+          loop: args["loop"] as? Bool ?? false,
+          completed: false,
+          created: Date()
+        )
+        try writeMeta(meta, for: file)
+        currentFile = file
+        currentMeta = meta
+        lastTime = nil
+        count = 0
+      }
       started = Date()
-      lastTime = nil
-      count = 0
       locations.allowsBackgroundLocationUpdates = true
       locations.startUpdatingLocation()
       reply(status)
@@ -135,12 +201,23 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     }
   }
 
-  private func stop(error: String? = nil) {
+  /// Ends capture; [completed] is the hiker's answer when they stop it themselves.
+  private func stop(error: String? = nil, completed: Bool = false) {
     locations.stopUpdatingLocation()
     locations.allowsBackgroundLocationUpdates = false
-    if error == nil, count == 0, let file = currentFile { try? files.removeItem(at: file) }
+    if let file = currentFile {
+      // A resumed recording already has points, so count is never 0 for it.
+      if error == nil, count == 0 {
+        try? files.removeItem(at: file)
+        try? files.removeItem(at: metaFile(file))
+      } else if error == nil, completed, var meta = currentMeta {
+        meta.completed = true
+        try? writeMeta(meta, for: file)
+      }
+    }
     started = nil
     currentFile = nil
+    currentMeta = nil
     var update = status
     if let error { update["error"] = error }
     channel.invokeMethod("changed", arguments: update)
@@ -164,7 +241,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
           ? location.altitude : nil
         let fix = Fix(
           lat: location.coordinate.latitude, lon: location.coordinate.longitude,
-          elevation: altitude, time: location.timestamp
+          elevation: altitude, speed: location.speed >= 0 ? location.speed : nil,
+          time: location.timestamp
         )
         batch.append(try encoder.encode(fix))
         batch.append(0x0A)
@@ -201,27 +279,65 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       .compactMap { try? decoder.decode(Fix.self, from: Data($0)) }
   }
 
+  private func metaFile(_ file: URL) -> URL {
+    file.deletingPathExtension().appendingPathExtension("json")
+  }
+
+  private func readMeta(_ file: URL) throws -> Meta {
+    try decoder.decode(Meta.self, from: Data(contentsOf: metaFile(file)))
+  }
+
+  private func writeMeta(_ meta: Meta, for file: URL) throws {
+    try encoder.encode(meta).write(
+      to: metaFile(file), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+    )
+  }
+
   private func list() throws -> [[String: Any]] {
     let urls = try files.contentsOfDirectory(at: directory(), includingPropertiesForKeys: nil)
     var rows: [[String: Any]] = []
     for file in urls where file.pathExtension == "jsonl" && file != currentFile {
       let points = try fixes(in: file)
       guard let first = points.first, let last = points.last else { continue }
-      rows.append([
+      // Recordings from before route metadata have no sidecar: they can't be resumed.
+      let meta = try? readMeta(file)
+      var row: [String: Any] = [
         "id": file.deletingPathExtension().lastPathComponent,
         "started": first.time.timeIntervalSince1970,
         "seconds": last.time.timeIntervalSince(first.time),
         "points": points.count,
-      ])
+        "completed": meta?.completed ?? true,
+      ]
+      if let route = meta?.route { row["route"] = ["kind": route.kind, "ref": route.ref] }
+      if let title = meta?.title { row["title"] = title }
+      rows.append(row)
     }
     return rows.sorted { ($0["started"] as? Double ?? 0) > ($1["started"] as? Double ?? 0) }
   }
 
-  private func savedFile(id: String?) throws -> URL {
+  private func recordingFile(id: String?) throws -> URL {
     guard let id, let uuid = UUID(uuidString: id) else { throw CocoaError(.fileReadInvalidFileName) }
-    let file = try directory().appendingPathComponent(uuid.uuidString + ".jsonl")
+    return try directory().appendingPathComponent(uuid.uuidString + ".jsonl")
+  }
+
+  /// A finished (not running) recording's file.
+  private func savedFile(id: String?) throws -> URL {
+    let file = try recordingFile(id: id)
     guard file != currentFile else { throw CocoaError(.fileReadNoPermission) }
     return file
+  }
+
+  /// Fixes from index [from] on, also of the running recording, for drawing as it grows.
+  private func points(id: String?, from: Int) throws -> [[String: Any]] {
+    let all = try fixes(in: recordingFile(id: id))
+    return all.dropFirst(max(0, from)).map { fix in
+      var row: [String: Any] = [
+        "lat": fix.lat, "lon": fix.lon, "time": fix.time.timeIntervalSince1970,
+      ]
+      if let elevation = fix.elevation { row["elevation"] = elevation }
+      if let speed = fix.speed { row["speed"] = speed }
+      return row
+    }
   }
 
   private func gpx(id: String?) throws -> FlutterStandardTypedData {

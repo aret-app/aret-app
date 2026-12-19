@@ -7,6 +7,8 @@ import 'package:aret/app/app.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
+import 'package:aret/features/recording/free_recording.dart';
+import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -51,6 +53,8 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPreferencesProvider.overrideWithValue(preferences),
+          // Shows what only recording phones have (the sync switch on Me)
+          freeRecordingSupportedProvider.overrideWithValue(true),
           dioProvider.overrideWithValue((FakeKratos()..signedIn = signedIn).api.dio()),
           sessionStoreProvider.overrideWithValue(
             MemorySessionStore()..token = signedIn ? 'token-1' : null,
@@ -67,6 +71,24 @@ void main() {
     atEverySize(location, (tester) => app(tester, location));
   }
   atEverySize('/me signed in', (tester) => app(tester, '/me', signedIn: true));
+
+  atEverySize('the stop dialog', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme(),
+        darkTheme: darkTheme(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => askCompleted(context, suggested: true),
+            child: const Text('Stop'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Stop'));
+    await tester.pumpAndSettle();
+    expect(find.text('Hike completed?'), findsOneWidget);
+  });
 
   atEverySize('a tour card in the panel', (tester) async {
     final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);

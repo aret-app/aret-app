@@ -12,8 +12,10 @@ import '../../app/save_file.dart';
 import '../map/route_flow.dart';
 import '../route/format.dart';
 import '../weather/time_format.dart';
+import 'breaks.dart';
 import 'free_recording.dart';
 import 'position.dart';
+import 'sync_consent.dart';
 
 String _errorMessage(BuildContext context, String? code) => switch (code) {
   'permission' => context.words(
@@ -28,6 +30,10 @@ String _errorMessage(BuildContext context, String? code) => switch (code) {
     'Could not save this GPS update. Check your available space.',
     'Impossibile salvare questo aggiornamento GPS. Controlla lo spazio disponibile.',
   ),
+  'resume' => context.words(
+    'This recording can no longer be resumed.',
+    'Questa registrazione non si può più riprendere.',
+  ),
   _ => context.words('GPS recording is unavailable.', 'La registrazione GPS non è disponibile.'),
 };
 
@@ -38,29 +44,109 @@ const startReachM = 200.0;
 void _tell(BuildContext context, String message) =>
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
 
-/// Starts or stops the native recorder and tells the hiker what happened.
-Future<void> _toggleRecording(
-  BuildContext context,
-  WidgetRef ref, {
-  required bool recording,
-}) async {
-  final recorder = ref.read(recordingProvider.notifier);
-  try {
-    if (recording) {
-      final saved = await recorder.stop();
-      if (!context.mounted) return;
-      _tell(
-        context,
-        saved == 0
-            ? context.words('No GPS points saved.', 'Nessun punto GPS salvato.')
-            : context.words(
-                'Saved on this iPhone. Open Activities to see it.',
-                'Salvata su questo iPhone. La trovi in Attività.',
-              ),
-      );
-    } else {
-      await recorder.start();
+/// Shows the recorder's errors (location revoked, storage full) as they happen, wherever [context]
+/// is: call from a screen's `build`.
+void listenToRecordingErrors(BuildContext context, WidgetRef ref) {
+  ref.listen(recordingProvider, (previous, next) {
+    if (next.error != null && previous?.error != next.error) {
+      _tell(context, _errorMessage(context, next.error));
     }
+  });
+}
+
+/// Asks once, at the first Start ever, whether recordings go to the account. False when the hiker
+/// closed the question without answering.
+Future<bool> _askSyncOnce(BuildContext context, WidgetRef ref) async {
+  if (ref.read(syncTracksProvider) != null) return true;
+  final sync = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text(
+        context.words('Save hikes to your account?', 'Salvare le escursioni sul tuo account?'),
+      ),
+      content: Text(
+        context.words(
+          'They sync automatically when there is signal.',
+          'Si sincronizzano automaticamente quando c’è segnale.',
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(context.words('No', 'No')),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(context.words('Yes', 'Sì')),
+        ),
+      ],
+    ),
+  );
+  if (sync == null) return false;
+  await ref.read(syncTracksProvider.notifier).set(sync);
+  return true;
+}
+
+/// Asks whether the hike is completed; [suggested] is the answer shown as the main action. Null
+/// when the hiker closed the dialog (keep recording).
+Future<bool?> askCompleted(BuildContext context, {required bool suggested}) => showDialog<bool>(
+  context: context,
+  builder: (context) {
+    Widget choice(bool completed, String label) => completed == suggested
+        ? FilledButton(onPressed: () => Navigator.pop(context, completed), child: Text(label))
+        : TextButton(onPressed: () => Navigator.pop(context, completed), child: Text(label));
+    return AlertDialog(
+      // Large text on a small phone
+      scrollable: true,
+      title: Text(context.words('Hike completed?', 'Escursione completata?')),
+      actions: [
+        choice(false, context.words('I’ll resume later', 'Riprendo più tardi')),
+        choice(true, context.words('Yes, completed', 'Sì, completata')),
+      ],
+    );
+  },
+);
+
+/// Starts (or resumes) the native recorder and tells the hiker when it fails.
+Future<void> _start(
+  BuildContext context,
+  WidgetRef ref,
+  Future<void> Function(FreeRecorder recorder) start,
+) async {
+  try {
+    await start(ref.read(recordingProvider.notifier));
+  } on PlatformException catch (error) {
+    if (context.mounted) _tell(context, _errorMessage(context, error.code));
+  } on MissingPluginException {
+    if (context.mounted) _tell(context, _errorMessage(context, null));
+  }
+}
+
+/// Asks whether the hike is completed (suggesting yes near the route's end), stops the recorder
+/// and tells the hiker what happened.
+Future<void> _stop(BuildContext context, WidgetRef ref) async {
+  final completed = await askCompleted(
+    context,
+    suggested: suggestCompleted(
+      ref.read(userPositionProvider),
+      ref.read(recordingProvider).end,
+      reachM: startReachM,
+    ),
+  );
+  if (completed == null || !context.mounted) return;
+  try {
+    final saved = await ref.read(recordingProvider.notifier).stop(completed: completed);
+    if (!context.mounted) return;
+    _tell(
+      context,
+      saved == 0
+          ? context.words('No GPS points saved.', 'Nessun punto GPS salvato.')
+          : context.words(
+              'Saved on this iPhone. Open Activities to see it.',
+              'Salvata su questo iPhone. La trovi in Attività.',
+            ),
+    );
   } on PlatformException catch (error) {
     if (context.mounted) _tell(context, _errorMessage(context, error.code));
   } on MissingPluginException {
@@ -72,13 +158,57 @@ String _stopLabel(BuildContext context, RecordingState status) => status.points 
     ? context.words('Stop · waiting for GPS', 'Ferma · in attesa del GPS')
     : context.words('Stop · ${status.points} points', 'Ferma · ${status.points} punti');
 
-/// In a route's panel: starts recording once the hiker is within [startReachM] of the [route],
-/// anywhere along it; until then it shows how far the route is. While recording it stops it.
-class StartRecordingButton extends ConsumerStatefulWidget {
-  const StartRecordingButton({super.key, required this.route});
+/// Stops the running recording, after asking whether the hike is completed.
+class StopRecordingButton extends ConsumerStatefulWidget {
+  const StopRecordingButton({super.key});
 
-  /// The route's lines.
-  final List<List<LatLng>> route;
+  @override
+  ConsumerState<StopRecordingButton> createState() => _StopRecordingButtonState();
+}
+
+class _StopRecordingButtonState extends ConsumerState<StopRecordingButton> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: FilledButton.icon(
+      onPressed: _busy
+          ? null
+          : () async {
+              setState(() => _busy = true);
+              await _stop(context, ref);
+              if (mounted) setState(() => _busy = false);
+            },
+      icon: const Icon(Icons.stop),
+      label: Text(_stopLabel(context, ref.watch(recordingProvider))),
+    ),
+  );
+}
+
+/// In a route's panel: starts recording once the hiker is within [startReachM] of the route's
+/// [lines], anywhere along it, or resumes the route's recording the hiker stopped to finish later;
+/// until then it shows how far the route is. While recording it stops it.
+class StartRecordingButton extends ConsumerStatefulWidget {
+  const StartRecordingButton({
+    super.key,
+    required this.lines,
+    required this.route,
+    required this.title,
+    this.loop = false,
+  });
+
+  /// The route's lines, in walking order.
+  final List<List<LatLng>> lines;
+
+  /// Which route this is, kept with the recording.
+  final RecordingRoute route;
+
+  /// The route's title, kept with the recording.
+  final String title;
+
+  /// Whether the hike ends where it started (a loop or an out-and-back): else at the last point.
+  final bool loop;
 
   @override
   ConsumerState<StartRecordingButton> createState() => _StartRecordingButtonState();
@@ -87,78 +217,106 @@ class StartRecordingButton extends ConsumerStatefulWidget {
 class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
   bool _busy = false;
 
-  Future<void> _toggle(bool recording) async {
+  Future<void> _begin(LocalRecording? resume) async {
     setState(() => _busy = true);
-    await _toggleRecording(context, ref, recording: recording);
+    if (await _askSyncOnce(context, ref) && mounted) {
+      final lines = widget.lines.where((line) => line.isNotEmpty);
+      await _start(
+        context,
+        ref,
+        (recorder) => resume != null
+            ? recorder.start(resume: resume.id)
+            : recorder.start(
+                route: widget.route,
+                title: widget.title,
+                end: lines.isEmpty ? null : (widget.loop ? lines.first.first : lines.last.last),
+                loop: widget.loop,
+              ),
+      );
+    }
     if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) {
     if (!ref.watch(freeRecordingSupportedProvider)) return const SizedBox.shrink();
-    final status = ref.watch(recordingProvider);
-    final Widget button;
-    if (status.recording) {
-      button = FilledButton.icon(
-        onPressed: _busy ? null : () => _toggle(true),
-        icon: const Icon(Icons.stop),
-        label: Text(_stopLabel(context, status)),
-      );
-    } else {
-      final here = ref.watch(userPositionProvider);
-      final away = here == null ? null : metresToRoute(here, widget.route);
-      final atStart = away != null && away <= startReachM;
-      button = FilledButton.icon(
-        onPressed: atStart && !_busy ? () => _toggle(false) : null,
-        icon: const Icon(Icons.fiber_manual_record),
+    if (ref.watch(recordingProvider.select((status) => status.recording))) {
+      return const StopRecordingButton();
+    }
+    final resume = ref.watch(resumableRecordingProvider(widget.route));
+    final here = ref.watch(userPositionProvider);
+    final away = here == null ? null : metresToRoute(here, widget.lines);
+    final atRoute = away != null && away <= startReachM;
+    return SizedBox(
+      width: double.infinity,
+      child: FilledButton.icon(
+        onPressed: atRoute && !_busy ? () => _begin(resume) : null,
+        icon: Icon(resume == null ? Icons.fiber_manual_record : Icons.play_arrow),
         label: Text(switch (away) {
+          null when resume != null => context.words(
+            'Resume · waiting for position',
+            'Riprendi · in attesa della posizione',
+          ),
           null => context.words(
             'Start · waiting for position',
             'Inizia · in attesa della posizione',
           ),
-          _ when atStart => context.words('Start', 'Inizia'),
+          _ when atRoute =>
+            resume == null ? context.words('Start', 'Inizia') : context.words('Resume', 'Riprendi'),
           final metres => context.words(
             'Go to the route · ${km(metres, italian: false)}',
             'Avvicinati al percorso · ${km(metres, italian: true)}',
           ),
         }),
-      );
-    }
-    return SizedBox(width: double.infinity, child: button);
+      ),
+    );
   }
 }
 
-/// On the map while a recording runs, so it can be stopped with no route panel open.
-class RecordingStopBar extends ConsumerStatefulWidget {
-  const RecordingStopBar({super.key});
+/// The number and total time of the breaks in recording [id], once its fixes are read.
+class _BreaksText extends ConsumerWidget {
+  const _BreaksText({required this.id});
+
+  final String id;
 
   @override
-  ConsumerState<RecordingStopBar> createState() => _RecordingStopBarState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fixes = ref.watch(recordedFixesProvider(id));
+    if (fixes.isEmpty) return const SizedBox.shrink();
+    final breaks = findBreaks(fixes);
+    final minutes = breaksTotal(breaks, fixes.last.time).inMinutes;
+    return Text(switch (breaks.length) {
+      0 => context.words('No breaks', 'Nessuna sosta'),
+      1 => context.words('1 break · $minutes min', '1 sosta · $minutes min'),
+      final n => context.words('$n breaks · $minutes min', '$n soste · $minutes min'),
+    });
+  }
 }
 
-class _RecordingStopBarState extends ConsumerState<RecordingStopBar> {
-  bool _busy = false;
+/// The running recording, at the top of Activities, with its stop button.
+class _CurrentRecording extends ConsumerWidget {
+  const _CurrentRecording();
 
   @override
-  Widget build(BuildContext context) {
-    if (!ref.watch(freeRecordingSupportedProvider)) return const SizedBox.shrink();
-    ref.listen(recordingProvider, (previous, next) {
-      if (next.error != null && previous?.error != next.error) {
-        _tell(context, _errorMessage(context, next.error));
-      }
-    });
+  Widget build(BuildContext context, WidgetRef ref) {
     final status = ref.watch(recordingProvider);
     if (!status.recording) return const SizedBox.shrink();
-    return FilledButton.icon(
-      onPressed: _busy
-          ? null
-          : () async {
-              setState(() => _busy = true);
-              await _toggleRecording(context, ref, recording: true);
-              if (mounted) setState(() => _busy = false);
-            },
-      icon: const Icon(Icons.stop),
-      label: Text(_stopLabel(context, status)),
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              status.title ?? context.words('Recording', 'Registrazione in corso'),
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            if (status.id case final id?) _BreaksText(id: id),
+            const SizedBox(height: 8),
+            const StopRecordingButton(),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -229,6 +387,7 @@ class LocalRecordingsPanel extends ConsumerWidget {
           ),
         ),
         const SizedBox(height: 8),
+        const _CurrentRecording(),
         switch (ref.watch(localRecordingsProvider)) {
           AsyncData(:final value) when value.isEmpty => Text(
             context.words(
@@ -242,12 +401,25 @@ class LocalRecordingsPanel extends ConsumerWidget {
               for (final item in value)
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(dayAndClock(item.started, italian: context.italian)),
-                  subtitle: Text(
-                    context.words(
-                      '${item.points} GPS points · ${item.elapsed.inMinutes} min',
-                      '${item.points} punti GPS · ${item.elapsed.inMinutes} min',
-                    ),
+                  title: Text(item.title ?? dayAndClock(item.started, italian: context.italian)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (!item.completed)
+                        Text(
+                          context.words('To resume', 'Da riprendere'),
+                          style: TextStyle(color: Theme.of(context).colorScheme.primary),
+                        ),
+                      Text(
+                        [
+                          if (item.title != null)
+                            dayAndClock(item.started, italian: context.italian),
+                          context.words('${item.points} GPS points', '${item.points} punti GPS'),
+                          '${item.elapsed.inMinutes} min',
+                        ].join(' · '),
+                      ),
+                      _BreaksText(id: item.id),
+                    ],
                   ),
                   trailing: PopupMenuButton<String>(
                     tooltip: context.words('Recording actions', 'Azioni registrazione'),

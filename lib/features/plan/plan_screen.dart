@@ -15,6 +15,7 @@ import '../map/compass_button.dart';
 import '../map/layers_button.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
+import '../recording/free_recording.dart';
 import '../recording/recording_widgets.dart';
 import '../route/credit.dart';
 import '../route/format.dart';
@@ -25,6 +26,9 @@ import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
+
+/// How a planned route is kept with its recording: plans have no id yet, so all plans share one.
+const RecordingRoute planRecording = (kind: 'plan', ref: '');
 
 /// The plan section.
 class PlanScreen extends ConsumerStatefulWidget {
@@ -82,6 +86,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           final route? => RouteView.fromPlan(route, title: planned.title).lines,
           null => null,
         },
+        recordingRoute: planned.route?.value == null ? null : planRecording,
         onReady: (layers) {
           _layers = layers;
           _draw(ref.read(plannerProvider));
@@ -306,7 +311,10 @@ class _PlannerPanel extends ConsumerWidget {
                   onMark: onMark,
                   onGpx: () => _gpx(context, ref, title),
                   action: StartRecordingButton(
-                    route: RouteView.fromPlan(value.route, title: title).lines,
+                    lines: RouteView.fromPlan(value.route, title: title).lines,
+                    route: planRecording,
+                    title: title,
+                    loop: state.roundTrip,
                   ),
                   weather: RainAlongTheWay(
                     // A new route starts a new check

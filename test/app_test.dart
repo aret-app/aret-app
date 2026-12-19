@@ -3,6 +3,7 @@ import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/router.dart';
 import 'package:aret/features/account/account.dart';
+import 'package:aret/features/recording/free_recording.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -19,6 +20,7 @@ Future<void> pumpApp(
   String location = '/me',
   FakeKratos? kratos,
   bool closedBeta = false,
+  bool canRecord = false,
 }) async {
   SharedPreferences.setMockInitialValues(saved);
   final preferences = await SharedPreferences.getInstance();
@@ -34,6 +36,7 @@ Future<void> pumpApp(
           AppConfig(flavor: flavor, apiBaseUrl: AppConfig.localStack, closedBeta: closedBeta),
         ),
         sharedPreferencesProvider.overrideWithValue(preferences),
+        freeRecordingSupportedProvider.overrideWithValue(canRecord),
         // A fake Kratos and no secure storage: no network or plugins in tests
         dioProvider.overrideWithValue(((kratos ?? FakeKratos())..signedIn = signedIn).api.dio()),
         sessionStoreProvider.overrideWithValue(
@@ -64,6 +67,19 @@ void main() {
     expect(find.textContaining('Backend:'), findsNothing);
     expect(find.text('Developer tools'), findsNothing);
     expect(find.text('No calls yet.'), findsNothing);
+  });
+
+  testWidgets('Me switches saving hikes to the account, on phones that record', (tester) async {
+    await pumpApp(tester);
+    expect(find.text('Save hikes to your account'), findsNothing);
+    await pumpApp(tester, canRecord: true, saved: {'recording.sync': false});
+    final toggle = find.widgetWithText(SwitchListTile, 'Save hikes to your account');
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getBool('recording.sync'), isTrue);
   });
 
   testWidgets('has the four sections', (tester) async {

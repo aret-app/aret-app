@@ -1,21 +1,29 @@
+import 'package:aret/app/settings_store.dart';
+import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
+import 'package:aret/features/recording/sync_consent.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 const _channel = MethodChannel('app.aret/free_recording');
 
-/// A 4 km route going east, a spot ~111 m from its middle (2 km from its start: recording may begin
-/// anywhere along it), and one ~3.3 km away.
+/// A 4 km route going east, a spot ~111 m from its middle (2 km from its end: recording may begin
+/// anywhere along it), one ~111 m from its end, and one ~3.3 km away.
 const _route = [
   [LatLng(44.0, 10.0), LatLng(44.0, 10.05)],
 ];
 const _near = LatLng(44.001, 10.025);
+const _nearEnd = LatLng(44.001, 10.05);
 const _far = LatLng(44.03, 10.025);
+const RecordingRoute _id = (kind: 'route', ref: '42');
+
+const _button = StartRecordingButton(lines: _route, route: _id, title: 'Sentiero 42');
 
 /// Puts the phone at [at], as the map would.
 void _standAt(WidgetTester tester, LatLng at) =>
@@ -23,13 +31,7 @@ void _standAt(WidgetTester tester, LatLng at) =>
         .read(userPositionProvider.notifier)
         .update(at);
 
-const _controls = Column(
-  children: [
-    StartRecordingButton(route: _route),
-    RecordingStopBar(),
-    LocalRecordingsPanel(),
-  ],
-);
+const _controls = Column(children: [_button, LocalRecordingsPanel()]);
 
 Future<void> _nativeEvent(Map<String, Object> status) async {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -40,91 +42,225 @@ Future<void> _nativeEvent(Map<String, Object> status) async {
   );
 }
 
+/// Two fixes 10 m apart, 5 minutes between them: one break.
+final _fixesWithBreak = [
+  {'lat': 44.0, 'lon': 10.0, 'time': 1700000000.0, 'speed': 1.2},
+  {'lat': 44.00009, 'lon': 10.0, 'time': 1700000300.0},
+];
+
+/// The native recorder: answers like the iOS side and records the calls.
+class _FakeRecorder {
+  final calls = <MethodCall>[];
+  bool recording = false;
+  final saved = <Map<String, Object>>[];
+
+  Map<String, Object> get status => {
+    'recording': recording,
+    'points': recording ? 2 : 0,
+    if (recording) ...{
+      'id': 'run',
+      'route': {'kind': 'route', 'ref': '42'},
+      'title': 'Sentiero 42',
+      'end': [10.05, 44.0],
+      'loop': false,
+    },
+  };
+
+  Future<Object?> handle(MethodCall call) async {
+    calls.add(call);
+    switch (call.method) {
+      case 'status':
+        return status;
+      case 'start':
+        recording = true;
+        return status;
+      case 'stop':
+        final completed = (call.arguments as Map)['completed'] as bool;
+        recording = false;
+        saved.add({
+          'id': 'done',
+          'started': 1700000000.0,
+          'seconds': 300.0,
+          'points': 2,
+          'completed': completed,
+          'route': {'kind': 'route', 'ref': '42'},
+          'title': 'Sentiero 42',
+        });
+        return 2;
+      case 'list':
+        return saved;
+      case 'points':
+        return _fixesWithBreak.skip((call.arguments as Map)['from'] as int).toList();
+      default:
+        throw StateError(call.method);
+    }
+  }
+
+  Iterable<MethodCall> named(String method) => calls.where((call) => call.method == method);
+}
+
 void main() {
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
   });
 
-  void mockRecorder(Future<Object?> Function(MethodCall) handle) {
+  _FakeRecorder mockRecorder([_FakeRecorder? fake]) {
+    final recorder = fake ?? _FakeRecorder();
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(_channel, handle);
+    messenger.setMockMethodCallHandler(_channel, recorder.handle);
     addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    return recorder;
   }
 
-  Widget app(Widget child, {bool supported = true}) => ProviderScope(
-    overrides: [freeRecordingSupportedProvider.overrideWithValue(supported)],
-    child: MaterialApp(home: Scaffold(body: child)),
-  );
+  Future<Widget> app(
+    Widget child, {
+    bool supported = true,
+    Map<String, Object> saved = const {'recording.sync': false},
+  }) async {
+    SharedPreferences.setMockInitialValues(saved);
+    final preferences = await SharedPreferences.getInstance();
+    return ProviderScope(
+      overrides: [
+        freeRecordingSupportedProvider.overrideWithValue(supported),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+      ],
+      child: MaterialApp(
+        home: Scaffold(body: SingleChildScrollView(child: child)),
+      ),
+    );
+  }
 
-  testWidgets('starts only at the route start; saved-point updates, stop and local activities', (
+  testWidgets('starts only along the route, with the route kept; Activities shows it running', (
     tester,
   ) async {
-    var saved = false;
-    final calls = <String>[];
-    mockRecorder((call) async {
-      calls.add(call.method);
-      expect(call.arguments, isNull);
-      return switch (call.method) {
-        'status' => {'recording': false, 'points': 0},
-        'start' => {'recording': true, 'points': 0},
-        'stop' => () {
-          saved = true;
-          return 2;
-        }(),
-        'list' => [
-          if (saved) {'id': 'test', 'started': 1700000000.0, 'seconds': 60.0, 'points': 2},
-        ],
-        _ => throw StateError(call.method),
-      };
-    });
-    await tester.pumpWidget(app(_controls));
+    final recorder = mockRecorder();
+    await tester.pumpWidget(await app(_controls));
     await tester.pumpAndSettle();
     expect(find.text('Open a route and tap Start when you are on it.'), findsOneWidget);
     // No position yet, then too far: the button is there but disabled
     expect(find.text('Start · waiting for position'), findsOneWidget);
     _standAt(tester, _far);
     await tester.pumpAndSettle();
-    expect(find.text('Go to the route · 3.3 km'), findsOneWidget);
     await tester.tap(find.text('Go to the route · 3.3 km'));
     await tester.pumpAndSettle();
-    expect(calls, isNot(contains('start')));
-    // At the start
+    expect(recorder.named('start'), isEmpty);
     _standAt(tester, _near);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
-    // The panel's button and the map's stop bar
-    expect(find.text('Stop · waiting for GPS'), findsNWidgets(2));
-    await _nativeEvent({'recording': true, 'points': 2});
-    await tester.pumpAndSettle();
+    expect(recorder.named('start').single.arguments, {
+      'route': {'kind': 'route', 'ref': '42'},
+      'title': 'Sentiero 42',
+      // LatLng normalises longitudes, with rounding noise
+      'end': [closeTo(10.05, 1e-9), 44.0],
+      'loop': false,
+    });
+    // The panel's button and Activities' current recording
     expect(find.text('Stop · 2 points'), findsNWidgets(2));
+    expect(find.text('Sentiero 42'), findsOneWidget);
+    expect(find.text('1 break · 5 min'), findsOneWidget);
+    // Read incrementally: the second update asks only for what is new
+    await _nativeEvent({...recorder.status, 'points': 3});
+    await tester.pumpAndSettle();
+    expect(find.text('Stop · 3 points'), findsNWidgets(2));
+    expect(recorder.named('points').map((call) => (call.arguments as Map)['from']), [0, 2]);
+  });
+
+  testWidgets('stopping asks if the hike is completed, suggesting it near the end', (tester) async {
+    final recorder = mockRecorder(_FakeRecorder()..recording = true);
+    await tester.pumpWidget(await app(_controls));
+    await tester.pumpAndSettle();
+    // Halfway: "resume later" is the main action; closing the dialog keeps recording
+    _standAt(tester, _near);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop · 2 points').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Hike completed?'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'I’ll resume later'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Yes, completed'), findsOneWidget);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(recorder.named('stop'), isEmpty);
+    // At the end: "completed" is the main action
+    _standAt(tester, _nearEnd);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Stop · 2 points').last);
     await tester.pumpAndSettle();
-    await _nativeEvent({'recording': false, 'points': 2});
+    expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
+    await tester.tap(find.text('Yes, completed'));
     await tester.pumpAndSettle();
+    expect(recorder.named('stop').single.arguments, {'completed': true});
     expect(find.text('Start'), findsOneWidget);
-    expect(find.text('Stop · 2 points'), findsNothing);
-    expect(calls, containsAllInOrder(['start', 'stop', 'list']));
-    final container = ProviderScope.containerOf(tester.element(find.byType(LocalRecordingsPanel)));
-    final recordings = container.read(localRecordingsProvider);
-    expect(recordings.value?.single.points, 2, reason: '$recordings; calls: $calls');
-    expect(recordings.value?.single.elapsed, const Duration(minutes: 1));
-    // Riverpod's refreshed value and its resulting widget rebuild can land in different frames.
-    await tester.pump();
+    expect(find.text('To resume'), findsNothing);
+    expect(find.textContaining('2 GPS points · 5 min'), findsOneWidget);
+    expect(find.text('1 break · 5 min'), findsOneWidget);
+  });
+
+  testWidgets('a hike stopped to resume later reads Resume and continues the same recording', (
+    tester,
+  ) async {
+    final recorder = mockRecorder(_FakeRecorder()..recording = true);
+    await tester.pumpWidget(await app(_controls));
     await tester.pumpAndSettle();
-    expect(
-      find.text('2 GPS points · 1 min'),
-      findsOneWidget,
-      reason: tester.widgetList<Text>(find.byType(Text)).map((text) => text.data).join(' | '),
-    );
+    _standAt(tester, _near);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop · 2 points').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('I’ll resume later'));
+    await tester.pumpAndSettle();
+    expect(recorder.named('stop').single.arguments, {'completed': false});
+    expect(find.text('To resume'), findsOneWidget);
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    expect(recorder.named('start').single.arguments, {'id': 'done'});
+  });
+
+  testWidgets('the first Start asks once whether to save hikes to the account', (tester) async {
+    final recorder = mockRecorder();
+    await tester.pumpWidget(await app(_button, saved: {}));
+    await tester.pumpAndSettle();
+    _standAt(tester, _near);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save hikes to your account?'), findsOneWidget);
+    expect(recorder.named('start'), isEmpty);
+    await tester.tap(find.text('Yes'));
+    await tester.pumpAndSettle();
+    expect(recorder.named('start'), hasLength(1));
+    final container = ProviderScope.containerOf(tester.element(find.byType(StartRecordingButton)));
+    expect(container.read(syncTracksProvider), isTrue);
+    expect(container.read(sharedPreferencesProvider).getBool('recording.sync'), isTrue);
+    // Asked once: the next Start goes straight on
+    await tester.tap(find.text('Stop · 2 points'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Yes, completed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save hikes to your account?'), findsNothing);
+    expect(recorder.named('start'), hasLength(2));
+  });
+
+  testWidgets('the map has no stop button while recording: stopping is in the panels', (
+    tester,
+  ) async {
+    mockRecorder(_FakeRecorder()..recording = true);
+    await tester.pumpWidget(await app(const SizedBox(height: 800, child: MapScreen())));
+    await tester.pump();
+    await tester.pump();
+    expect(find.text('Search for a destination'), findsOneWidget);
+    expect(find.textContaining('Stop'), findsNothing);
   });
 
   testWidgets('permission denial leaves recording off and explains how to recover', (tester) async {
-    mockRecorder((call) async {
+    final recorder = mockRecorder();
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(_channel, (call) async {
       if (call.method == 'start') throw PlatformException(code: 'permission');
-      return {'recording': false, 'points': 0};
+      return recorder.handle(call);
     });
-    await tester.pumpWidget(app(const StartRecordingButton(route: _route)));
+    await tester.pumpWidget(await app(_button));
     await tester.pumpAndSettle();
     _standAt(tester, _near);
     await tester.pumpAndSettle();
@@ -137,8 +273,13 @@ void main() {
   testWidgets('unsupported platforms neither expose controls nor call the native channel', (
     tester,
   ) async {
-    mockRecorder((call) async => throw StateError('Unexpected method: ${call.method}'));
-    await tester.pumpWidget(app(_controls, supported: false));
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      _channel,
+      (call) async => throw StateError('Unexpected method: ${call.method}'),
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    await tester.pumpWidget(await app(_controls, supported: false));
     await tester.pumpAndSettle();
     expect(find.textContaining('Start'), findsNothing);
     expect(find.textContaining('Stop'), findsNothing);

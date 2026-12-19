@@ -14,6 +14,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../account/account.dart';
+import '../recording/breaks.dart';
+import '../recording/free_recording.dart';
 import '../recording/position.dart';
 import '../weather/radar.dart';
 import 'map_layers.dart';
@@ -43,7 +45,14 @@ const _frame = Duration(milliseconds: 66);
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]).
 class AretMap extends ConsumerStatefulWidget {
-  const AretMap({super.key, required this.onReady, this.onTap, this.flow, this.bearing});
+  const AretMap({
+    super.key,
+    required this.onReady,
+    this.onTap,
+    this.flow,
+    this.bearing,
+    this.recordingRoute,
+  });
 
   final ValueChanged<RouteLayers> onReady;
 
@@ -56,6 +65,10 @@ class AretMap extends ConsumerStatefulWidget {
   /// Kept up to date with the map's rotation, for our own compass ([CompassButton]).
   final ValueNotifier<double>? bearing;
 
+  /// The selected route: its recording to resume is drawn dotted. A running recording is always
+  /// drawn.
+  final RecordingRoute? recordingRoute;
+
   @override
   ConsumerState<AretMap> createState() => _AretMapState();
 }
@@ -63,6 +76,9 @@ class AretMap extends ConsumerStatefulWidget {
 class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStateMixin {
   RouteLayers? _layers;
   MapLibreMapController? _map;
+
+  /// The recorded fixes drawn last.
+  List<RecordedFix> _recording = const [];
   FlowPath? _path;
   double _zoom = 9;
   bool _moving = false;
@@ -126,6 +142,13 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     } finally {
       _drawing = false;
     }
+  }
+
+  Future<void> _showRecording() async {
+    await _layers?.showRecording(
+      [for (final fix in _recording) fix.position],
+      [for (final stop in findBreaks(_recording)) stop.position],
+    );
   }
 
   /// Shows or hides the relief and the pre-built routes.
@@ -223,6 +246,14 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
     ref.listen(radarProvider, _queueRadar);
+    final shown = ref.watch(shownRecordingProvider(widget.recordingRoute));
+    final recording = shown == null
+        ? const <RecordedFix>[]
+        : ref.watch(recordedFixesProvider(shown));
+    if (!identical(recording, _recording)) {
+      _recording = recording;
+      _showRecording();
+    }
     // Reduced motion (an accessibility setting): no travelling dots
     final still = MediaQuery.disableAnimationsOf(context);
     if (still && _ticker.isActive) {
@@ -257,6 +288,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         await layers.install();
         // Switches set before this map existed (e.g. the radar turned on in another section)
         await _applyLayers(ref.read(mapLayersProvider));
+        await _showRecording();
         _queueRadar(null, ref.read(radarProvider));
         widget.onReady(layers);
       },
