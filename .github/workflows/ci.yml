@@ -15,11 +15,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
-        with:
-          flutter-version: 3.50.1
-          channel: stable
-          cache: true
+      # Flutter's official archive, checked against the checksum written here: no third-party action
+      # (subosito/flutter-action uses actions/cache by tag, which the organization's "pinned to a
+      # commit" rule refuses). To upgrade: version and sha256 from
+      # https://storage.googleapis.com/flutter_infra_release/releases/releases_linux.json
+      - name: Flutter 3.50.1 (official archive, checksum verified)
+        env:
+          ARCHIVE: stable/linux/flutter_linux_3.50.1-stable.tar.xz
+          SHA256: 4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/flutter.tar.xz" \
+            "https://storage.googleapis.com/flutter_infra_release/releases/$ARCHIVE"
+          echo "$SHA256  $RUNNER_TEMP/flutter.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
       # The generated client matches api/aret.json (run tool/update_api.sh after changing it)
       - run: dart run swagger_parser --check
