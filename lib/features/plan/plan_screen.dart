@@ -15,6 +15,7 @@ import '../map/compass_button.dart';
 import '../map/layers_button.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
+import '../recording/recording_widgets.dart';
 import '../route/credit.dart';
 import '../route/format.dart';
 import '../route/grades.dart';
@@ -300,6 +301,10 @@ class _PlannerPanel extends ConsumerWidget {
                   credit: routeCredit(value.data, italian: context.italian),
                   onMark: onMark,
                   onGpx: () => _gpx(context, ref, title),
+                  action: switch (RouteView.fromPlan(value.route, title: title).positions) {
+                    [final start, ...] => StartRecordingButton(start: start),
+                    _ => null,
+                  },
                   weather: RainAlongTheWay(
                     // A new route starts a new check
                     key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),

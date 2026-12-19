@@ -72,7 +72,7 @@
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>ARET uses your location to save a route on this iPhone when you tap Record, even while the screen is locked.</string>
+	<string>ARET uses your location to show where you are on the map and, when you start a route, to record it on this iPhone, even while the screen is locked.</string>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>location</string>

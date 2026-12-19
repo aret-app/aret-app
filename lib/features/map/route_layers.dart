@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart' show Offset, Rect, ValueChanged;
 
+import 'peak_tap.dart';
 import 'prebuilt_route.dart';
 
 /// One colour per tour in a list (as in the backend's test console); a selected route has one colour.
@@ -238,6 +239,20 @@ class RouteLayers {
       null,
     );
     return firstPrebuiltRoute(features);
+  }
+
+  /// The basemap peak whose label is at [point] (logical pixels), or null.
+  Future<TappedPeak?> peakAt(math.Point<double> point) async {
+    final features = await map.queryRenderedFeaturesInRect(
+      Rect.fromCenter(
+        center: Offset(point.x, point.y),
+        width: 2 * _tapRadius,
+        height: 2 * _tapRadius,
+      ),
+      const ['peaks'],
+      null,
+    );
+    return peakFromFeatures(features);
   }
 
   /// Highlights the pre-built route [osmId] (null: none).

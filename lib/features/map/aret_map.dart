@@ -14,15 +14,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/providers.dart';
 import '../account/account.dart';
+import '../recording/position.dart';
 import '../weather/radar.dart';
 import 'map_layers.dart';
 import 'route_flow.dart';
 import 'route_layers.dart';
 import 'web_tiles_stub.dart' if (dart.library.js_interop) 'web_tiles.dart';
 
-/// The map style: the basemap, TINITALY relief and the pre-built routes, all tiles from our API
-/// (`{api}` in the file is replaced by its address), and the pilot region's outline, where the routes
-/// are.
+/// The map style: the basemap, TINITALY relief and the pre-built routes of all of Italy, all tiles
+/// from our API (`{api}` in the file is replaced by its address).
 const mapStyle = 'assets/map/style.json';
 
 /// What the map shows before the style's tiles can carry the login.
@@ -239,6 +239,10 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       trackCameraPosition: true,
       // Our own compass sits under the layers button: the built-in one is in the same corner
       compassEnabled: false,
+      // Phones show where the hiker is; the route panel needs it to start a recording at the start
+      myLocationEnabled: !kIsWeb,
+      onUserLocationUpdated: (location) =>
+          ref.read(userPositionProvider.notifier).update(location.position),
       onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;

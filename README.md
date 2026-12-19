@@ -7,7 +7,7 @@ the [Aret backend](https://github.com/aret-app/aret-backend) through its gateway
 ## Builds: dev and prod
 | Build | Name | Backend | Config |
 |---|---|---|---|
-| **dev** | "Aret Dev", with a DEV ribbon | Local stack `http://127.0.0.1:8080`, changeable in **Me → Developer tools** (e.g. the beta server, or this Mac's address from a phone) | `config/dev.json` |
+| **dev** | "Aret Dev", with a DEV ribbon | The production server `https://api.aret.dev`, changeable in **Me → Developer tools** (e.g. the local stack `http://127.0.0.1:8080`, or this Mac's address from a phone) | `config/dev.json` |
 | **prod** | "Aret" | The production API, `https://api.aret.dev`, in **closed beta** (`ARET_CLOSED_BETA`): no sign-up and no password recovery by email, as the team creates testers' accounts (aret-backend README, "Closed beta") | `config/prod.json` |
 
 Pass the config at build time: `--dart-define-from-file=config/dev.json`. Without it, a build is a dev
@@ -75,8 +75,8 @@ Free: a free Apple ID is enough to install on **your own** iPhone (the app stops
    ```
 6. First launch: *Untrusted Developer* → *Settings → General → VPN & Device Management* → your Apple ID →
    *Trust*, then run again. Allow **local network** when asked.
-7. The dev build starts on `127.0.0.1:8080`, which on a phone is the phone itself: a banner says the backend
-   can't be reached, with **Set address**. In **Me → Developer tools** → backend address
+7. The dev build starts on the production server. To test against the local stack instead: on a phone
+   `127.0.0.1` is the phone itself, so in **Me → Developer tools** → backend address
    `http://<your Mac's Wi-Fi address>:8090`
    (`ipconfig getifaddr en0`) → *Use this address* → *Check services*. Read emailed codes in Mailpit on the
    Mac (http://127.0.0.1:8025): the bridge doesn't open Mailpit to the phone.
