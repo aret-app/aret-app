@@ -23,7 +23,6 @@ import '../route/format.dart';
 import '../route/grades.dart';
 import '../route/route_card.dart';
 import '../route/route_view.dart';
-import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
@@ -118,7 +117,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         },
       ),
       // Relief, routes and the rain radar, as on the map section
-      bottom: ref.watch(radarProvider.select((radar) => radar.on)) ? const RadarBottomBar() : null,
+      bottom: const RadarBottomBar(),
       overlay: Stack(
         children: [
           SafeArea(

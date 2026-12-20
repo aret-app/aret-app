@@ -11,6 +11,8 @@ import 'map_layers.dart';
 /// A button opening the layer switches.
 class LayersButton extends ConsumerWidget {
   const LayersButton({super.key, this.floating = false});
+
+  /// Drawn as a glass button floating over the map (the map section), not a tonal one.
   final bool floating;
 
   @override
@@ -50,7 +52,7 @@ class LayersButton extends ConsumerWidget {
                   minimumSize: const Size.square(44),
                   fixedSize: const Size.square(44),
                 ),
-                icon: const LineIcon(Glyph.arrow),
+                icon: const LineIcon(Glyph.layers),
                 onPressed: () => menu.isOpen ? menu.close() : menu.open(),
               ),
             )

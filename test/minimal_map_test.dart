@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:aret/app/appearance.dart';
 import 'package:aret/app/config.dart';
+import 'package:aret/app/map_with_panel.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/map/base_colors.dart';
 import 'package:flutter/services.dart';
@@ -73,6 +74,9 @@ void main() {
         const Size(320, 568),
         const Size(332, 662),
         const Size(390, 844),
+        // Small phones in landscape: under the one breakpoint, so the bottom bar, not the rail
+        const Size(568, 320),
+        const Size(667, 375),
         const Size(844, 390),
         const Size(1100, 800),
       ]) {
@@ -86,6 +90,13 @@ void main() {
         expect(tester.getBottomLeft(find.text('Radar')).dy, lessThan(size.height - 34));
         for (final label in ['Mappa', 'Pianifica', 'Attività', 'Profilo']) {
           expect(find.text(label), findsOneWidget);
+        }
+        // The navigation switches at wideLayout, as the panels do (MapWithPanel)
+        final nav = tester.getRect(find.text('Profilo'));
+        if (size.width < wideLayout) {
+          expect(nav.top, greaterThan(size.height / 2), reason: 'bottom bar at $size');
+        } else {
+          expect(nav.left, lessThan(size.width / 4), reason: 'side rail at $size');
         }
       }
     });

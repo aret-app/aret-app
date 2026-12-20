@@ -5,10 +5,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 
+/// The light theme, in [palette]'s colours.
 ThemeData lightTheme([Palette palette = Palette.obsidian]) => _theme(false, palette);
+
+/// The dark theme, in [palette]'s colours.
 ThemeData darkTheme([Palette palette = Palette.obsidian]) => _theme(true, palette);
 
-// Kit order: background, card, text, secondary text, rule, glass, accent, on accent, selection.
+/// A palette's colours for one brightness, in the design kit's order: background, card, text,
+/// secondary text, rule, glass, accent, on accent, selection.
 class MinimalColors {
   const MinimalColors(
     this.background,
@@ -24,6 +28,7 @@ class MinimalColors {
   final Color background, surface, ink, muted, line, glass, action, actionInk, tint;
 }
 
+/// [palette]'s colours, dark or light.
 MinimalColors colorsFor(Palette palette, bool dark) => switch ((palette, dark)) {
   (Palette.obsidian, true) => const MinimalColors(
     Color(0xff101012),
@@ -174,8 +179,10 @@ ThemeData _theme(bool dark, Palette palette) {
   );
 }
 
+/// The translucent colour [Glass] surfaces take in this theme.
 class GlassTint extends ThemeExtension<GlassTint> {
   const GlassTint(this.color);
+
   final Color color;
   @override
   GlassTint copyWith({Color? color}) => GlassTint(color ?? this.color);

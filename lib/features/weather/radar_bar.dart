@@ -1,4 +1,5 @@
-/// The radar's bar at the bottom of the map: play, pick a frame, its time; details behind an (i).
+/// The radar at the bottom of the map: a button to open it, then a card to play it, pick a frame
+/// and see its time; the details behind "Legend ›".
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,22 +7,23 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../map/map_layers.dart';
 import 'radar.dart';
 import 'time_format.dart';
 
-/// A slim bar at the bottom of the map, like a weather app's timeline: play or pause, a slider over
-/// the frames, the frame's time, and an (i) with the details (product, legend, credit).
+/// The radar's card at the bottom of the map: its title and a close button, play or pause, a
+/// slider over the frames and the frame's time, the legend's colours, and a footer with the credit,
+/// the latest frame's time and "Legend ›" for the details (product, rates, licence).
 class RadarBar extends ConsumerWidget {
-  const RadarBar({super.key, this.minimal = false});
-  final bool minimal;
+  const RadarBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(radarProvider);
     final radar = ref.read(radarProvider.notifier);
-    final theme = Theme.of(context);
+    final scheme = Theme.of(context).colorScheme;
     final answer = state.answer;
     if (answer == null) return const SizedBox.shrink();
     final content = switch (answer) {
@@ -38,7 +40,7 @@ class RadarBar extends ConsumerWidget {
           Row(
             children: [
               IconButton(
-                color: minimal ? theme.colorScheme.primary : null,
+                color: scheme.primary,
                 // One picture can't be animated; the radar adds one every 5 minutes
                 tooltip: value.frames.length < 2
                     ? context.words(
@@ -66,13 +68,11 @@ class RadarBar extends ConsumerWidget {
               ),
               Text(
                 clock(value.frames[state.index].time),
-                style: minimal
-                    ? const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      )
-                    : theme.textTheme.titleSmall,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 14,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
               if (value.stale)
                 Padding(
@@ -81,43 +81,23 @@ class RadarBar extends ConsumerWidget {
                     Icons.warning_amber,
                     semanticLabel: context.words('Outdated radar', 'Radar non aggiornato'),
                     size: 18,
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              if (!minimal)
-                IconButton(
-                  tooltip: context.words('About the radar', 'Informazioni sul radar'),
-                  icon: const Icon(Icons.info_outline),
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    showDragHandle: true,
-                    builder: (_) => _RadarInfo(answer: value),
+                    color: scheme.error,
                   ),
                 ),
             ],
           ),
-          _LegendStrip(steps: value.legend, minimal: minimal),
-          if (minimal) _RadarFooter(answer: value),
+          _LegendStrip(steps: value.legend),
+          _RadarFooter(answer: value),
         ],
       ),
       AsyncError(:final error) => _Line(
-        leading: Icon(Icons.error_outline, color: theme.colorScheme.error),
+        leading: Icon(Icons.error_outline, color: scheme.error),
         text:
             '${context.words('Radar unavailable', 'Radar non disponibile')}: '
             '${describeApiError(error, italian: context.italian)}',
       ),
       _ => const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
     };
-    if (!minimal) {
-      return Material(
-        elevation: 3,
-        color: theme.colorScheme.surface,
-        borderRadius: BorderRadius.circular(16),
-        clipBehavior: Clip.antiAlias,
-        child: content,
-      );
-    }
-    final scheme = theme.colorScheme;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 5, 12, 6),
       decoration: BoxDecoration(
@@ -175,9 +155,13 @@ class RadarBar extends ConsumerWidget {
   }
 }
 
+/// The card's last line: the legend's ends, the credit and the latest frame's time, and "Legend ›"
+/// opening the details.
 class _RadarFooter extends StatelessWidget {
   const _RadarFooter({required this.answer});
+
   final RadarAnswer answer;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -192,7 +176,8 @@ class _RadarFooter extends StatelessWidget {
                 style: TextStyle(fontSize: 10, color: colors.onSurfaceVariant),
               ),
               Text(
-                '${answer.data.attribution} · ${context.words("latest frame", "ultimo frame")} ${clock(answer.frames.last.time)}',
+                '${answer.data.attribution} · ${context.words('latest frame', 'ultimo frame')} '
+                '${clock(answer.frames.last.time)}',
                 style: TextStyle(fontSize: 9, color: colors.onSurfaceVariant),
               ),
             ],
@@ -215,7 +200,7 @@ class _RadarFooter extends StatelessWidget {
   }
 }
 
-/// One short line in the bar.
+/// One short line in the card.
 class _Line extends StatelessWidget {
   const _Line({required this.leading, required this.text});
 
@@ -235,25 +220,24 @@ class _Line extends StatelessWidget {
   );
 }
 
-/// The legend's colours as a thin strip along the bar's bottom; the rates are in the (i).
+/// The legend's colours as a strip under the slider; the rates are behind "Legend ›".
 class _LegendStrip extends StatelessWidget {
-  const _LegendStrip({required this.steps, required this.minimal});
-  final bool minimal;
+  const _LegendStrip({required this.steps});
 
   final List<LegendStep> steps;
 
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: minimal ? 8 : 4,
+    height: 8,
     child: Row(
       children: [
         for (final step in steps)
           Expanded(
             child: Container(
-              margin: EdgeInsets.symmetric(horizontal: minimal ? 1 : 0),
+              margin: const EdgeInsets.symmetric(horizontal: 1),
               decoration: BoxDecoration(
                 color: RainLegend.colorOf(step),
-                borderRadius: BorderRadius.circular(minimal ? 2 : 0),
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
           ),
@@ -262,7 +246,7 @@ class _LegendStrip extends StatelessWidget {
   );
 }
 
-/// The radar's details behind the (i): what it is, how fresh, the legend and the credit.
+/// The radar's details behind "Legend ›": what it is, how fresh, the legend and the credit.
 class _RadarInfo extends StatelessWidget {
   const _RadarInfo({required this.answer});
 
@@ -312,7 +296,7 @@ class _RadarInfo extends StatelessWidget {
   }
 }
 
-/// The radar's colours with the rain rate (mm/h) from which each applies, from the backend's answer.
+/// The radar's colours with the rain rate (mm/h) from which each applies, as the backend sends them.
 class RainLegend extends StatelessWidget {
   const RainLegend({super.key, required this.steps});
 
@@ -378,26 +362,79 @@ class RainLegend extends StatelessWidget {
   }
 }
 
-/// The radar's bar along the bottom of the map, above the system's gesture area.
-class RadarBottomBar extends StatelessWidget {
-  const RadarBottomBar({super.key, this.minimal = false});
-  final bool minimal;
+/// The radar along the bottom of the map, above the system's gesture area: its card while it is
+/// on, else a button to open it. Every map screen shows it, so the radar looks the same everywhere.
+class RadarBottomBar extends ConsumerWidget {
+  const RadarBottomBar({super.key});
 
   @override
-  Widget build(BuildContext context) => SafeArea(
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(radarProvider.select((radar) => radar.on))) return const OpenRadar();
+    return SafeArea(
+      top: false,
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: 560,
+              maxHeight: MediaQuery.sizeOf(context).height * .48,
+            ),
+            child: const SingleChildScrollView(child: RadarBar()),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The always visible "Radar" button at the map's bottom right, turning the rain radar on (also in
+/// the layers menu).
+class OpenRadar extends ConsumerWidget {
+  const OpenRadar({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
     top: false,
     child: Align(
       alignment: Alignment.bottomCenter,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 560),
-          child: minimal
-              ? ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .48),
-                  child: const SingleChildScrollView(child: RadarBar(minimal: true)),
-                )
-              : const RadarBar(),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 582),
+        child: Align(
+          alignment: Alignment.bottomRight,
+          heightFactor: 1,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(13, 0, 13, 14),
+            child: Glass(
+              radius: 30,
+              child: Semantics(
+                button: true,
+                child: InkWell(
+                  onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.radar, size: 16),
+                        SizedBox(width: 6),
+                        Text(
+                          'Radar',
+                          style: TextStyle(
+                            fontSize: 12,
+                            letterSpacing: 0,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     ),

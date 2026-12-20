@@ -26,6 +26,8 @@ class PlaceSearchField extends ConsumerStatefulWidget {
 
   final ValueChanged<PlaceHit> onSelected;
   final String? hint;
+
+  /// Drawn as a glass bar floating over the map (the map section), not a Material search bar.
   final bool floating;
 
   /// Empty the field after a choice (e.g. when adding planner points).
@@ -131,11 +133,12 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                         decoration: InputDecoration.collapsed(
                           hintText: widget.hint,
                           filled: false,
+                          // A hint, not typed text: secondary colour, regular weight
                           hintStyle: TextStyle(
                             fontSize: 14,
                             letterSpacing: 0,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.normal,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ),
@@ -143,12 +146,15 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                     ValueListenableBuilder(
                       valueListenable: _query,
                       builder: (context, value, _) => value.text.isEmpty
-                          ? const Text(
-                              'ARET',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 1.53,
+                          // A decorative badge: nothing for screen readers
+                          ? const ExcludeSemantics(
+                              child: Text(
+                                'ARET',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 1.53,
+                                ),
                               ),
                             )
                           : IconButton(

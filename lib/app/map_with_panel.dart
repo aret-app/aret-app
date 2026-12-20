@@ -4,8 +4,9 @@ library;
 import 'package:material_ui/material_ui.dart';
 
 /// From this window width on, the app lays out for wide screens: a side rail instead of the bottom
-/// bar, and panels beside the map instead of a sheet over it. Phones in landscape count as wide,
-/// where a bottom sheet would leave almost no map.
+/// bar, and panels beside the map instead of a sheet over it. Most phones in landscape count as
+/// wide, where a bottom sheet would leave almost no map; smaller ones (568 or 667 px) keep the
+/// phone layout. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
 const wideLayout = 800.0;
 
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
@@ -20,7 +21,8 @@ class MapWithPanel extends StatelessWidget {
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
 
-  /// Controls above the bottom edge, kept accessible when a sheet is open.
+  /// Controls above the bottom edge, kept accessible when a sheet is open. Under a sheet they get
+  /// at most a third of the window, so the sheet stays usable: scroll within if taller.
   final Widget? bottom;
 
   @override
@@ -92,7 +94,11 @@ class MapWithPanel extends StatelessWidget {
                   ),
                 ),
               ),
-              ?bottom,
+              if (bottom != null)
+                ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 3),
+                  child: bottom,
+                ),
             ],
           ),
       ],

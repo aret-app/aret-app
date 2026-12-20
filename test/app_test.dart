@@ -4,7 +4,9 @@ import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/router.dart';
 import 'package:aret/features/account/account.dart';
+import 'package:aret/features/me/appearance_card.dart';
 import 'package:aret/features/recording/free_recording.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -80,6 +82,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(scheme().primary, const Color(0xff105c64));
   });
+
+  testWidgets('the chosen theme is marked by a check and for screen readers', (tester) async {
+    await pumpApp(tester);
+    // The language card has options with the same names
+    Finder option(String label) =>
+        find.descendant(of: find.byType(AppearanceCard), matching: find.text(label));
+    final semantics = tester.ensureSemantics();
+    // System's and Obsidian's checks
+    expect(
+      find.descendant(of: find.byType(AppearanceCard), matching: find.byIcon(Icons.check)),
+      findsNWidgets(2),
+    );
+    await tester.tap(option('Dark'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.ancestor(of: option('Dark'), matching: find.byType(InkWell)),
+        matching: find.byIcon(Icons.check),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.getSemantics(option('Dark')), isSemantics(isSelected: true, isButton: true));
+    expect(tester.getSemantics(option('System')), isSemantics(isSelected: false, isButton: true));
+    semantics.dispose();
+  });
+
+  for (final failure in ['refused', 'threw']) {
+    testWidgets('a choice the device $failure to save keeps the previous one and says so', (
+      tester,
+    ) async {
+      final scope = ProviderContainer(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(_Unsaved(throws: failure == 'threw')),
+        ],
+      );
+      addTearDown(scope.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: scope,
+          child: const MaterialApp(home: Scaffold(body: AppearanceCard())),
+        ),
+      );
+      await tester.tap(find.text('Dark'));
+      await tester.pumpAndSettle();
+      expect(scope.read(themeModeProvider), ThemeMode.system);
+      expect(find.text("Couldn't save the choice"), findsOneWidget);
+    });
+  }
 
   testWidgets('a dev build says so and shows the developer tools', (tester) async {
     await pumpApp(tester);
@@ -229,4 +279,21 @@ void main() {
     final ends = container.read(accountProvider).value!.expiresAt!;
     expect(ends.difference(DateTime.now()).inDays, greaterThanOrEqualTo(29));
   });
+}
+
+/// Preferences that hold nothing and fail to save: refusing, or throwing as a broken platform does.
+class _Unsaved implements SharedPreferences {
+  _Unsaved({required this.throws});
+
+  final bool throws;
+
+  @override
+  String? getString(String key) => null;
+
+  @override
+  Future<bool> setString(String key, String value) async =>
+      throws ? throw PlatformException(code: 'unsaved') : false;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

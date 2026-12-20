@@ -12,7 +12,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
-import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/providers.dart';
@@ -25,14 +24,12 @@ import '../route/credit.dart';
 import '../route/format.dart';
 import '../route/route_card.dart';
 import '../route/route_view.dart';
-import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
 import 'compass_button.dart';
 import 'explore.dart';
 import 'layers_button.dart';
-import 'map_layers.dart';
 import 'peak_tap.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
@@ -160,7 +157,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Widget build(BuildContext context) {
     ref.listen(exploreProvider, (_, next) => _draw(next));
     final state = ref.watch(exploreProvider);
-    final radarOn = ref.watch(radarProvider.select((radar) => radar.on));
     listenToRecordingErrors(context, ref);
     return MapWithPanel(
       map: AretMap(
@@ -193,7 +189,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onTap: (point, _) => _tapped(point),
       ),
-      bottom: radarOn ? const RadarBottomBar(minimal: true) : const OpenRadar(),
+      bottom: const RadarBottomBar(),
       overlay: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -680,53 +676,4 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
       ],
     );
   }
-}
-
-class OpenRadar extends ConsumerWidget {
-  const OpenRadar({super.key});
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
-    top: false,
-    child: Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 582),
-        child: Align(
-          alignment: Alignment.bottomRight,
-          heightFactor: 1,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 0, 13, 14),
-            child: Glass(
-              radius: 30,
-              child: Semantics(
-                button: true,
-                child: InkWell(
-                  onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        LineIcon(Glyph.layers, size: 16),
-                        SizedBox(width: 6),
-                        Text(
-                          'Radar',
-                          style: TextStyle(
-                            fontSize: 12,
-                            letterSpacing: 0,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }

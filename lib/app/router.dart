@@ -109,7 +109,7 @@ class _Shell extends StatelessWidget {
     };
     return LayoutBuilder(
       builder: (context, box) {
-        final wide = box.maxWidth >= wideLayout || (box.maxHeight < 420 && box.maxWidth >= 540);
+        final wide = box.maxWidth >= wideLayout;
         final dock = Glass(
           radius: 26,
           child: Padding(
