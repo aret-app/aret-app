@@ -87,6 +87,7 @@ void main() {
     WidgetTester tester, {
     required int frames,
     bool panel = false,
+    bool minimal = false,
   }) async {
     final answer = Map<String, Object?>.of(fixture('radar_answer'));
     answer['frames'] = (answer['frames']! as List<Object?>).take(frames).toList();
@@ -101,7 +102,7 @@ void main() {
           home: Scaffold(
             body: MapWithPanel(
               map: const SizedBox.expand(),
-              bottom: const RadarBottomBar(),
+              bottom: RadarBottomBar(minimal: minimal),
               panel: panel ? const Text('Panel') : null,
             ),
           ),
@@ -112,41 +113,73 @@ void main() {
     return container;
   }
 
-  for (final panel in [false, true]) {
-    testWidgets('scrubbing updates the paused radar during drag (panel: $panel)', (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
+  for (final (panel, minimal) in [(false, false), (true, false), (false, true), (true, true)]) {
+    testWidgets(
+      'scrubbing updates the paused radar during drag (panel: $panel, minimal: $minimal)',
+      (tester) async {
+        tester.view.physicalSize = const Size(390, 844);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final container = await radarBar(tester, frames: 24, panel: panel, minimal: minimal);
+        RadarState state() => container.read(radarProvider);
+        final track = tester.getRect(find.byType(Slider));
+        final drag = await tester.startGesture(track.center);
+        await tester.pump();
+        final middle = state().index;
+        expect(middle, inInclusiveRange(11, 12));
+        expect(find.text(clock(state().frames[middle].time)), findsOneWidget);
+        await drag.moveBy(Offset(-track.width / 3, 0));
+        await tester.pump();
+        final selected = state().index;
+        expect(selected, lessThan(middle));
+        expect(find.text(clock(state().frames[selected].time)), findsOneWidget);
+        await drag.up();
+        await tester.pump(Radar.step * 2);
+        expect(state().index, selected);
+        await tester.tap(find.byIcon(Icons.play_arrow));
+        await tester.pump(const Duration(milliseconds: 999));
+        expect(state().index, selected);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(state().index, selected + 1);
+        await tester.tap(find.byIcon(Icons.pause));
+        await tester.pump(Radar.step * 2);
+        expect(state().index, selected + 1);
+        await tester.tap(find.byIcon(Icons.play_arrow));
+        await tester.pump();
+        await tester.drag(find.byType(Slider), Offset(track.width / 3, 0));
+        await tester.pump();
+        expect(state().playing, isFalse);
+        expect(state().index, greaterThan(middle));
+      },
+    );
+  }
+
+  for (final size in [
+    const Size(320, 568),
+    const Size(390, 844),
+    const Size(844, 390),
+    const Size(1080, 768),
+  ]) {
+    testWidgets('minimal radar at $size with large text', (tester) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
       addTearDown(tester.view.reset);
-      final container = await radarBar(tester, frames: 24, panel: panel);
-      RadarState state() => container.read(radarProvider);
-      final track = tester.getRect(find.byType(Slider));
-      final drag = await tester.startGesture(track.center);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final scope = await radarBar(tester, frames: 24, minimal: true);
+      expect(find.byType(Slider), findsOneWidget);
+      await tester.ensureVisible(find.text('Legend ›'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Legend ›'));
+      await tester.pumpAndSettle();
+      expect(find.text(' mm/h'), findsOneWidget);
+      Navigator.of(tester.element(find.text(' mm/h'))).pop();
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byTooltip('Close radar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Close radar'));
       await tester.pump();
-      final middle = state().index;
-      expect(middle, inInclusiveRange(11, 12));
-      expect(find.text(clock(state().frames[middle].time)), findsOneWidget);
-      await drag.moveBy(Offset(-track.width / 3, 0));
-      await tester.pump();
-      final selected = state().index;
-      expect(selected, lessThan(middle));
-      expect(find.text(clock(state().frames[selected].time)), findsOneWidget);
-      await drag.up();
-      await tester.pump(Radar.step * 2);
-      expect(state().index, selected);
-      await tester.tap(find.byIcon(Icons.play_arrow));
-      await tester.pump(const Duration(milliseconds: 999));
-      expect(state().index, selected);
-      await tester.pump(const Duration(milliseconds: 1));
-      expect(state().index, selected + 1);
-      await tester.tap(find.byIcon(Icons.pause));
-      await tester.pump(Radar.step * 2);
-      expect(state().index, selected + 1);
-      await tester.tap(find.byIcon(Icons.play_arrow));
-      await tester.pump();
-      await tester.drag(find.byType(Slider), Offset(track.width / 3, 0));
-      await tester.pump();
-      expect(state().playing, isFalse);
-      expect(state().index, greaterThan(middle));
+      expect(scope.read(radarProvider).on, isFalse);
     });
   }
 

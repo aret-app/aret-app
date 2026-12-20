@@ -1,4 +1,5 @@
 import 'package:aret/app/app.dart';
+import 'package:aret/app/appearance.dart';
 import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/router.dart';
@@ -50,6 +51,36 @@ Future<void> pumpApp(
 }
 
 void main() {
+  testWidgets('theme and palette apply independently and survive a restart', (tester) async {
+    await pumpApp(tester);
+    ProviderContainer scope() => ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    ColorScheme scheme() => Theme.of(tester.element(find.text('Appearance'))).colorScheme;
+    expect(scope().read(themeModeProvider), ThemeMode.system);
+    expect(scope().read(paletteProvider), Palette.obsidian);
+    await tester.tap(find.text('Alpine slate'));
+    await tester.pumpAndSettle();
+    expect(scope().read(themeModeProvider), ThemeMode.system);
+    expect(scheme().primary, const Color(0xff145b85));
+    await tester.tap(find.text('Dark'));
+    await tester.pumpAndSettle();
+    expect(scheme().primary, const Color(0xff9bd3f2));
+    await tester.tap(find.text('Teal'));
+    await tester.pumpAndSettle();
+    expect(scheme().primary, const Color(0xff79dcd0));
+    final prefs = await SharedPreferences.getInstance();
+    final saved = {
+      for (final key in ['ui.theme', 'ui.palette']) key: prefs.getString(key)!,
+    };
+    await tester.pumpWidget(const SizedBox());
+    await pumpApp(tester, saved: saved);
+    expect(scope().read(themeModeProvider), ThemeMode.dark);
+    expect(scope().read(paletteProvider), Palette.petroleum);
+    expect(scheme().primary, const Color(0xff79dcd0));
+    await tester.tap(find.text('Light'));
+    await tester.pumpAndSettle();
+    expect(scheme().primary, const Color(0xff105c64));
+  });
+
   testWidgets('a dev build says so and shows the developer tools', (tester) async {
     await pumpApp(tester);
     expect(find.text('Aret Dev'), findsOneWidget);
@@ -92,8 +123,6 @@ void main() {
   });
 
   testWidgets('the backend address can be changed and is remembered', (tester) async {
-    await tester.binding.setSurfaceSize(const Size(1024, 1000));
-    addTearDown(() => tester.binding.setSurfaceSize(null));
     await pumpApp(tester);
     await tester.enterText(find.byType(TextField), 'http://192.168.1.20:8080/');
     await tester.tap(find.text('Use this address'));
@@ -118,8 +147,8 @@ void main() {
     await pumpApp(tester);
     expect(find.text('Esci'), findsOneWidget);
     expect(find.text('Pianifica'), findsWidgets);
-    await tester.ensureVisible(find.text('Sistema'));
-    await tester.tap(find.text('Sistema'));
+    await tester.ensureVisible(find.widgetWithText(DropdownButtonFormField<String>, 'Sistema'));
+    await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Sistema'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('English').last);
     await tester.pumpAndSettle();

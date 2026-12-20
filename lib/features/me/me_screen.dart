@@ -12,6 +12,7 @@ import '../account/account.dart';
 import '../account/account_card.dart';
 import '../recording/free_recording.dart';
 import '../recording/sync_consent.dart';
+import 'appearance_card.dart';
 import 'mailpit.dart';
 import 'request_log_view.dart';
 
@@ -39,7 +40,18 @@ class MeScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              Text(config.appName, style: theme.textTheme.headlineSmall),
+              Text(
+                context.words('Profile', 'Profilo'),
+                style: const TextStyle(
+                  fontSize: 34,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -2.55,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const AppearanceCard(),
+              const SizedBox(height: 16),
+              Text(config.appName, style: theme.textTheme.titleMedium),
               if (config.isDev) ...[
                 const SizedBox(height: 4),
                 Text('Build: ${config.flavor.name} · Backend: ${ref.watch(apiBaseUrlProvider)}'),

@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:math' show Point;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -19,6 +20,7 @@ import '../recording/breaks.dart';
 import '../recording/free_recording.dart';
 import '../recording/position.dart';
 import '../weather/radar.dart';
+import 'base_colors.dart';
 import 'map_layers.dart';
 import 'route_flow.dart';
 import 'route_layers.dart';
@@ -97,6 +99,29 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   void initState() {
     super.initState();
     _setFlow(widget.flow);
+  }
+
+  bool? _dark;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    if (_dark == dark) return;
+    _dark = dark;
+    if (_styleReady) unawaited(_recolor());
+  }
+
+  Future<void> _recolor() async {
+    final dark = _dark!;
+    for (final entry in baseColors(dark).entries) {
+      if (!mounted || dark != _dark) return;
+      try {
+        await _map!.setLayerProperties(entry.key, entry.value);
+      } on Exception catch (error) {
+        debugPrint('Map colour ${entry.key}: $error');
+      }
+    }
   }
 
   @override
@@ -277,6 +302,11 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     }
     return MapLibreMap(
       styleString: _blankStyle,
+      attributionButtonPosition: AttributionButtonPosition.topLeft,
+      attributionButtonMargins: Point(
+        14 + MediaQuery.paddingOf(context).left,
+        MediaQuery.paddingOf(context).top + 74,
+      ),
       initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
       cameraTargetBounds: CameraTargetBounds(italyBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
@@ -303,6 +333,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         await _applyLayers(ref.read(mapLayersProvider));
         await _showRecording();
         _styleReady = true;
+        unawaited(_recolor());
         unawaited(_syncRadar());
         widget.onReady(layers);
       },

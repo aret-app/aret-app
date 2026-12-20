@@ -1,0 +1,93 @@
+import 'dart:convert';
+
+import 'package:aret/app/appearance.dart';
+import 'package:aret/app/config.dart';
+import 'package:aret/app/theme.dart';
+import 'package:aret/features/map/base_colors.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app_test.dart' show pumpApp;
+
+// No native MapLibre view in widget tests. Leave its area empty to exercise
+// the production shell, overlays, safe areas and resizing independently.
+class _MapSurface extends MapLibrePlatform {
+  @override
+  Widget buildView(Object params, Object callback, Object? recognizers) => const SizedBox.expand();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test('labels meet 4.5:1 on glass over black and white, and on opaque cards', () {
+    for (final palette in Palette.values) {
+      for (final dark in [false, true]) {
+        final colors = colorsFor(palette, dark);
+        for (final background in [
+          colors.surface,
+          Color.alphaBlend(colors.glass, Colors.black),
+          Color.alphaBlend(colors.glass, Colors.white),
+        ]) {
+          for (final text in [colors.ink, colors.muted, colors.action]) {
+            final a = text.computeLuminance() + .05;
+            final b = background.computeLuminance() + .05;
+            expect(
+              a > b ? a / b : b / a,
+              greaterThanOrEqualTo(4.5),
+              reason: '$palette dark=$dark, $text on $background',
+            );
+          }
+        }
+      }
+    }
+  });
+
+  test('base paint patches touch only existing colour properties', () async {
+    final style =
+        jsonDecode(await rootBundle.loadString('assets/map/style.json')) as Map<String, dynamic>;
+    final layers = (style['layers'] as List<dynamic>).cast<Map<String, dynamic>>();
+    for (final dark in [true, false]) {
+      for (final entry in baseColors(dark).entries) {
+        final layer = layers.singleWhere((l) => l['id'] == entry.key);
+        expect(layer['source'], anyOf(isNull, 'aret'));
+        final paint = layer['paint'] as Map<String, dynamic>;
+        for (final key in entry.value.toJson().keys) {
+          expect(key, endsWith('-color'));
+          expect(paint.containsKey(key), isTrue);
+        }
+      }
+    }
+  });
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('map controls stay reachable while resizing, text x$scale', (tester) async {
+      final create = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = _MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = create);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+      for (final size in [
+        const Size(320, 568),
+        const Size(332, 662),
+        const Size(390, 844),
+        const Size(844, 390),
+        const Size(1100, 800),
+      ]) {
+        tester.view.physicalSize = size;
+        tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+        await tester.pumpAndSettle();
+        expect(find.byType(Slider), findsNothing);
+        expect(find.text('Cerca una meta'), findsOneWidget);
+        expect(find.text('Radar').hitTestable(), findsOneWidget);
+        expect(tester.getTopLeft(find.byType(TextField)).dy, greaterThan(47));
+        expect(tester.getBottomLeft(find.text('Radar')).dy, lessThan(size.height - 34));
+        for (final label in ['Mappa', 'Pianifica', 'Attività', 'Profilo']) {
+          expect(find.text(label), findsOneWidget);
+        }
+      }
+    });
+  }
+}
