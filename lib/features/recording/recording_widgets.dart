@@ -400,7 +400,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           elevation: 6,
           shadowColor: const Color(0x660e1620),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0),
+          textStyle: Minimal.label.copyWith(fontFamily: 'Inter', fontSize: 16),
         ),
         onPressed: _busy ? null : _begin,
         icon: const Icon(Icons.fiber_manual_record, size: 18),

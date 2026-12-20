@@ -96,7 +96,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
     return LayoutBuilder(
       builder: (context, box) {
         final height = box.maxHeight;
-        final bar = min(MediaQuery.paddingOf(context).bottom, height / 2);
+        final insets = MediaQuery.paddingOf(context);
+        final bar = min(insets.bottom, height / 2);
         // A fraction of the map above the navigation bar, as a fraction of the whole height
         double aboveBar(double fraction) => (bar + fraction * (height - bar)) / height;
         final initial = aboveBar(.42);
@@ -124,7 +125,12 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       color: theme.colorScheme.surface,
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                       child: SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + bar),
+                        padding: EdgeInsets.fromLTRB(
+                          16 + insets.left,
+                          8,
+                          16 + insets.right,
+                          12 + bar,
+                        ),
                         child: panel,
                       ),
                     ),
@@ -149,7 +155,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                   borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                   child: ListView(
                     controller: scroll,
-                    padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + bar),
+                    padding: EdgeInsets.fromLTRB(16 + insets.left, 8, 16 + insets.right, 24 + bar),
                     children: [
                       Center(
                         child: Container(

@@ -215,8 +215,16 @@ void main() {
         }
       }
     }
-    await scope.read(mapLayersProvider.notifier).setRadar(false);
     await tester.tap(find.text('Mappa'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(568, 320);
+    tester.view.padding = const FakeViewPadding(left: 30, right: 30, bottom: 20);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Chiudi radar').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Pania della Croce').last).dx, greaterThan(30));
+    tester.view.physicalSize = screen;
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    await scope.read(mapLayersProvider.notifier).setRadar(false);
     await tester.pumpAndSettle();
     await tester.tap(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);

@@ -356,7 +356,7 @@ class _Link extends StatelessWidget {
         child: Row(
           children: [
             Expanded(flex: 3, child: Text(title, style: Minimal.label)),
-            Flexible(
+            Expanded(
               flex: 2,
               child: Text(trailing, style: Minimal.note(context, 11), textAlign: TextAlign.end),
             ),
@@ -377,22 +377,29 @@ class _Alert extends StatelessWidget {
     final it = context.italian;
     final level = _level(alert.level, it);
     final head = it ? 'Allerta $level' : '${level[0].toUpperCase()}${level.substring(1)} alert';
-    final red = switch (alert.level) {
-      AlertLevelKnown(value: AlertLevelValue.red) => true,
-      _ => false,
+    // Alert severity is independent of the selected UI palette.
+    final (color, background) = switch (alert.level) {
+      AlertLevelKnown(value: AlertLevelValue.red) =>
+        dark
+            ? (const Color(0xffffb4ab), const Color(0xff4a1816))
+            : (const Color(0xff8c1510), const Color(0xffffe8e4)),
+      AlertLevelKnown(value: AlertLevelValue.orange) =>
+        dark
+            ? (const Color(0xffffd3a0), const Color(0xff412d19))
+            : (const Color(0xff7c3d00), const Color(0xfffff0d9)),
+      AlertLevelKnown(value: AlertLevelValue.yellow) =>
+        dark
+            ? (const Color(0xffffe898), const Color(0xff3d3411))
+            : (const Color(0xff675000), const Color(0xfffff6c6)),
+      AlertLevelUnknown() => (
+        Theme.of(context).colorScheme.onSurface,
+        Theme.of(context).colorScheme.surface,
+      ),
     };
-    final color = red
-        ? (dark ? const Color(0xffffb4ab) : const Color(0xff8c1510))
-        : (dark ? const Color(0xffffd3a0) : const Color(0xff7c3d00));
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(10),
-        color: red
-            ? (dark ? const Color(0xff4a1816) : const Color(0xffffe8e4))
-            : (dark ? const Color(0xff412d19) : const Color(0xfffff0d9)),
-      ),
+      decoration: BoxDecoration(borderRadius: BorderRadius.circular(10), color: background),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -468,6 +475,7 @@ class _WeatherPage extends StatelessWidget {
               style: Minimal.label,
             ),
           for (final alert in value.alerts) _Alert(alert: alert),
+          const SizedBox(height: 10),
           Text(context.words('Weather on route', 'Meteo sul percorso'), style: Minimal.heading),
           const SizedBox(height: 8),
           if (points != null)
@@ -480,13 +488,14 @@ class _WeatherPage extends StatelessWidget {
                   ),
               ],
             ),
-          Text(
-            context.words(
-              'Chance of rain at estimated arrival',
-              'Probabilità di pioggia all’arrivo stimato',
+          if (points != null)
+            Text(
+              context.words(
+                'Chance of rain at estimated arrival',
+                'Probabilità di pioggia all’arrivo stimato',
+              ),
+              style: Minimal.note(context, 11),
             ),
-            style: Minimal.note(context, 11),
-          ),
           Container(
             margin: const EdgeInsets.symmetric(vertical: 14),
             padding: const EdgeInsets.only(left: 9),
