@@ -314,6 +314,8 @@ class _PlannerPanel extends ConsumerWidget {
           onChanged: planner.setRoundTrip,
         ),
         DropdownButtonFormField<int?>(
+          // Long labels (large text, narrow phones) end in "…" instead of overflowing
+          isExpanded: true,
           initialValue: state.maxSac,
           decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
           items: [
@@ -322,6 +324,7 @@ class _PlannerPanel extends ConsumerWidget {
                 value: maxSac,
                 child: Text(
                   context.words(label, maxSac == null ? 'Qualsiasi difficoltà' : 'Fino a T$maxSac'),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
           ],

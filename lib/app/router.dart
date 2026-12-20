@@ -144,7 +144,8 @@ class _Shell extends StatelessWidget {
           );
         }
         return Scaffold(
-          extendBody: shell.currentIndex == 0,
+          // Every map runs full-bleed under the floating bar; pages pad themselves (SafeArea)
+          extendBody: true,
           body: shell,
           bottomNavigationBar: SafeArea(
             top: false,

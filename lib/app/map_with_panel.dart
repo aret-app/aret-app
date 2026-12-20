@@ -1,6 +1,8 @@
 /// A map with a panel of details: beside it on wide screens, a sheet over it on phones.
 library;
 
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 
 /// From this window width on, the app lays out for wide screens: a side rail instead of the bottom
@@ -9,8 +11,18 @@ import 'package:material_ui/material_ui.dart';
 /// phone layout. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
 const wideLayout = 800.0;
 
+/// Sent by a [MapWithPanel.bottom] control that needs the map (the radar card opening): on a
+/// phone, the sheet folds down to its smallest size; dragging it up again is the user's choice.
+class MakeRoom extends Notification {
+  const MakeRoom();
+}
+
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
-class MapWithPanel extends StatelessWidget {
+///
+/// On phones the map and the sheet run to the window's bottom edge, under the floating navigation
+/// bar (`router.dart`), whose height arrives as the bottom of [MediaQuery.paddingOf]: the sheet's
+/// sizes count only the part above the bar, and its content scrolls clear of it.
+class MapWithPanel extends StatefulWidget {
   const MapWithPanel({super.key, required this.map, this.panel, this.overlay, this.bottom});
 
   final Widget map;
@@ -21,20 +33,34 @@ class MapWithPanel extends StatelessWidget {
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
 
-  /// Controls above the bottom edge, kept accessible when a sheet is open. Under a sheet they get
-  /// at most a third of the window, so the sheet stays usable: scroll within if taller.
+  /// Controls along the bottom of the visible map (the radar): above the navigation bar, or on a
+  /// phone with a sheet open, riding on the sheet's top edge (hidden while the sheet leaves them no
+  /// room; [MakeRoom] folds it down).
   final Widget? bottom;
+
+  @override
+  State<MapWithPanel> createState() => _MapWithPanelState();
+}
+
+class _MapWithPanelState extends State<MapWithPanel> {
+  final _sheet = DraggableScrollableController();
+
+  @override
+  void dispose() {
+    _sheet.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final panel = this.panel;
+    final panel = widget.panel;
     // The map keeps its place in the tree (first child) whether or not there is a panel, so
     // showing or hiding the panel never recreates the map
-    final bottom = this.bottom;
+    final bottom = widget.bottom;
     final width = MediaQuery.sizeOf(context).width;
     final underSheet = width < wideLayout && panel != null;
-    final mapArea = Stack(children: [map, ?overlay, if (!underSheet) ?bottom]);
+    final mapArea = Stack(children: [widget.map, ?widget.overlay, if (!underSheet) ?bottom]);
     if (width >= wideLayout) {
       return Row(
         // Keep the map mounted as the first child, with the panel beside the rail.
@@ -58,50 +84,85 @@ class MapWithPanel extends StatelessWidget {
         ],
       );
     }
-    return Stack(
-      children: [
-        mapArea,
-        if (panel != null)
-          Column(
-            children: [
-              Expanded(
-                child: DraggableScrollableSheet(
-                  initialChildSize: 0.42,
-                  minChildSize: 0.14,
-                  maxChildSize: 0.92,
-                  builder: (context, scroll) => Material(
-                    elevation: 6,
-                    color: theme.colorScheme.surface,
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                    child: ListView(
-                      controller: scroll,
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                      children: [
-                        Center(
-                          child: Container(
-                            width: 36,
-                            height: 4,
-                            margin: const EdgeInsets.only(bottom: 12),
-                            decoration: BoxDecoration(
-                              color: theme.colorScheme.outlineVariant,
-                              borderRadius: BorderRadius.circular(2),
-                            ),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final height = box.maxHeight;
+        final bar = min(MediaQuery.paddingOf(context).bottom, height / 2);
+        // A fraction of the map above the navigation bar, as a fraction of the whole height
+        double aboveBar(double fraction) => (bar + fraction * (height - bar)) / height;
+        final initial = aboveBar(.42);
+        // Folded down, the sheet still shows its handle and title (short landscape phones)
+        final folded = aboveBar((72 / (height - bar)).clamp(.14, .42));
+        return Stack(
+          children: [
+            mapArea,
+            if (panel != null) ...[
+              DraggableScrollableSheet(
+                controller: _sheet,
+                initialChildSize: initial,
+                minChildSize: folded,
+                maxChildSize: aboveBar(.92),
+                builder: (context, scroll) => Material(
+                  elevation: 6,
+                  color: theme.colorScheme.surface,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                  child: ListView(
+                    controller: scroll,
+                    padding: EdgeInsets.fromLTRB(16, 8, 16, 24 + bar),
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 12),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.outlineVariant,
+                            borderRadius: BorderRadius.circular(2),
                           ),
                         ),
-                        panel,
-                      ],
-                    ),
+                      ),
+                      panel,
+                    ],
                   ),
                 ),
               ),
               if (bottom != null)
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height / 3),
-                  child: bottom,
+                ListenableBuilder(
+                  listenable: _sheet,
+                  builder: (context, _) {
+                    final sheet = height * (_sheet.isAttached ? _sheet.size : initial);
+                    return Positioned(
+                      left: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: sheet,
+                      // Kept mounted, so it can still ask for room (and hear the radar go on)
+                      child: Offstage(
+                        // Less than the radar button needs: the panel has the user's attention
+                        offstage: height - sheet < 64,
+                        child: NotificationListener<MakeRoom>(
+                          onNotification: (_) {
+                            _sheet.animateTo(
+                              folded,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOut,
+                            );
+                            return true;
+                          },
+                          child: MediaQuery.removePadding(
+                            context: context,
+                            removeBottom: true,
+                            child: bottom,
+                          ),
+                        ),
+                      ),
+                    );
+                  },
                 ),
             ],
-          ),
-      ],
+          ],
+        );
+      },
     );
   }
 }

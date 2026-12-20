@@ -207,7 +207,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     onSelected: ref.read(exploreProvider.notifier).select,
                   ),
                   const SizedBox(height: 12),
-                  const LayersButton(floating: true),
+                  const LayersButton(),
                   CompassButton(
                     bearing: _bearing,
                     onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),

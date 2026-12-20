@@ -8,12 +8,9 @@ import '../../app/glass.dart';
 import '../../app/language.dart';
 import 'map_layers.dart';
 
-/// A button opening the layer switches.
+/// A glass button floating over the map, opening the layer switches.
 class LayersButton extends ConsumerWidget {
-  const LayersButton({super.key, this.floating = false});
-
-  /// Drawn as a glass button floating over the map (the map section), not a tonal one.
-  final bool floating;
+  const LayersButton({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -43,24 +40,18 @@ class LayersButton extends ConsumerWidget {
           child: Text(context.words('Rain radar', 'Radar pioggia')),
         ),
       ],
-      builder: (context, menu, _) => floating
-          ? Glass(
-              child: IconButton(
-                tooltip: context.words('Map layers', 'Livelli mappa'),
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  minimumSize: const Size.square(44),
-                  fixedSize: const Size.square(44),
-                ),
-                icon: const LineIcon(Glyph.layers),
-                onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-              ),
-            )
-          : IconButton.filledTonal(
-              tooltip: context.words('Map layers', 'Livelli mappa'),
-              icon: const Icon(Icons.layers),
-              onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-            ),
+      builder: (context, menu, _) => Glass(
+        child: IconButton(
+          tooltip: context.words('Map layers', 'Livelli mappa'),
+          style: IconButton.styleFrom(
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            minimumSize: const Size.square(44),
+            fixedSize: const Size.square(44),
+          ),
+          icon: const LineIcon(Glyph.layers),
+          onPressed: () => menu.isOpen ? menu.close() : menu.open(),
+        ),
+      ),
     );
   }
 }

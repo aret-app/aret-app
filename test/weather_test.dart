@@ -179,16 +179,23 @@ void main() {
     });
   }
 
-  testWidgets('under a sheet on a small phone, the card leaves the panel room', (tester) async {
+  testWidgets('with a sheet on a small phone, the card rides above it, never under', (
+    tester,
+  ) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await radarBar(tester, frames: 24, panel: true);
-    expect(tester.getSize(find.byType(RadarBottomBar)).height, lessThanOrEqualTo(568 / 3));
-    expect(tester.getSize(find.byType(DraggableScrollableSheet)).height, greaterThan(568 / 2));
+    final sheet = tester.getRect(find.text('Panel'));
+    final card = find.descendant(
+      of: find.byType(RadarBottomBar),
+      matching: find.byType(SingleChildScrollView),
+    );
+    expect(tester.getRect(card).bottom, lessThanOrEqualTo(sheet.top));
     expect(find.byType(Slider).hitTestable(), findsOneWidget);
+    expect(find.text('Panel').hitTestable(), findsOneWidget);
   });
 
   testWidgets('with one radar picture, play is off and says why', (tester) async {

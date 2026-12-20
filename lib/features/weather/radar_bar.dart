@@ -9,6 +9,7 @@ import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
+import '../../app/map_with_panel.dart';
 import '../map/map_layers.dart';
 import 'radar.dart';
 import 'time_format.dart';
@@ -362,13 +363,17 @@ class RainLegend extends StatelessWidget {
   }
 }
 
-/// The radar along the bottom of the map, above the system's gesture area: its card while it is
-/// on, else a button to open it. Every map screen shows it, so the radar looks the same everywhere.
+/// The radar along the bottom of the visible map: its card while it is on, else a button to open
+/// it. Every map screen shows it, so the radar looks the same everywhere. Switching it on folds a
+/// phone's sheet down ([MakeRoom]): the radar is for looking at the map.
 class RadarBottomBar extends ConsumerWidget {
   const RadarBottomBar({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(radarProvider.select((radar) => radar.on), (_, on) {
+      if (on) const MakeRoom().dispatch(context);
+    });
     if (!ref.watch(radarProvider.select((radar) => radar.on))) return const OpenRadar();
     return SafeArea(
       top: false,
