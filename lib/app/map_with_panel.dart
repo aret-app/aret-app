@@ -43,9 +43,9 @@ class MapWithPanel extends StatefulWidget {
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
 
-  /// Controls along the bottom of the visible map (the radar): above the navigation bar, or on a
-  /// phone with a sheet open, riding on the sheet's top edge (hidden while the sheet leaves them no
-  /// room; [MakeRoom] folds it down).
+  /// Controls along the bottom of the visible map (the radar's card, Registra): above the
+  /// navigation bar, or on a phone with a sheet open, riding on the sheet's top edge (hidden while
+  /// the sheet leaves them no room; [MakeRoom] folds it down).
   final Widget? bottom;
 
   @override
@@ -199,7 +199,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       bottom: sheet,
                       // Kept mounted, so it can still ask for room (and hear the radar go on)
                       child: Offstage(
-                        // Less than the radar button needs: the panel has the user's attention
+                        // Less than the radar's card or Registra needs: the panel has the user's attention
                         offstage: height - sheet < 64,
                         child: NotificationListener<MakeRoom>(
                           onNotification: (_) {

@@ -14,6 +14,7 @@ import '../../app/minimal.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
+import '../map/layer_toggles.dart';
 import '../map/map_layers.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
@@ -145,23 +146,23 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             if (_picking) _add(PlanPoint.picked(at));
           },
         ),
-        // Relief, routes and the rain radar, as on the map section
+        // The radar's card while it is on
         bottom: const RadarBottomBar(),
+        // The layers on the map's right edge, as on the map section
         overlay: SafeArea(
           child: Align(
             alignment: Alignment.topRight,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    CompassButton(
-                      bearing: _bearing,
-                      onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                    ),
-                  ],
-                ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const LayerToggles(),
+                  CompassButton(
+                    bearing: _bearing,
+                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                  ),
+                ],
               ),
             ),
           ),

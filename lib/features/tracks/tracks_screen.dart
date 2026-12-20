@@ -13,7 +13,7 @@ import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
-import '../map/layers_button.dart';
+import '../map/layer_toggles.dart';
 import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
 import '../recording/hike_stats.dart';
@@ -235,26 +235,22 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
           if (fixes.value case final value?) _draw(value);
         },
       ),
+      // The layers on the map's right edge, as on the other maps: no radar over past hikes
       overlay: SafeArea(
         child: Align(
           alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: CompassButton(
-              bearing: _bearing,
-              onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const LayerToggles(radar: false),
+                CompassButton(
+                  bearing: _bearing,
+                  onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                ),
+              ],
             ),
-          ),
-        ),
-      ),
-      // The layers at the bottom right, where the other maps have them (no radar over past hikes)
-      bottom: const SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.bottomRight,
-          child: Padding(
-            padding: EdgeInsets.fromLTRB(13, 0, 13, 14),
-            child: LayersButton(radar: false),
           ),
         ),
       ),

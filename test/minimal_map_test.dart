@@ -12,6 +12,7 @@ import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/base_colors.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_layers.dart';
+import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/weather/radar_bar.dart';
@@ -34,6 +35,9 @@ class _MapSurface extends MapLibrePlatform {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// The layer buttons at the map's top right, top to bottom.
+const _toggles = ['Rilievo', 'Percorsi', 'Radar meteo'];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +62,14 @@ void main() {
         }
       }
     }
+  });
+
+  test("on iOS the (i)'s margins leave out the safe area MapLibre already counts", () {
+    const padding = EdgeInsets.only(left: 0, bottom: 100);
+    final android = attributionMargins(padding);
+    final ios = attributionMargins(padding, safeArea: const EdgeInsets.only(bottom: 34));
+    expect(android.y - ios.y, 34);
+    expect(ios.x, android.x);
   });
 
   test('base paint patches touch only existing colour properties', () async {
@@ -111,15 +123,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(Slider), findsNothing);
         expect(find.text('Cerca una meta'), findsOneWidget);
-        expect(find.text('Radar').hitTestable(), findsOneWidget);
         expect(tester.getTopLeft(find.byType(TextField)).dy, greaterThan(47));
-        expect(tester.getBottomLeft(find.text('Radar')).dy, lessThan(size.height - 34));
         final nav = tester.getRect(find.text('Profilo'));
-        // Registra, centred, clear of the radar button, the layers button and the navigation
+        // The layers: three round buttons in a column on the map's right edge, under the search
+        final search = tester.getRect(find.byType(PlaceSearchField));
+        final toggles = [for (final t in _toggles) tester.getRect(find.byTooltip(t))];
+        for (final (i, toggle) in toggles.indexed) {
+          expect(toggle.size, const Size.square(44), reason: '${_toggles[i]} at $size');
+          expect(toggle.right, closeTo(size.width - 11, 1), reason: '${_toggles[i]} at $size');
+          expect(toggle.top, greaterThan(search.bottom), reason: '${_toggles[i]} at $size');
+          if (i > 0) {
+            // 8 px between the round glass buttons
+            Rect glass(String t) =>
+                tester.getRect(find.ancestor(of: find.byTooltip(t), matching: find.byType(Glass)));
+            expect(glass(_toggles[i]).top - glass(_toggles[i - 1]).bottom, closeTo(8, .5));
+          }
+        }
+        // No layers menu or radar pill at the bottom any more
+        expect(find.byType(MenuAnchor), findsNothing);
+        expect(find.text('Radar'), findsNothing);
+        // Registra, centred, clear of the layers and the navigation
         final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra').hitTestable());
-        final radar = tester.getRect(
-          find.ancestor(of: find.text('Radar'), matching: find.byType(Glass)).first,
-        );
         final mapWidth = size.width < wideLayout
             ? size.width
             : tester.getSize(find.byType(AretMap)).width;
@@ -128,18 +152,20 @@ void main() {
           closeTo(mapWidth / 2, 1),
           reason: 'centred at $size',
         );
-        for (final other in [radar, tester.getRect(find.byTooltip('Livelli mappa'))]) {
+        for (final other in toggles) {
           expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
         }
-        // One layers button, in the radar's pill at the bottom right (none at the top)
-        expect(find.byTooltip('Livelli mappa'), findsOneWidget);
-        expect(radar.contains(tester.getCenter(find.byTooltip('Livelli mappa'))), isTrue);
-        // The credit (i) at the map's bottom left, on the radar pill's bottom line
+        // The credit (i) at the map's bottom left, on Registra's line: the same bottom inset
         final mapLibre = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
         final padding = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap)));
         expect(mapLibre.attributionButtonPosition, AttributionButtonPosition.bottomLeft);
         expect(mapLibre.attributionButtonMargins, attributionMargins(padding));
-        expect(size.height - padding.bottom, closeTo(radar.bottom + 14, 1), reason: '$size');
+        expect(record.bottom, closeTo(size.height - padding.bottom - mapControlsBottom, 1));
+        if (scale == 1) {
+          // At its designed 52 px, Registra's centre is the (i)'s (about 22 px tall)
+          final credit = size.height - mapLibre.attributionButtonMargins!.y.toDouble() - 11;
+          expect(credit, closeTo(record.center.dy, 1), reason: 'the (i) on Registra, $size');
+        }
         if (size.width < wideLayout) {
           expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
         }
@@ -213,11 +239,11 @@ void main() {
         final reason = '$tab, radar $radar';
         expect(tester.getRect(find.byType(AretMap)), Offset.zero & screen, reason: reason);
         expect(sheet().bottom, screen.height, reason: reason);
-        // The radar rides on the sheet's top edge, above the bar, with nothing under the sheet
-        final control = radar ? find.byType(Slider) : find.text('Radar');
-        expect(control.hitTestable(), findsOneWidget, reason: reason);
-        expect(tester.getRect(control).bottom, lessThan(sheet().top), reason: reason);
+        expect(find.byTooltip('Radar meteo').hitTestable(), findsOneWidget, reason: reason);
         if (radar) {
+          // The radar's card rides on the sheet's top edge, above the bar
+          expect(find.byType(Slider).hitTestable(), findsOneWidget, reason: reason);
+          expect(tester.getRect(find.byType(Slider)).bottom, lessThan(sheet().top), reason: reason);
           // Opening the radar folded the sheet down, but it still shows its top
           expect(sheet().top, greaterThan(screen.height / 2), reason: reason);
           expect(sheet().top, lessThan(screen.height - 120), reason: reason);
@@ -292,6 +318,12 @@ void main() {
         expect(inPanel, findsWidgets, reason: reason);
         final map = tester.getRect(find.byType(AretMap));
         final panel = tester.getRect(inPanel.first);
+        // The layers in a column at the map's top right, on every map
+        for (final toggle in _toggles) {
+          final button = tester.getRect(find.byTooltip(toggle));
+          expect(button.right, closeTo(map.right - 11, 1), reason: '$reason, $toggle');
+          expect(button.bottom, lessThan(map.top + map.height / 2), reason: '$reason, $toggle');
+        }
         if (screen.width < wideLayout) {
           // The map fills the screen; the sheet over it ends at the screen's bottom edge
           expect(map, Offset.zero & screen, reason: reason);
@@ -347,24 +379,58 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     });
   }
-  testWidgets('the controls draw what they do: layers, radar, a quiet search hint', (tester) async {
+  testWidgets('the controls draw what they do: layer toggles, a quiet search hint', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = _MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
-    await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+    final kratos = FakeKratos();
+    kratos.api.routes['/api/weather/v1/radar'] = (_) =>
+        (status: 200, body: fixture('radar_answer'));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      kratos: kratos,
+      saved: {'ui.language': 'it'},
+    );
     tester.view.physicalSize = const Size(390, 844);
     await tester.pumpAndSettle();
-    expect(
-      tester
-          .widget<LineIcon>(
-            find.descendant(of: find.byTooltip('Livelli mappa'), matching: find.byType(LineIcon)),
-          )
-          .glyph,
-      Glyph.layers,
-    );
-    final radar = find.ancestor(of: find.text('Radar'), matching: find.byType(InkWell));
-    expect(find.descendant(of: radar, matching: find.byIcon(Icons.radar)), findsOneWidget);
-    expect(find.descendant(of: radar, matching: find.byType(LineIcon)), findsNothing);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    // The radar's frames come from the fake API, outside the test's clock
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    bool on(String toggle) => switch (toggle) {
+      'Rilievo' => scope.read(mapLayersProvider).relief,
+      'Percorsi' => scope.read(mapLayersProvider).routes,
+      _ => scope.read(mapLayersProvider).radar,
+    };
+    // Each button switches its layer, and says so to screen readers, not only by colour
+    for (final toggle in _toggles) {
+      for (var i = 0; i < 2; i++) {
+        final was = on(toggle);
+        expect(
+          tester.getSemantics(find.byTooltip(toggle)),
+          isSemantics(isButton: true, isSelected: was, tooltip: toggle),
+          reason: toggle,
+        );
+        await tester.tap(find.byTooltip(toggle));
+        await settle();
+        expect(on(toggle), !was, reason: toggle);
+        // The radar's card shows while the radar is on
+        if (toggle == 'Radar meteo') {
+          expect(find.byType(RadarBar), !was ? findsOneWidget : findsNothing);
+        }
+      }
+    }
+    await tester.tap(find.byTooltip('Radar meteo'));
+    await settle();
+    await tester.tap(find.byTooltip('Chiudi radar'));
+    await tester.pumpAndSettle();
+    expect(on('Radar meteo'), isFalse, reason: "the card's X turns it off");
+    expect(find.byType(RadarBar), findsNothing);
     // A hint, not typed text: the secondary colour, regular weight
     final field = tester.widget<TextField>(find.byType(TextField));
     final hint = field.decoration!.hintStyle!;
@@ -567,18 +633,11 @@ void main() {
     expect(tester.widget<AretMap>(find.byType(AretMap)).radar, isFalse, reason: 'no radar layer');
     expect(find.byType(Slider), findsNothing);
     expect(find.text('Radar'), findsNothing);
-    // The layers at the bottom right of the visible map, riding on the sheet as on the other maps
-    final layers = tester.getRect(find.byTooltip('Livelli mappa'));
-    final sheet = tester.getRect(
-      find
-          .descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Material))
-          .first,
-    );
-    expect(layers.bottom, closeTo(sheet.top - 14, 1));
-    expect(layers.right, closeTo(390 - 13, 1));
-    await tester.tap(find.byTooltip('Livelli mappa'));
-    await tester.pumpAndSettle();
-    expect(find.text('Rilievo'), findsOneWidget);
-    expect(find.text('Radar pioggia'), findsNothing);
+    // Relief and routes at the top right, as on the other maps; no weather over a past hike
+    for (final toggle in ['Rilievo', 'Percorsi']) {
+      expect(tester.getRect(find.byTooltip(toggle)).right, closeTo(390 - 11, 1), reason: toggle);
+      expect(tester.getRect(find.byTooltip(toggle)).top, lessThan(844 / 3), reason: toggle);
+    }
+    expect(find.byTooltip('Radar meteo'), findsNothing);
   });
 }

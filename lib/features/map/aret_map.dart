@@ -45,10 +45,20 @@ const _renewLogin = Duration(minutes: 4);
 /// Time between dot updates: about 15 a second, smooth enough and light on batteries.
 const _frame = Duration(milliseconds: 66);
 
+/// The gap between what covers the map's bottom (the bar, a folded sheet) and the controls along
+/// it (Registra).
+const mapControlsBottom = 14.0;
+
 /// Where the map's credit button (i) sits from the bottom-left corner, given the map's [padding]:
-/// above what covers the map's bottom, centred on the 44 px controls 14 px above it.
-Point<double> attributionMargins(EdgeInsets padding) =>
-    Point(14 + padding.left, padding.bottom + 26);
+/// centred on Registra's line (52 px tall, [mapControlsBottom] above the covered edge).
+/// [safeArea]: the insets the native map already counts its margins from (iOS's safe area).
+///
+/// shortcut: assumes the (i) is about 22 px tall; measure it on devices if it looks off.
+Point<double> attributionMargins(EdgeInsets padding, {EdgeInsets safeArea = EdgeInsets.zero}) =>
+    Point(
+      14 + padding.left - safeArea.left,
+      padding.bottom + mapControlsBottom + (52 - 22) / 2 - safeArea.bottom,
+    );
 
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]);
@@ -331,10 +341,19 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     }
     return MapLibreMap(
       styleString: _blankStyle,
-      // The data credit (i) at the bottom left of the visible map, in line with the radar button:
-      // the bottom padding is what the floating bar and a folded sheet cover (MapWithPanel)
+      // The data credit (i) at the bottom left of the visible map, in line with Registra: the
+      // bottom padding is what the floating bar and a folded sheet cover (MapWithPanel). MapLibre
+      // on iOS counts the margins from the safe area, Android from the view's edge
       attributionButtonPosition: AttributionButtonPosition.bottomLeft,
-      attributionButtonMargins: attributionMargins(MediaQuery.paddingOf(context)),
+      attributionButtonMargins: attributionMargins(
+        MediaQuery.paddingOf(context),
+        safeArea: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+            ? EdgeInsets.fromViewPadding(
+                View.of(context).viewPadding,
+                View.of(context).devicePixelRatio,
+              )
+            : EdgeInsets.zero,
+      ),
       initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
       cameraTargetBounds: CameraTargetBounds(italyBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),

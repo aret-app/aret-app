@@ -30,6 +30,7 @@ import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
 import 'compass_button.dart';
 import 'explore.dart';
+import 'layer_toggles.dart';
 import 'map_layers.dart';
 import 'peak_tap.dart';
 import 'place_icons.dart';
@@ -233,18 +234,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         bottom: _editing
             ? null
             : RadarBottomBar(centre: panel == null ? const RecordButton() : null),
+        // The search bar centred at the top; under it, on the map's right edge, the layers
         overlay: SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 582),
-              child: SingleChildScrollView(
-                hitTestBehavior: HitTestBehavior.deferToChild,
-                padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    PlaceSearchField(
+          child: SingleChildScrollView(
+            hitTestBehavior: HitTestBehavior.deferToChild,
+            padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: PlaceSearchField(
                       // Typing keeps the place or tour open: only choosing a result replaces it
                       onEditing: (active) {
                         if (mounted) setState(() => _editing = active);
@@ -253,14 +254,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       hint: context.words('Search for a destination', 'Cerca una meta'),
                       onSelected: explore.select,
                     ),
-                    if (!_editing)
-                      CompassButton(
-                        bearing: _bearing,
-                        onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                      ),
-                  ],
+                  ),
                 ),
-              ),
+                if (!_editing) ...[
+                  const SizedBox(height: 12),
+                  const LayerToggles(),
+                  CompassButton(
+                    bearing: _bearing,
+                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                  ),
+                ],
+              ],
             ),
           ),
         ),
