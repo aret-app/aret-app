@@ -79,7 +79,15 @@ void main() {
   for (final location in ['/login', '/register', '/recover', '/verify', '/dev']) {
     atEverySize(location, (tester) => app(tester, location));
   }
-  atEverySize('/me signed in', (tester) => app(tester, '/me', signedIn: true));
+  atEverySize('/me signed in', (tester) async {
+    await app(tester, '/me', signedIn: true);
+    for (final section in ['Account', 'Language', 'Sync', 'Sources and credits']) {
+      await tester.ensureVisible(find.text(section));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(section));
+      await tester.pumpAndSettle();
+    }
+  });
 
   /// The phone's recorder with one hike stopped to finish later (a long title) and one running.
   void recorder() {
@@ -195,6 +203,9 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Profile and stops'));
+    await tester.tap(find.text('Profile and stops'));
+    await tester.pumpAndSettle();
   });
 
   atEverySize('the rain panel and its details', (tester) async {
@@ -233,7 +244,11 @@ void main() {
     );
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.ensureVisible(find.text('Weather on route'));
+    await tester.tap(find.text('Weather on route'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Data and limits'));
+    await tester.tap(find.text('Data and limits'));
     await tester.pumpAndSettle();
     expect(find.text('Rain along the way'), findsOneWidget);
   });

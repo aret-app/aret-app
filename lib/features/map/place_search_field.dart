@@ -20,12 +20,16 @@ class PlaceSearchField extends ConsumerStatefulWidget {
     super.key,
     required this.onSelected,
     this.hint,
+    this.onEditing,
+    this.planner = false,
     this.floating = false,
     this.clearOnSelect = false,
   });
 
   final ValueChanged<PlaceHit> onSelected;
   final String? hint;
+  final ValueChanged<bool>? onEditing;
+  final bool planner;
 
   /// Drawn as a glass bar floating over the map (the map section), not a Material search bar.
   final bool floating;
@@ -44,6 +48,22 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
   List<PlaceHit> _results = const [];
   Object? _error;
   String? _emptyQuery;
+
+  @override
+  void initState() {
+    super.initState();
+    _focus.addListener(() {
+      widget.onEditing?.call(_focus.hasFocus);
+      if (!_focus.hasFocus) {
+        _debounce?.cancel();
+        setState(() {
+          _results = const [];
+          _emptyQuery = null;
+          _error = null;
+        });
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -70,14 +90,22 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
     try {
       final answer = await ref.read(aretApiProvider).places.searchPlaces(q: text, limit: 8);
       // Only the answer to what is typed now
-      if (!mounted || _query.text.trim() != text) return;
+      if (!mounted ||
+          ((widget.floating || widget.planner) && !_focus.hasFocus) ||
+          _query.text.trim() != text) {
+        return;
+      }
       setState(() {
         _results = answer.places;
         _error = null;
         _emptyQuery = answer.places.isEmpty ? text : null;
       });
     } on Exception catch (error) {
-      if (!mounted || _query.text.trim() != text) return;
+      if (!mounted ||
+          ((widget.floating || widget.planner) && !_focus.hasFocus) ||
+          _query.text.trim() != text) {
+        return;
+      }
       setState(() {
         _results = const [];
         _error = error;
@@ -96,6 +124,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
   }
 
   void _clear() {
+    _focus.requestFocus();
     _query.clear();
     _onChanged('');
   }
@@ -106,7 +135,24 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (widget.floating)
+        if (widget.planner)
+          TextField(
+            controller: _query,
+            focusNode: _focus,
+            onChanged: _onChanged,
+            style: const TextStyle(fontSize: 12, letterSpacing: 0),
+            decoration: InputDecoration(
+              isDense: true,
+              contentPadding: const EdgeInsets.all(13),
+              hintText: widget.hint,
+              constraints: const BoxConstraints(minHeight: 44),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+              ),
+            ),
+          )
+        else if (widget.floating)
           Glass(
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
@@ -133,12 +179,11 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                         decoration: InputDecoration.collapsed(
                           hintText: widget.hint,
                           filled: false,
-                          // A hint, not typed text: secondary colour, regular weight
                           hintStyle: TextStyle(
                             fontSize: 14,
                             letterSpacing: 0,
-                            fontWeight: FontWeight.normal,
-                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.bold,
+                            color: Theme.of(context).colorScheme.onSurface,
                           ),
                         ),
                       ),
@@ -209,7 +254,9 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
             clipBehavior: Clip.antiAlias,
             child: ListView(
               shrinkWrap: true,
-              physics: widget.floating ? const NeverScrollableScrollPhysics() : null,
+              physics: widget.floating || widget.planner
+                  ? const NeverScrollableScrollPhysics()
+                  : null,
               padding: EdgeInsets.zero,
               children: [
                 for (final place in _results)

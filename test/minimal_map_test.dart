@@ -64,7 +64,12 @@ void main() {
     for (final dark in [true, false]) {
       for (final entry in baseColors(dark).entries) {
         final layer = layers.singleWhere((l) => l['id'] == entry.key);
-        expect(layer['source'], anyOf(isNull, 'aret'));
+        if (entry.key == 'hillshade') {
+          expect(layer['source'], 'terrain');
+          expect(layer['type'], 'hillshade');
+        } else {
+          expect(layer['source'], anyOf(isNull, 'aret'));
+        }
         final paint = layer['paint'] as Map<String, dynamic>;
         for (final key in entry.value.toJson().keys) {
           expect(key, endsWith('-color'));
@@ -171,11 +176,19 @@ void main() {
           ),
         );
     await tester.pumpAndSettle();
-    Rect sheet() => tester.getRect(
-      find
-          .descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Material))
-          .first,
-    );
+    Rect sheet() => find.byKey(const ValueKey('place-sheet')).evaluate().isNotEmpty
+        ? tester.getRect(find.byKey(const ValueKey('place-sheet')))
+        : tester.getRect(
+            find
+                .descendant(
+                  of: find.byType(DraggableScrollableSheet),
+                  matching: find.byType(Material),
+                )
+                .first,
+          );
+    expect(sheet().height, lessThan(screen.height * .4));
+    expect(find.text('Escursioni fino a qui').hitTestable(), findsOneWidget);
+    expect(find.text('Aggiungi al piano').hitTestable(), findsOneWidget);
     for (final radar in [false, true]) {
       if (radar) {
         await tester.runAsync(() => scope.read(mapLayersProvider.notifier).setRadar(true));
@@ -185,6 +198,10 @@ void main() {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final reason = '$tab, radar $radar';
+        if (tab == 'Pianifica' && !radar) {
+          await tester.tap(find.text('Scegli sulla mappa'));
+          await tester.pumpAndSettle();
+        }
         expect(tester.getRect(find.byType(AretMap)), Offset.zero & screen, reason: reason);
         expect(sheet().bottom, screen.height, reason: reason);
         // The radar rides on the sheet's top edge, above the bar, with nothing under the sheet
@@ -198,7 +215,134 @@ void main() {
         }
       }
     }
+    await tester.tap(find.text('Mappa'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(568, 320);
+    tester.view.padding = const FakeViewPadding(left: 30, right: 30, bottom: 20);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Chiudi radar').hitTestable(), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Pania della Croce').last).dx, greaterThan(30));
+    tester.view.physicalSize = screen;
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
     await scope.read(mapLayersProvider.notifier).setRadar(false);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    await tester.pumpAndSettle();
+    expect(find.text('Escursioni fino a qui'), findsNothing);
+    expect(find.byType(DraggableScrollableSheet), findsNothing);
+    expect(find.text('Radar'), findsNothing);
+    expect(scope.read(exploreProvider).place, isNull);
+  });
+  testWidgets('planner with text x2 and keyboard fits a small window', (tester) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = _MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpApp(tester, location: '/plan', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Opzioni percorso'));
+    await tester.tap(find.text('Opzioni percorso'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Difficoltà'));
+    await tester.pumpAndSettle();
+    expect(find.text('Difficoltà'), findsOneWidget);
+    final start = find.byType(TextField).first;
+    await tester.ensureVisible(start);
+    await tester.tap(start);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 230);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(start);
+    expect(start.hitTestable(), findsOneWidget);
+  });
+  testWidgets('Pania: one surface from search to the route, weather and radar', (tester) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = _MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    final kratos = FakeKratos();
+    final api = kratos.api.routes;
+    final tours = fixture('tours_answer');
+    api['/api/places/v1/places'] = (_) => (
+      status: 200,
+      body: {
+        'places': [
+          {...tours['place']! as Map<String, Object?>, 'type': 'peak', 'score': 1},
+        ],
+        'data': tours['data'],
+      },
+    );
+    api['/api/places/v1/tours'] = (_) => (status: 200, body: tours);
+    api['/api/places/v1/tours/detail'] = (_) => (status: 200, body: fixture('tour_detail_answer'));
+    api['/api/weather/v1/route'] = (_) => (status: 200, body: fixture('route_rain_answer'));
+    api['/api/weather/v1/radar'] = (_) => (status: 200, body: fixture('radar_answer'));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      kratos: kratos,
+      canRecord: true,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(332, 662);
+    tester.view.padding = const FakeViewPadding(top: 33);
+    Future<void> settle() async {
+      await tester.pump();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 90)));
+      // Movement along the route keeps a ticker alive.
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await settle();
+    await tester.enterText(find.byType(TextField), 'pania');
+    await tester.pump(const Duration(milliseconds: 310));
+    await settle();
+    expect(find.text('Radar'), findsNothing);
+    await tester.tap(find.text('Pania della Croce'));
+    await settle();
+    await tester.tap(find.text('Escursioni fino a qui'));
+    await settle();
+    Future<void> waitFor(Finder finder) async {
+      for (var i = 0; i < 20 && finder.evaluate().isEmpty; i++) {
+        await settle();
+      }
+      expect(
+        finder,
+        findsWidgets,
+        reason: tester.widgetList<Text>(find.byType(Text)).map((t) => t.data).join(' / '),
+      );
+    }
+
+    await waitFor(find.textContaining('Foce del Piglionico'));
+    await tester.tap(find.textContaining('Foce del Piglionico').first);
+    await settle();
+    await settle();
+    expect(find.byType(DraggableScrollableSheet), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(AretMap), findsOneWidget);
+    await waitFor(find.text('Inizia'));
+    expect(find.text('Profilo e tappe'), findsOneWidget);
+    await tester.ensureVisible(find.text('Meteo sul percorso'));
+    await tester.tap(find.text('Meteo sul percorso'));
+    await settle();
+    expect(find.text('Meteo'), findsOneWidget);
+    await tester.ensureVisible(find.text('Radar osservato'));
+    await tester.tap(find.text('Radar osservato'));
+    await settle();
+    await settle();
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.tap(find.text('Percorso'));
+    await settle();
+    await tester.tap(find.textContaining('↙  Escursione'));
+    await settle();
+    expect(find.textContaining('Foce del Piglionico'), findsWidgets);
+    await tester.tap(find.byTooltip('Chiudi'));
+    await settle();
+    expect(find.byType(DraggableScrollableSheet), findsNothing);
+    await tester.pump(const Duration(milliseconds: 200));
   });
 
   testWidgets('Registra rides above the radar card; Attività and a hike show no weather', (

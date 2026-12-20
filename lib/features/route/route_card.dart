@@ -5,6 +5,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/language.dart';
+import '../../app/minimal.dart';
 import '../map/place_icons.dart';
 import 'backend_labels.dart';
 import 'elevation_chart.dart';
@@ -23,9 +24,13 @@ class RouteCard extends StatelessWidget {
     this.onGpx,
     this.weather,
     this.action,
+    this.preview,
+    this.subtitle,
   });
 
   final RouteView route;
+  final Widget? preview;
+  final String? subtitle;
 
   /// The data's credit (OpenStreetMap, TINITALY), shown under the card.
   final String credit;
@@ -67,229 +72,230 @@ class RouteCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(header: true, child: Text(route.title, style: theme.textTheme.headlineSmall)),
-        const SizedBox(height: 4),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            Chip(label: Text(routeGradeLabel(route.difficulty, italian: context.italian))),
-            Chip(
-              label: Text(switch (route.shape) {
-                'loop' => context.words('loop', 'anello'),
-                'out & back' => context.words('out & back', 'andata e ritorno'),
-                'one way' => context.words('one way', 'sola andata'),
-                'round trip' => context.words('round trip', 'andata e ritorno'),
-                _ => context.words('unknown route type', 'tipo di percorso non indicato'),
-              }),
-            ),
+        Semantics(header: true, child: Text(route.title, style: Minimal.title)),
+        if (subtitle case final line?)
+          Padding(
+            padding: const EdgeInsets.only(top: 5),
+            child: Text(line, style: Minimal.note(context)),
+          ),
+        if (preview case final map?) Padding(padding: const EdgeInsets.only(top: 11), child: map),
+        const SizedBox(height: 13),
+        MetricStrip(
+          items: [
+            (km(route.lengthM, italian: context.italian), context.words('Distance', 'Distanza')),
+            ('+${metresText(route.ascentM)}', context.words('Ascent', 'Dislivello')),
+            (hoursMinutes(route.durationMin), context.words('Est. time', 'Tempo stimato')),
           ],
         ),
-        const SizedBox(height: 12),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: theme.colorScheme.surfaceContainerHighest,
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: Wrap(
-            spacing: 20,
-            runSpacing: 12,
-            children: [
-              for (final (label, value) in [
-                (
-                  context.words('Distance', 'Distanza'),
-                  km(route.lengthM, italian: context.italian),
-                ),
-                (context.words('Ascent', 'Dislivello +'), metresText(route.ascentM)),
-                (context.words('Est. time', 'Tempo stimato'), hoursMinutes(route.durationMin)),
-              ])
-                Semantics(
-                  label: label,
-                  value: value,
-                  excludeSemantics: true,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(value, style: theme.textTheme.titleLarge),
-                      Text(label, style: theme.textTheme.labelMedium),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (weather case final panel?) ...[
-          const SizedBox(height: 16),
-          panel,
-          const Divider(height: 24),
-        ],
-        const SizedBox(height: 12),
-        Text(
-          [
-            context.words(
-              'Descent ${metresText(route.descentM)}',
-              'Discesa ${metresText(route.descentM)}',
-            ),
-            if (route.highest != null)
-              context.words(
-                'Highest ${metresText(route.highest!.ele)}',
-                'Quota massima ${metresText(route.highest!.ele)}',
-              ),
-            if (route.lowest != null)
-              context.words(
-                'Lowest ${metresText(route.lowest!.ele)}',
-                'Quota minima ${metresText(route.lowest!.ele)}',
-              ),
-          ].join(' · '),
-        ),
-        if (grades.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            crossAxisAlignment: WrapCrossAlignment.center,
+        if (weather case final panel?) ...[const SizedBox(height: 10), panel],
+        if (action case final button?) ...[const SizedBox(height: 8), button],
+        const SizedBox(height: 10),
+        Disclosure(
+          title: context.words('Profile and stops', 'Profilo e tappe'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                context.words('Difficulty along the way', 'Difficoltà lungo il percorso'),
-                style: theme.textTheme.labelLarge,
+                routeGradeLabel(route.difficulty, italian: context.italian),
+                style: Minimal.label,
               ),
-              for (final (grade, metres) in grades)
-                Tooltip(
-                  message: gradeDescription(grade, italian: context.italian),
-                  child: Chip(
-                    visualDensity: VisualDensity.compact,
-                    label: Text(
-                      '${routeGradeLabel(grade, italian: context.italian)} ${km(metres, italian: context.italian)}',
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-        if (route.samples.length >= 2) ...[
-          const SizedBox(height: 12),
-          ElevationChart(
-            samples: route.samples,
-            marks: [for (final p in route.placesPassed) p.distanceM.toDouble()],
-            onCursor: (distance) =>
-                onMark?.call(distance == null ? null : route.positionAt(distance)),
-          ),
-          const SizedBox(height: 4),
-          Wrap(
-            spacing: 12,
-            runSpacing: 4,
-            children: [
-              for (final (steep, metres) in steepness)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(width: 14, height: 4, color: steep.color),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '${steep.label} ${km(metres, italian: context.italian)}',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-          Text(
-            context.words(
-              'Coloured by steepness: the absolute gradient over ~250 m.',
-              'La pendenza è calcolata in valore assoluto su circa 250 m.',
-            ),
-            style: theme.textTheme.bodySmall,
-          ),
-        ],
-        if (slopes.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text(
-            context.words('Climbs and descents', 'Salite e discese'),
-            style: theme.textTheme.titleMedium,
-          ),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: DataTable(
-              // Rows are tappable (they mark the spot), not selectable
-              showCheckboxColumn: false,
-              columnSpacing: 16,
-              headingRowHeight: 32,
-              dataRowMinHeight: 48,
-              dataRowMaxHeight: double.infinity,
-              columns: [
-                const DataColumn(label: Text('')),
-                DataColumn(label: Text(context.words('From', 'Da'))),
-                DataColumn(label: Text(context.words('Length', 'Lunghezza')), numeric: true),
-                DataColumn(label: Text(context.words('Change', 'Dislivello')), numeric: true),
-                DataColumn(label: Text(context.words('Average', 'Media')), numeric: true),
-                DataColumn(label: Text(context.words('Steepest', 'Massima')), numeric: true),
-              ],
-              rows: [
-                for (final (:kind, :slope) in slopes)
-                  DataRow(
-                    onSelectChanged: (_) => onMark?.call(route.positionAt(slope.fromM.toDouble())),
-                    cells: [
-                      DataCell(Text(kind)),
-                      DataCell(Text(km(slope.fromM, italian: context.italian))),
-                      DataCell(Text(km(slope.toM - slope.fromM, italian: context.italian))),
-                      DataCell(Text(metresText(slope.changeM))),
-                      DataCell(Text('${slope.gradientPct.round()}%')),
-                      DataCell(Text('${slope.maxGradientPct.round()}%')),
-                    ],
-                  ),
-              ],
-            ),
-          ),
-        ],
-        if (route.placesPassed.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          Text(
-            context.words('Along the way', 'Lungo il percorso'),
-            style: theme.textTheme.titleMedium,
-          ),
-          for (final (n, place) in route.placesPassed.indexed)
-            ListTile(
-              dense: true,
-              contentPadding: EdgeInsets.zero,
-              leading: CircleAvatar(radius: 12, child: Text('${n + 1}')),
-              title: Row(
-                children: [
-                  Icon(placeIcon(place.kind), size: 16),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(placeDisplayName(place.name, place.kind, italian: context.italian)),
-                  ),
-                ],
-              ),
-              subtitle: Text(
+              const SizedBox(height: 12),
+              Text(
                 [
-                  km(place.distanceM, italian: context.italian),
-                  if (place.ele != null) metresText(place.ele!),
+                  context.words(
+                    'Descent ${metresText(route.descentM)}',
+                    'Discesa ${metresText(route.descentM)}',
+                  ),
+                  if (route.highest != null)
+                    context.words(
+                      'Highest ${metresText(route.highest!.ele)}',
+                      'Quota massima ${metresText(route.highest!.ele)}',
+                    ),
+                  if (route.lowest != null)
+                    context.words(
+                      'Lowest ${metresText(route.lowest!.ele)}',
+                      'Quota minima ${metresText(route.lowest!.ele)}',
+                    ),
                 ].join(' · '),
               ),
-              onTap: () =>
-                  onMark?.call(LatLng(place.position[1].toDouble(), place.position[0].toDouble())),
-            ),
-        ],
-        const SizedBox(height: 12),
-        Text(credit, style: theme.textTheme.bodySmall),
-        if (action case final action?) ...[const SizedBox(height: 16), action],
-        if (onGpx != null) ...[
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              onPressed: onGpx,
-              icon: const Icon(Icons.download),
-              label: Text(context.words('Download GPX', 'Scarica GPX')),
-            ),
+              if (grades.isNotEmpty) ...[
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      context.words('Difficulty along the way', 'Difficoltà lungo il percorso'),
+                      style: theme.textTheme.labelLarge,
+                    ),
+                    for (final (grade, metres) in grades)
+                      Tooltip(
+                        message: gradeDescription(grade, italian: context.italian),
+                        child: Chip(
+                          visualDensity: VisualDensity.compact,
+                          label: Text(
+                            '${routeGradeLabel(grade, italian: context.italian)} ${km(metres, italian: context.italian)}',
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+              if (route.samples.length >= 2) ...[
+                const SizedBox(height: 12),
+                ElevationChart(
+                  samples: route.samples,
+                  marks: [for (final p in route.placesPassed) p.distanceM.toDouble()],
+                  onCursor: (distance) =>
+                      onMark?.call(distance == null ? null : route.positionAt(distance)),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    for (final (steep, metres) in steepness)
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(width: 14, height: 4, color: steep.color),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '${steep.label} ${km(metres, italian: context.italian)}',
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+                Text(
+                  context.words(
+                    'Coloured by steepness: the absolute gradient over ~250 m.',
+                    'La pendenza è calcolata in valore assoluto su circa 250 m.',
+                  ),
+                  style: theme.textTheme.bodySmall,
+                ),
+              ],
+              if (slopes.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  context.words('Climbs and descents', 'Salite e discese'),
+                  style: theme.textTheme.titleMedium,
+                ),
+                for (final (:kind, :slope) in slopes)
+                  InkWell(
+                    onTap: () => onMark?.call(route.positionAt(slope.fromM.toDouble())),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '$kind · ${context.words("From", "Da")} ${km(slope.fromM, italian: context.italian)}',
+                            style: Minimal.label,
+                          ),
+                          const SizedBox(height: 6),
+                          LayoutBuilder(
+                            builder: (context, box) {
+                              final count =
+                                  box.maxWidth >= MediaQuery.textScalerOf(context).scale(440)
+                                  ? 4
+                                  : box.maxWidth >= MediaQuery.textScalerOf(context).scale(210)
+                                  ? 2
+                                  : 1;
+                              return Wrap(
+                                runSpacing: 8,
+                                children: [
+                                  for (final (name, value) in [
+                                    (
+                                      context.words('Length', 'Lunghezza'),
+                                      km(slope.toM - slope.fromM, italian: context.italian),
+                                    ),
+                                    (
+                                      context.words('Change', 'Dislivello'),
+                                      metresText(slope.changeM),
+                                    ),
+                                    (
+                                      context.words('Average', 'Media'),
+                                      '${slope.gradientPct.round()}%',
+                                    ),
+                                    (
+                                      context.words('Steepest', 'Massima'),
+                                      '${slope.maxGradientPct.round()}%',
+                                    ),
+                                  ])
+                                    SizedBox(
+                                      width: box.maxWidth / count,
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(name, style: Minimal.note(context)),
+                                          Text(value, style: Minimal.label),
+                                        ],
+                                      ),
+                                    ),
+                                ],
+                              );
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+              if (route.placesPassed.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  context.words('Along the way', 'Lungo il percorso'),
+                  style: theme.textTheme.titleMedium,
+                ),
+                for (final (n, place) in route.placesPassed.indexed)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(radius: 12, child: Text('${n + 1}')),
+                    title: Row(
+                      children: [
+                        Icon(placeIcon(place.kind), size: 16),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            placeDisplayName(place.name, place.kind, italian: context.italian),
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Text(
+                      [
+                        km(place.distanceM, italian: context.italian),
+                        if (place.ele != null) metresText(place.ele!),
+                      ].join(' · '),
+                    ),
+                    onTap: () => onMark?.call(
+                      LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 12),
+              Text(credit, style: theme.textTheme.bodySmall),
+
+              if (onGpx != null) ...[
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: onGpx,
+                    icon: const Icon(Icons.download),
+                    label: Text(context.words('Download GPX', 'Scarica GPX')),
+                  ),
+                ),
+              ],
+            ],
           ),
-        ],
+        ),
       ],
     );
   }

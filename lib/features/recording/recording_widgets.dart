@@ -11,6 +11,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/glass.dart';
 import '../../app/language.dart';
+import '../../app/minimal.dart';
 import '../../app/save_file.dart';
 import '../map/route_flow.dart';
 import '../route/format.dart';
@@ -250,28 +251,31 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
     final here = ref.watch(userPositionProvider);
     final away = here == null ? null : metresToRoute(here, widget.lines);
     final atRoute = away != null && away <= startReachM;
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: atRoute && !_busy ? () => _begin(resume) : null,
-        icon: Icon(resume == null ? Icons.fiber_manual_record : Icons.play_arrow),
-        label: Text(switch (away) {
-          null when resume != null => context.words(
-            'Resume · waiting for position',
-            'Riprendi · in attesa della posizione',
-          ),
-          null => context.words(
-            'Start · waiting for position',
-            'Inizia · in attesa della posizione',
-          ),
-          _ when atRoute =>
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        FilledButton(
+          style: Minimal.action(context, solid: true),
+          onPressed: atRoute && !_busy ? () => _begin(resume) : null,
+          child: Text(
             resume == null ? context.words('Start', 'Inizia') : context.words('Resume', 'Riprendi'),
-          final metres => context.words(
-            'Go to the route · ${km(metres, italian: false)}',
-            'Avvicinati al percorso · ${km(metres, italian: true)}',
           ),
-        }),
-      ),
+        ),
+        if (!atRoute)
+          Padding(
+            padding: const EdgeInsets.only(top: 9),
+            child: Text(
+              away == null
+                  ? context.words('Waiting for position', 'In attesa della posizione')
+                  : context.words(
+                      'Go to the route · ${km(away)}',
+                      'Avvicinati al percorso per iniziare. · ${km(away, italian: true)}',
+                    ),
+              textAlign: TextAlign.center,
+              style: Minimal.note(context, 11),
+            ),
+          ),
+      ],
     );
   }
 }
@@ -396,7 +400,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
           padding: const EdgeInsets.symmetric(horizontal: 24),
           elevation: 6,
           shadowColor: const Color(0x660e1620),
-          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0),
+          textStyle: Minimal.label.copyWith(fontFamily: 'Inter', fontSize: 16),
         ),
         onPressed: _busy ? null : _begin,
         icon: const Icon(Icons.fiber_manual_record, size: 18),

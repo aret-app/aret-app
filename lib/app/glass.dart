@@ -63,7 +63,7 @@ class Glass extends ConsumerWidget {
 }
 
 /// The line icons [LineIcon] draws.
-enum Glyph { map, plan, activity, profile, search, layers }
+enum Glyph { map, plan, activity, profile, search, layers, arrow }
 
 /// A thin-stroked [Glyph], in [color] or the theme's text colour.
 class LineIcon extends StatelessWidget {
@@ -142,6 +142,13 @@ class _Stroke extends CustomPainter {
         path
           ..moveTo(15, 15)
           ..lineTo(19.2, 19.2);
+      case Glyph.arrow:
+        path
+          ..moveTo(6, 17)
+          ..lineTo(18, 5)
+          ..moveTo(10, 5)
+          ..lineTo(18, 5)
+          ..lineTo(18, 13);
       case Glyph.layers:
         path
           ..moveTo(12, 4)

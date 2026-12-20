@@ -59,6 +59,8 @@ void main() {
     ColorScheme scheme() => Theme.of(tester.element(find.text('Appearance'))).colorScheme;
     expect(scope().read(themeModeProvider), ThemeMode.system);
     expect(scope().read(paletteProvider), Palette.obsidian);
+    await tester.tap(find.text('Palette'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Alpine slate'));
     await tester.pumpAndSettle();
     expect(scope().read(themeModeProvider), ThemeMode.system);
@@ -89,6 +91,8 @@ void main() {
     Finder option(String label) =>
         find.descendant(of: find.byType(AppearanceCard), matching: find.text(label));
     final semantics = tester.ensureSemantics();
+    await tester.tap(find.text('Palette'));
+    await tester.pumpAndSettle();
     // System's and Obsidian's checks
     expect(
       find.descendant(of: find.byType(AppearanceCard), matching: find.byIcon(Icons.check)),
@@ -138,11 +142,15 @@ void main() {
     expect(find.text('Developer tools'), findsOneWidget);
     expect(find.textContaining('Backend: http://127.0.0.1:8080'), findsOneWidget);
     // Signed in: the account, not a login form
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
     expect(find.text('Log out'), findsOneWidget);
   });
 
   testWidgets('production profile hides debug information and request logs', (tester) async {
     await pumpApp(tester, flavor: Flavor.prod);
+    await tester.tap(find.text('Sources and credits'));
+    await tester.pumpAndSettle();
     expect(find.text('Aret'), findsOneWidget);
     expect(find.text('Language'), findsOneWidget);
     expect(find.textContaining('Backend:'), findsNothing);
@@ -154,6 +162,8 @@ void main() {
     await pumpApp(tester);
     expect(find.text('Save hikes to your account'), findsNothing);
     await pumpApp(tester, canRecord: true, saved: {'recording.sync': false});
+    await tester.tap(find.text('Sync'));
+    await tester.pumpAndSettle();
     final toggle = find.widgetWithText(SwitchListTile, 'Save hikes to your account');
     expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
     await tester.tap(toggle);
@@ -195,8 +205,12 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await pumpApp(tester);
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
     expect(find.text('Esci'), findsOneWidget);
     expect(find.text('Pianifica'), findsWidgets);
+    await tester.tap(find.text('Lingua'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.widgetWithText(DropdownButtonFormField<String>, 'Sistema'));
     await tester.tap(find.widgetWithText(DropdownButtonFormField<String>, 'Sistema'));
     await tester.pumpAndSettle();
@@ -206,6 +220,8 @@ void main() {
     expect(preferences.getString('ui.language'), 'en');
     await tester.pumpWidget(const SizedBox());
     await pumpApp(tester, saved: {'ui.language': preferences.getString('ui.language')!});
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
     expect(find.text('Log out'), findsOneWidget);
   });
 
@@ -231,6 +247,8 @@ void main() {
   ) async {
     final kratos = FakeKratos();
     await pumpApp(tester, kratos: kratos);
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
     expect(find.text('Log out'), findsOneWidget);
     kratos.signedIn = false; // expired, or the password changed on another device
     final container = ProviderScope.containerOf(tester.element(find.byType(AretApp)));

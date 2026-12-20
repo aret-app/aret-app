@@ -409,12 +409,15 @@ class RadarBottomBar extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (centre != null) ...[centre, const SizedBox(height: 10)],
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxWidth: 560,
-                  maxHeight: MediaQuery.sizeOf(context).height * .48,
+              // A place sheet can leave less than half the viewport in landscape.
+              Flexible(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 560,
+                    maxHeight: MediaQuery.sizeOf(context).height * .48,
+                  ),
+                  child: const SingleChildScrollView(child: RadarBar()),
                 ),
-                child: const SingleChildScrollView(child: RadarBar()),
               ),
             ],
           ),
@@ -496,7 +499,7 @@ class _RadarButton extends ConsumerWidget {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.radar, size: 16),
+                LineIcon(Glyph.layers, size: 16),
                 SizedBox(width: 6),
                 Text(
                   'Radar',

@@ -6,33 +6,66 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/appearance.dart';
 import '../../app/language.dart';
+import '../../app/minimal.dart';
 import '../../app/theme.dart';
 
 /// The theme and palette choices; each choice is saved on the device at once.
-class AppearanceCard extends ConsumerWidget {
+class AppearanceCard extends ConsumerStatefulWidget {
   const AppearanceCard({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AppearanceCard> createState() => _AppearanceCardState();
+}
+
+class _AppearanceCardState extends ConsumerState<AppearanceCard> {
+  bool _expanded = false;
+  @override
+  Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final mode = ref.watch(themeModeProvider);
     final palette = ref.watch(paletteProvider);
     final dark = scheme.brightness == Brightness.dark;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(13, 6, 13, 14),
       decoration: BoxDecoration(
         color: scheme.surface,
         border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            context.words('Appearance', 'Aspetto'),
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Text(context.words('Appearance', 'Aspetto'), style: Minimal.heading),
+              Semantics(
+                button: true,
+                expanded: _expanded,
+                child: InkWell(
+                  onTap: () => setState(() => _expanded = !_expanded),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 44),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 12,
+                          height: 12,
+                          decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+                        ),
+                        const SizedBox(width: 5),
+                        Text('Palette', style: Minimal.note(context, 11)),
+                        Icon(_expanded ? Icons.expand_less : Icons.expand_more, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 3),
           Semantics(
             label: context.words('Theme', 'Tema'),
             container: true,
@@ -66,21 +99,21 @@ class AppearanceCard extends ConsumerWidget {
               ),
             ),
           ),
-          const SizedBox(height: 14),
-          const Text('Palette', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-          const SizedBox(height: 4),
-          for (final p in Palette.values)
-            _option(
-              context,
-              palette == p,
-              () => _choose(context, ref.read(paletteProvider.notifier), p),
-              switch (p) {
-                Palette.obsidian => context.words('Obsidian', 'Ossidiana'),
-                Palette.slate => context.words('Alpine slate', 'Ardesia alpina'),
-                Palette.petroleum => context.words('Teal', 'Petrolio'),
-              },
-              colorsFor(p, dark),
-            ),
+          if (_expanded) ...[
+            const SizedBox(height: 6),
+            for (final p in Palette.values)
+              _option(
+                context,
+                palette == p,
+                () => _choose(context, ref.read(paletteProvider.notifier), p),
+                switch (p) {
+                  Palette.obsidian => context.words('Obsidian', 'Ossidiana'),
+                  Palette.slate => context.words('Alpine slate', 'Ardesia alpina'),
+                  Palette.petroleum => context.words('Teal', 'Petrolio'),
+                },
+                colorsFor(p, dark),
+              ),
+          ],
         ],
       ),
     );

@@ -5,8 +5,8 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 
 // MapLibre serializes typed properties with skipNulls:false. Send ONLY colour
 // keys, so a change of theme cannot reset a width, opacity, filter or label.
-class _Paint implements LayerProperties {
-  const _Paint(this.values);
+class ColorPatch implements LayerProperties {
+  const ColorPatch(this.values);
   final Map<String, dynamic> values;
   @override
   Map<String, dynamic> toJson({bool skipNulls = true}) => values;
@@ -18,8 +18,13 @@ class _Paint implements LayerProperties {
 Map<String, LayerProperties> baseColors(bool dark) {
   final water = dark ? '#273b48' : '#b8cbd6';
   return {
-    'background': _Paint({'background-color': dark ? '#333436' : '#eeeae5'}),
-    'landcover': _Paint({
+    'hillshade': ColorPatch({
+      'hillshade-shadow-color': dark ? '#151618' : '#514c43',
+      'hillshade-highlight-color': dark ? '#9b9b99' : '#ffffff',
+      'hillshade-accent-color': dark ? '#393b39' : '#655f53',
+    }),
+    'background': ColorPatch({'background-color': dark ? '#333436' : '#eeeae5'}),
+    'landcover': ColorPatch({
       'fill-color': [
         'match',
         ['get', 'class'],
@@ -40,11 +45,11 @@ Map<String, LayerProperties> baseColors(bool dark) {
         dark ? '#41423e' : '#e6e5dc',
       ],
     }),
-    'park': const _Paint({'fill-color': '#698469', 'fill-outline-color': '#698469'}),
-    'residential': _Paint({'fill-color': dark ? '#454140' : '#e3ded8'}),
-    'water': _Paint({'fill-color': water}),
-    'waterway': _Paint({'line-color': water}),
-    'roads': _Paint({
+    'park': const ColorPatch({'fill-color': '#698469', 'fill-outline-color': '#698469'}),
+    'residential': ColorPatch({'fill-color': dark ? '#454140' : '#e3ded8'}),
+    'water': ColorPatch({'fill-color': water}),
+    'waterway': ColorPatch({'line-color': water}),
+    'roads': ColorPatch({
       'line-color': [
         'match',
         ['get', 'class'],
@@ -55,9 +60,9 @@ Map<String, LayerProperties> baseColors(bool dark) {
         dark ? '#86858a' : '#ffffff',
       ],
     }),
-    'tracks': _Paint({'line-color': dark ? '#c5aa81' : '#9a7446'}),
+    'tracks': ColorPatch({'line-color': dark ? '#c5aa81' : '#9a7446'}),
     for (final id in ['places', 'peaks'])
-      id: _Paint({
+      id: ColorPatch({
         'text-color': dark ? '#f5f2ee' : (id == 'places' ? '#333333' : '#5b3a1e'),
         'text-halo-color': dark ? '#242427' : '#ffffff',
       }),

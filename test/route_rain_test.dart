@@ -378,22 +378,25 @@ void main() {
     return api;
   }
 
-  testWidgets('the panel: one status line, short lines, details and credits behind the (i)', (
+  testWidgets('the panel: one status line, short lines, details and credits on the weather page', (
     tester,
   ) async {
     final marks = <List<WeatherMark>>[];
     final api = await panel(tester, marks: marks);
     expect(api.requests.single.uri.path, '/api/weather/v1/route');
     expect(jsonBody(api.requests.single)['pace'], 1);
-    expect(find.textContaining('Rain likely from'), findsOneWidget);
+    expect(find.text('Rain likely'), findsOneWidget);
     expect(find.textContaining('Storm risk from'), findsOneWidget);
     expect(find.text('DEMO DATA, not real weather'), findsOneWidget);
-    expect(find.textContaining('Orange alert (storms, landslides)'), findsOneWidget);
+    expect(find.textContaining('Orange alert · storms · landslides'), findsOneWidget);
     // Slim: no credits or arrivals in the panel
     expect(find.textContaining('Protezione Civile'), findsNothing);
     expect(marks.last, hasLength(2));
 
-    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.tap(find.text('Weather on route'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weather'), findsOneWidget);
+    await tester.tap(find.text('Data and limits'));
     await tester.pumpAndSettle();
     final answer = RouteRainAnswer.fromJson(fixture('route_rain_answer'));
     expect(find.textContaining(answer.data.attribution), findsOneWidget);
@@ -416,7 +419,7 @@ void main() {
     expect(paths.where((p) => p == '/api/weather/v1/route'), hasLength(1));
     expect(paths.where((p) => p == '/api/weather/v1/forecast'), hasLength(2));
     // The local answer: rain likely in the next hour but one, the server's alerts kept
-    expect(find.textContaining('Rain likely from'), findsOneWidget);
+    expect(find.text('Rain likely'), findsOneWidget);
     expect(find.textContaining('Storm risk'), findsNothing);
     expect(find.textContaining('Orange alert'), findsOneWidget);
     expect(marks.last.single.storm, isFalse);
@@ -429,7 +432,10 @@ void main() {
     expect(api.requests.length, before, reason: 'an hour of walking, no server call');
     expect(marks.length, updates + 4, reason: 'worked out again every 15 minutes');
 
-    await tester.tap(find.byIcon(Icons.info_outline));
+    await tester.tap(find.text('Weather on route'));
+    await tester.pumpAndSettle();
+    expect(find.text('Weather'), findsOneWidget);
+    await tester.tap(find.text('Data and limits'));
     await tester.pumpAndSettle();
     expect(find.textContaining('for the rest of the route from its point nearest'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

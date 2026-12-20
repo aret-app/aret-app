@@ -52,7 +52,7 @@ class LayersButton extends ConsumerWidget {
             minimumSize: const Size.square(44),
             fixedSize: const Size.square(44),
           ),
-          icon: const LineIcon(Glyph.layers),
+          icon: const LineIcon(Glyph.arrow),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
         ),
       ),

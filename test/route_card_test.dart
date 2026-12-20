@@ -34,9 +34,12 @@ void main() {
     );
 
     expect(find.text(route.title), findsOneWidget);
-    for (final value in ['5 h 30', '8.0 km', '841 m', 'Distance', 'Ascent', 'Est. time']) {
+    for (final value in ['5 h 30', '8.0 km', '+841 m', 'Distance', 'Ascent', 'Est. time']) {
       expect(find.text(value), findsWidgets);
     }
+    expect(find.byType(ElevationChart), findsNothing);
+    await tester.tap(find.text('Profile and stops'));
+    await tester.pumpAndSettle();
     expect(find.text('Difficulty along the way'), findsOneWidget);
     expect(find.byType(ElevationChart), findsOneWidget);
     final weatherTop = tester.getTopLeft(find.text('Rain along the way')).dy;
@@ -61,6 +64,52 @@ void main() {
     await tester.tap(find.text('Download GPX'));
     expect(gpx, 1);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('readout stays in bounds and slopes reflow at text x$scale', (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final route = RouteView.fromTour(
+        TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('it'),
+          supportedLocales: const [Locale('it')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: RouteCard(route: route, credit: 'OSM'),
+            ),
+          ),
+        ),
+      );
+      await tester.ensureVisible(find.text('Profilo e tappe'));
+      await tester.tap(find.text('Profilo e tappe'));
+      await tester.pumpAndSettle();
+      final chart = find.byType(ElevationChart);
+      await tester.ensureVisible(chart);
+      await tester.pumpAndSettle();
+      for (final dx in [1.0, 287.0]) {
+        final bounds = tester.getRect(chart);
+        await tester.tapAt(Offset(bounds.left + dx, bounds.center.dy));
+        await tester.pumpAndSettle();
+        final tip = tester.getRect(find.byKey(const ValueKey('elevation-readout')));
+        expect(tip.left, greaterThanOrEqualTo(bounds.left));
+        expect(tip.right, lessThanOrEqualTo(bounds.right));
+      }
+      for (final label in ['Lunghezza', 'Dislivello', 'Media', 'Massima']) {
+        for (final rect in tester.renderObjectList<RenderBox>(find.text(label))) {
+          expect(rect.localToGlobal(Offset.zero).dx + rect.size.width, lessThanOrEqualTo(304));
+        }
+        expect(find.text(label), findsWidgets);
+      }
+    });
+  }
 
   testWidgets('a track that never moved draws no chart and doesn\'t throw', (tester) async {
     const still = [(distance: 0.0, ele: 900.0), (distance: 0.0, ele: 900.0)];

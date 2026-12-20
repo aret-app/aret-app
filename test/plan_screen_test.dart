@@ -32,6 +32,10 @@ void main() {
         ),
       ),
     );
+    expect(find.text('Cerca la partenza'), findsOneWidget);
+    expect(find.text('Cerca l’arrivo'), findsOneWidget);
+    await tester.tap(find.text('Scegli sulla mappa'));
+    await tester.pumpAndSettle();
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pumpAndSettle();
     final planner = container.read(plannerProvider.notifier);
