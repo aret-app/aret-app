@@ -10,15 +10,14 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import '../../api/generated/aret_api.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
-import '../map/route_flow.dart';
-import '../route/steepness.dart';
+import '../recording/free_recording.dart';
 
 /// Tracks per page.
 const tracksPageSize = 20;
 
 /// What the tracks section shows.
 class TracksState {
-  const TracksState({this.items = const [], this.nextCursor, this.list, this.open});
+  const TracksState({this.items = const [], this.nextCursor, this.list});
 
   /// Loaded so far, newest first.
   final List<TrackSummary> items;
@@ -29,19 +28,14 @@ class TracksState {
   /// The list's loading state (null before the first load, e.g. signed out).
   final AsyncValue<void>? list;
 
-  /// The track opened, with all its points.
-  final AsyncValue<TrackDetail>? open;
-
   TracksState copyWith({
     List<TrackSummary>? items,
     String? Function()? nextCursor,
     AsyncValue<void>? Function()? list,
-    AsyncValue<TrackDetail>? Function()? open,
   }) => TracksState(
     items: items ?? this.items,
     nextCursor: nextCursor != null ? nextCursor() : this.nextCursor,
     list: list != null ? list() : this.list,
-    open: open != null ? open() : this.open,
   );
 }
 
@@ -92,34 +86,49 @@ class Tracks extends Notifier<TracksState> {
       state = state.copyWith(list: () => AsyncError(error, stack));
     }
   }
-
-  /// Opens one track with all its points.
-  Future<void> open(String id) async {
-    state = state.copyWith(open: () => const AsyncLoading());
-    final detail = await AsyncValue.guard(() => _api.tracks.getTrack(id: id));
-    state = state.copyWith(open: () => detail);
-  }
-
-  /// Back to the list.
-  void close() => state = state.copyWith(open: () => null);
 }
 
-/// A track's points as a line for the map.
-List<LatLng> trackLine(TrackDetail track) => [
-  for (final p in track.points) LatLng(p.lat.toDouble(), p.lon.toDouble()),
+/// One track on the account with all its points.
+final trackDetailProvider = FutureProvider.autoDispose.family<TrackDetail, String>(
+  (ref, id) => ref.read(aretApiProvider).tracks.getTrack(id: id),
+);
+
+/// A synced track's points as fixes, to work out its numbers as the phone does its own.
+List<RecordedFix> trackFixes(TrackDetail track) => [
+  for (final p in track.points)
+    RecordedFix(
+      LatLng(p.lat.toDouble(), p.lon.toDouble()),
+      p.time,
+      elevation: p.ele?.toDouble(),
+      speed: p.speed?.toDouble(),
+    ),
 ];
 
-/// A track's elevation profile for the chart: distance from the start and elevation, one sample
-/// per point. A point without elevation repeats the last known one (the first known at the start).
-List<Sample> trackProfile(TrackDetail track) {
-  final line = trackLine(track);
-  final samples = <Sample>[];
-  var distance = 0.0;
-  var ele = track.points.map((p) => p.ele).nonNulls.firstOrNull ?? 0;
-  for (var i = 0; i < line.length; i++) {
-    if (i > 0) distance += metresBetween(line[i - 1], line[i]);
-    ele = track.points[i].ele ?? ele;
-    samples.add((distance: distance, ele: ele.toDouble()));
+/// One hike in Attività: on this phone ([local]), on the account ([remote]), or both, under the
+/// same id (a synced recording keeps its id).
+class Activity {
+  const Activity({required this.id, required this.started, this.local, this.remote});
+
+  final String id;
+  final DateTime started;
+  final LocalRecording? local;
+  final TrackSummary? remote;
+
+  /// The phone's title first; null when neither has one.
+  String? get title => local?.title ?? ((remote?.title ?? '').isEmpty ? null : remote!.title);
+
+  /// Stopped to resume later (the phone's answer first).
+  bool get toComplete => !(local?.completed ?? remote?.completed ?? true);
+}
+
+/// [local] and [remote] hikes in one list, newest first, each once (the phone's copy and the
+/// account's share their id).
+List<Activity> mergeActivities(List<LocalRecording> local, List<TrackSummary> remote) {
+  final byId = <String, Activity>{
+    for (final r in remote) r.id: Activity(id: r.id, started: r.startedAt, remote: r),
+  };
+  for (final l in local) {
+    byId[l.id] = Activity(id: l.id, started: l.started, local: l, remote: byId[l.id]?.remote);
   }
-  return samples;
+  return byId.values.toList()..sort((a, b) => b.started.compareTo(a.started));
 }

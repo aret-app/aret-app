@@ -194,9 +194,9 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     super.dispose();
   }
 
-  /// A recording runs on this route (or on no route while this one is shown).
+  /// A recording of this route runs; a free one (no route, issue #38) never counts.
   bool _walkingHere(RecordingState status) =>
-      status.recording && (status.route == null || status.route == widget.recordingRoute);
+      status.recording && status.route != null && status.route == widget.recordingRoute;
 
   /// Asks the server for the whole route, setting off now.
   Future<void> _load() async {

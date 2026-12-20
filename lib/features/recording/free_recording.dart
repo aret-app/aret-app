@@ -82,8 +82,8 @@ class RecordedFix {
       speed = (data['speed'] as num?)?.toDouble(),
       time = DateTime.fromMillisecondsSinceEpoch(((data['time']! as num) * 1000).round());
 
-  /// A fix built in tests.
-  RecordedFix(this.position, this.time) : elevation = null, speed = null;
+  /// A fix built from another source (a synced track's point) or in tests.
+  RecordedFix(this.position, this.time, {this.elevation, this.speed});
 
   final LatLng position;
 

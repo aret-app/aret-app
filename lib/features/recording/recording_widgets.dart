@@ -1,12 +1,15 @@
-/// iOS-only recording controls (started from a route's panel at its start) and the local recordings
-/// section of Activities.
+/// iOS-only recording controls: Inizia in a route's panel (along the route), Registra on the Map
+/// (a free recording, anywhere), and the running recording's card with its stop button.
 library;
+
+import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/save_file.dart';
 import '../map/route_flow.dart';
@@ -14,6 +17,7 @@ import '../route/format.dart';
 import '../weather/time_format.dart';
 import 'breaks.dart';
 import 'free_recording.dart';
+import 'hike_stats.dart';
 import 'position.dart';
 import 'sync_consent.dart';
 
@@ -123,16 +127,15 @@ Future<void> _start(
   }
 }
 
-/// Asks whether the hike is completed (suggesting yes near the route's end), stops the recorder
-/// and tells the hiker what happened.
+/// Asks whether the hike is completed (suggesting yes near the route's end, and for a free
+/// recording, which has no end to reach), stops the recorder and tells the hiker what happened.
 Future<void> _stop(BuildContext context, WidgetRef ref) async {
+  final status = ref.read(recordingProvider);
   final completed = await askCompleted(
     context,
-    suggested: suggestCompleted(
-      ref.read(userPositionProvider),
-      ref.read(recordingProvider).end,
-      reachM: startReachM,
-    ),
+    suggested:
+        status.route == null ||
+        suggestCompleted(ref.read(userPositionProvider), status.end, reachM: startReachM),
   );
   if (completed == null || !context.mounted) return;
   try {
@@ -293,9 +296,9 @@ class _BreaksText extends ConsumerWidget {
   }
 }
 
-/// The running recording, at the top of Activities, with its stop button.
-class _CurrentRecording extends ConsumerWidget {
-  const _CurrentRecording();
+/// The running recording's card: its title, its breaks and the stop button.
+class CurrentRecording extends ConsumerWidget {
+  const CurrentRecording({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -321,134 +324,215 @@ class _CurrentRecording extends ConsumerWidget {
   }
 }
 
-/// Private recordings, visible before sign-in or remote track loading.
-class LocalRecordingsPanel extends ConsumerWidget {
-  const LocalRecordingsPanel({super.key});
+/// A free recording's title: `Hike on 20 Dec` (`Escursione del 20 dic`).
+String freeRecordingTitle(DateTime day, {required bool italian}) =>
+    italian ? 'Escursione del ${dayMonth(day, italian: true)}' : 'Hike on ${dayMonth(day)}';
 
-  Future<void> _export(BuildContext context, LocalRecording recording) async {
-    try {
-      final data = await recordingGpx(recording.id);
-      if (!context.mounted) return;
-      await saveFile(data, name: 'aret-${recording.id}.gpx', mimeType: 'application/gpx+xml');
-    } on Exception {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(context.words('GPX export failed.', 'Esportazione GPX non riuscita.')),
-          ),
-        );
-      }
-    }
-  }
+/// `0:42`, `12:05`, `1:02:09`.
+String stopwatch(Duration elapsed) {
+  String two(int n) => n.toString().padLeft(2, '0');
+  final (h, m, s) = (elapsed.inHours, elapsed.inMinutes % 60, elapsed.inSeconds % 60);
+  return h > 0 ? '$h:${two(m)}:${two(s)}' : '${elapsed.inMinutes}:${two(s)}';
+}
 
-  Future<void> _delete(BuildContext context, WidgetRef ref, LocalRecording recording) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: Text(context.words('Delete this recording?', 'Eliminare questa registrazione?')),
-        content: Text(context.words('This cannot be undone.', 'Non potrai recuperarla.')),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.words('Cancel', 'Annulla')),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(context.words('Delete', 'Elimina')),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
-    try {
-      await deleteRecording(recording.id);
-      if (context.mounted) ref.invalidate(localRecordingsProvider);
-    } on Exception {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.words('Delete failed.', 'Eliminazione non riuscita.'))),
-        );
-      }
-    }
+/// On the Map, centred above the navigation: "Registra" starts a free recording (no route, no
+/// distance limit), with the same consent question and location handling as Inizia. While any
+/// recording runs (a route's too), a compact pill with its time and distance; tapping it opens the
+/// recording's card with Ferma. There is no one-tap stop on the map.
+class RecordButton extends ConsumerStatefulWidget {
+  const RecordButton({super.key});
+
+  @override
+  ConsumerState<RecordButton> createState() => _RecordButtonState();
+}
+
+class _RecordButtonState extends ConsumerState<RecordButton> {
+  bool _busy = false;
+  late final Timer _clock;
+
+  @override
+  void initState() {
+    super.initState();
+    // The pill's time moves on every second
+    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (ref.read(recordingProvider).recording) setState(() {});
+    });
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  void dispose() {
+    _clock.cancel();
+    super.dispose();
+  }
+
+  Future<void> _begin() async {
+    setState(() => _busy = true);
+    if (await _askSyncOnce(context, ref) && mounted) {
+      final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
+      await _start(context, ref, (recorder) => recorder.start(title: title));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  void _open() => showModalBottomSheet<void>(
+    context: context,
+    // Above the floating navigation bar
+    useRootNavigator: true,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => const _RecordingSheet(),
+  );
+
+  @override
+  Widget build(BuildContext context) {
     if (!ref.watch(freeRecordingSupportedProvider)) return const SizedBox.shrink();
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Semantics(
-          header: true,
-          child: Text(
-            context.words('On this iPhone', 'Su questo iPhone'),
-            style: theme.textTheme.titleLarge,
-          ),
+    final status = ref.watch(recordingProvider);
+    final scheme = Theme.of(context).colorScheme;
+    if (!status.recording) {
+      return FilledButton.icon(
+        style: FilledButton.styleFrom(
+          shape: const StadiumBorder(),
+          minimumSize: const Size(132, 52),
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          elevation: 6,
+          shadowColor: const Color(0x660e1620),
+          textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700, letterSpacing: 0),
         ),
-        const SizedBox(height: 8),
-        const _CurrentRecording(),
-        switch (ref.watch(localRecordingsProvider)) {
-          AsyncData(:final value) when value.isEmpty => Text(
-            context.words(
-              'Open a route and tap Start when you are on it.',
-              'Apri un percorso e tocca Inizia quando ci sei sopra.',
-            ),
-          ),
-          AsyncData(:final value) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final item in value)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(item.title ?? dayAndClock(item.started, italian: context.italian)),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (!item.completed)
-                        Text(
-                          context.words('To resume', 'Da riprendere'),
-                          style: TextStyle(color: Theme.of(context).colorScheme.primary),
-                        ),
-                      Text(
-                        [
-                          if (item.title != null)
-                            dayAndClock(item.started, italian: context.italian),
-                          context.words('${item.points} GPS points', '${item.points} punti GPS'),
-                          '${item.elapsed.inMinutes} min',
-                        ].join(' · '),
-                      ),
-                      _BreaksText(id: item.id),
-                    ],
-                  ),
-                  trailing: PopupMenuButton<String>(
-                    tooltip: context.words('Recording actions', 'Azioni registrazione'),
-                    onSelected: (action) =>
-                        action == 'export' ? _export(context, item) : _delete(context, ref, item),
-                    itemBuilder: (context) => [
-                      PopupMenuItem(
-                        value: 'export',
-                        child: Text(context.words('Export GPX', 'Esporta GPX')),
-                      ),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Text(context.words('Delete', 'Elimina')),
-                      ),
-                    ],
+        onPressed: _busy ? null : _begin,
+        icon: const Icon(Icons.fiber_manual_record, size: 18),
+        label: Text(context.words('Record', 'Registra')),
+      );
+    }
+    final fixes = switch (status.id) {
+      final id? => ref.watch(recordedFixesProvider(id)),
+      null => const <RecordedFix>[],
+    };
+    final elapsed = fixes.isEmpty ? Duration.zero : DateTime.now().difference(fixes.first.time);
+    final text = '${stopwatch(elapsed)} · ${km(pathLength(fixes), italian: context.italian)}';
+    return Glass(
+      radius: 30,
+      child: Semantics(
+        button: true,
+        label: context.words('Recording', 'Registrazione in corso'),
+        child: InkWell(
+          onTap: _open,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.circle, size: 10, color: scheme.error),
+                const SizedBox(width: 8),
+                Text(
+                  text,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0,
+                    fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
-            ],
-          ),
-          AsyncError() => Text(
-            context.words(
-              'Could not read local recordings.',
-              'Impossibile leggere le registrazioni locali.',
+              ],
             ),
           ),
-          _ => const LinearProgressIndicator(),
-        },
-        const Divider(height: 32),
-      ],
+        ),
+      ),
     );
+  }
+}
+
+/// The running recording's card in a sheet; it closes once the recording stops.
+class _RecordingSheet extends ConsumerWidget {
+  const _RecordingSheet();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    ref.listen(recordingProvider.select((status) => status.recording), (_, recording) {
+      if (!recording) Navigator.pop(context);
+    });
+    return const SafeArea(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: CurrentRecording(),
+      ),
+    );
+  }
+}
+
+/// Resumes recording [id], stopped earlier to finish later.
+class ResumeRecordingButton extends ConsumerStatefulWidget {
+  const ResumeRecordingButton({super.key, required this.id});
+
+  final String id;
+
+  @override
+  ConsumerState<ResumeRecordingButton> createState() => _ResumeRecordingButtonState();
+}
+
+class _ResumeRecordingButtonState extends ConsumerState<ResumeRecordingButton> {
+  bool _busy = false;
+
+  Future<void> _resume() async {
+    setState(() => _busy = true);
+    if (await _askSyncOnce(context, ref) && mounted) {
+      await _start(context, ref, (recorder) => recorder.start(resume: widget.id));
+    }
+    if (mounted) setState(() => _busy = false);
+  }
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+    onPressed: _busy || ref.watch(recordingProvider.select((status) => status.recording))
+        ? null
+        : _resume,
+    icon: const Icon(Icons.play_arrow),
+    label: Text(context.words('Resume', 'Riprendi')),
+  );
+}
+
+/// Saves recording [id] as a GPX file, on the hiker's request.
+Future<void> exportRecordingGpx(BuildContext context, String id) async {
+  try {
+    final data = await recordingGpx(id);
+    if (!context.mounted) return;
+    await saveFile(data, name: 'aret-$id.gpx', mimeType: 'application/gpx+xml');
+  } on Exception {
+    if (context.mounted) {
+      _tell(context, context.words('GPX export failed.', 'Esportazione GPX non riuscita.'));
+    }
+  }
+}
+
+/// Deletes recording [id] from the phone once the hiker confirms; true when it is gone.
+Future<bool> deleteRecordingAfterAsking(BuildContext context, WidgetRef ref, String id) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text(context.words('Delete this recording?', 'Eliminare questa registrazione?')),
+      content: Text(context.words('This cannot be undone.', 'Non potrai recuperarla.')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(context.words('Cancel', 'Annulla')),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(context.words('Delete', 'Elimina')),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || !context.mounted) return false;
+  try {
+    await deleteRecording(id);
+    if (context.mounted) ref.invalidate(localRecordingsProvider);
+    return true;
+  } on Exception {
+    if (context.mounted) {
+      _tell(context, context.words('Delete failed.', 'Eliminazione non riuscita.'));
+    }
+    return false;
   }
 }

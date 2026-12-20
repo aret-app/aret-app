@@ -46,7 +46,8 @@ const _renewLogin = Duration(minutes: 4);
 const _frame = Duration(milliseconds: 66);
 
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
-/// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]).
+/// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]);
+/// the radar only with [radar].
 class AretMap extends ConsumerStatefulWidget {
   const AretMap({
     super.key,
@@ -55,6 +56,7 @@ class AretMap extends ConsumerStatefulWidget {
     this.flow,
     this.bearing,
     this.recordingRoute,
+    this.radar = true,
   });
 
   final ValueChanged<RouteLayers> onReady;
@@ -71,6 +73,9 @@ class AretMap extends ConsumerStatefulWidget {
   /// The selected route: its recording to resume is drawn dotted. A running recording is always
   /// drawn.
   final RecordingRoute? recordingRoute;
+
+  /// Whether to draw the rain radar when it is on: not over past hikes (Attività).
+  final bool radar;
 
   @override
   ConsumerState<AretMap> createState() => _AretMapState();
@@ -192,7 +197,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   bool _styleReady = false;
 
   Future<void> _syncRadar() async {
-    if (!_styleReady) return;
+    if (!_styleReady || !widget.radar) return;
     _radarPending = true;
     if (_radarBusy) return;
     _radarBusy = true;
