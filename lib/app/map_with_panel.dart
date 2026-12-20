@@ -23,7 +23,16 @@ class MakeRoom extends Notification {
 /// bar (`router.dart`), whose height arrives as the bottom of [MediaQuery.paddingOf]: the sheet's
 /// sizes count only the part above the bar, and its content scrolls clear of it.
 class MapWithPanel extends StatefulWidget {
-  const MapWithPanel({super.key, required this.map, this.panel, this.overlay, this.bottom});
+  const MapWithPanel({
+    super.key,
+    required this.map,
+    this.panel,
+    this.overlay,
+    this.bottom,
+    this.compact = false,
+  });
+
+  final bool compact;
 
   final Widget map;
 
@@ -93,6 +102,38 @@ class _MapWithPanelState extends State<MapWithPanel> {
         final initial = aboveBar(.42);
         // Folded down, the sheet still shows its handle and title (short landscape phones)
         final folded = aboveBar((72 / (height - bar)).clamp(.14, .42));
+        if (widget.compact && panel != null) {
+          // A single place occupies its natural height, including the space reserved
+          // for the dock. A long name or enlarged text can scroll.
+          return Stack(
+            children: [
+              mapArea,
+              Column(
+                children: [
+                  Expanded(
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeBottom: true,
+                      child: bottom ?? const SizedBox.shrink(),
+                    ),
+                  ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: bar + (height - bar) * .70),
+                    child: Material(
+                      key: const ValueKey('place-sheet'),
+                      color: theme.colorScheme.surface,
+                      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(16, 8, 16, 12 + bar),
+                        child: panel,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        }
         return Stack(
           children: [
             mapArea,

@@ -8,6 +8,7 @@ import 'dart:math' as math;
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart' show Offset, Rect, ValueChanged;
 
+import 'base_colors.dart';
 import 'peak_tap.dart';
 import 'prebuilt_route.dart';
 
@@ -191,6 +192,34 @@ class RouteLayers {
         circleStrokeWidth: 3,
       ),
       enableInteraction: false,
+    );
+  }
+
+  /// Repaint the active route only. Keep the comparison lines in their list colours.
+  Future<void> accent(String color, bool dark) async {
+    await map.setLayerProperties(
+      _lines,
+      ColorPatch({
+        'line-color': [
+          'match',
+          ['get', 'color'],
+          routeColor,
+          color,
+          ['get', 'color'],
+        ],
+      }),
+    );
+    await map.setLayerProperties(
+      '$_lines-casing',
+      ColorPatch({
+        'line-color': [
+          'match',
+          ['get', 'color'],
+          routeColor,
+          dark ? '#1b1009' : '#ffffff',
+          '#ffffff',
+        ],
+      }),
     );
   }
 
@@ -450,7 +479,7 @@ class RouteLayers {
   }
 
   /// Fits the camera to [points], keeping [bottom] logical pixels clear (a sheet over the map).
-  Future<void> fit(Iterable<LatLng> points, {double bottom = 40}) async {
+  Future<void> fit(Iterable<LatLng> points, {double bottom = 40, bool preview = false}) async {
     final all = points.toList();
     if (all.isEmpty) return;
     var (south, west, north, east) = (90.0, 180.0, -90.0, -180.0);
@@ -464,9 +493,9 @@ class RouteLayers {
       CameraUpdate.newLatLngBounds(
         LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
         left: 40,
-        top: 80,
+        top: preview ? 12 : 80,
         right: 40,
-        bottom: bottom,
+        bottom: preview ? 12 : bottom,
       ),
     );
   }

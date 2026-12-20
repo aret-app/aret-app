@@ -10,10 +10,12 @@ import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
+import '../../app/minimal.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layers_button.dart';
+import '../map/map_layers.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
@@ -61,11 +63,33 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
 
   @override
   void dispose() {
+    _scroll.dispose();
     _bearing.dispose();
     super.dispose();
   }
 
   bool _picking = false;
+  bool _viewOnly = false;
+  final _mapKey = GlobalKey();
+  final _scroll = ScrollController();
+  PlanPoint? _destination;
+
+  void _pick(bool active, {bool viewOnly = false}) {
+    _viewOnly = viewOnly;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _picking = active);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _draw(ref.read(plannerProvider));
+    });
+  }
+
+  Future<void> _add(PlanPoint point) async {
+    final planner = ref.read(plannerProvider.notifier);
+    final pending = _destination;
+    if (pending != null) setState(() => _destination = null);
+    await planner.add(point);
+    if (pending != null && mounted) await planner.add(pending);
+  }
 
   Future<void> _draw(PlannerState state) async {
     final layers = _layers;
@@ -89,47 +113,57 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     await layers.showPlaces([
       for (final p in view.placesPassed) LatLng(p.position[1].toDouble(), p.position[0].toDouble()),
     ]);
-    await layers.fit(view.lines.expand((line) => line));
+    await layers.fit(view.lines.expand((line) => line), preview: !_picking);
   }
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(plannerProvider, (_, next) => _draw(next));
+    ref.listen(plannerProvider, (_, next) {
+      _draw(next);
+      // If the start came from another section, discard the unconfirmed field.
+      if (next.points.isNotEmpty) _destination = null;
+      if (next.route is AsyncError && _scroll.hasClients) _scroll.jumpTo(0);
+    });
     final planned = ref.watch(plannerProvider);
-    return MapWithPanel(
-      map: AretMap(
-        bearing: _bearing,
-        // Which way the planned route goes
-        flow: switch (planned.route?.value?.route) {
-          final route? => RouteView.fromPlan(route, title: planned.title).lines,
-          null => null,
+    final map = AretMap(
+      key: _mapKey,
+      preview: !_picking,
+      bearing: _bearing,
+      // Which way the planned route goes
+      flow: switch (planned.route?.value?.route) {
+        final route? => RouteView.fromPlan(route, title: planned.title).lines,
+        null => null,
+      },
+      recordingRoute: switch (planned.route?.value) {
+        final value? => planRecording(value.route),
+        null => null,
+      },
+      onReady: (layers) {
+        _layers = layers;
+        _draw(ref.read(plannerProvider));
+      },
+      onTap: (_, at) {
+        if (_picking && !_viewOnly) _add(PlanPoint.picked(at));
+      },
+    );
+    final planner = ref.read(plannerProvider.notifier);
+    if (_picking) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _pick(false);
         },
-        recordingRoute: switch (planned.route?.value) {
-          final value? => planRecording(value.route),
-          null => null,
-        },
-        onReady: (layers) {
-          _layers = layers;
-          _draw(ref.read(plannerProvider));
-        },
-        onTap: (_, at) {
-          if (_picking) ref.read(plannerProvider.notifier).add(PlanPoint.picked(at));
-        },
-      ),
-      // Relief, routes and the rain radar, as on the map section
-      bottom: const RadarBottomBar(),
-      overlay: Stack(
-        children: [
-          SafeArea(
+        child: MapWithPanel(
+          map: map,
+          bottom: const RadarBottomBar(),
+          overlay: SafeArea(
             child: Align(
               alignment: Alignment.topRight,
               child: Padding(
                 padding: const EdgeInsets.all(12),
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 420),
+                child: SingleChildScrollView(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       const LayersButton(),
                       CompassButton(
@@ -142,30 +176,66 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               ),
             ),
           ),
-        ],
-      ),
-      panel: _PlannerPanel(
-        picking: _picking,
-        onPicking: (on) => setState(() => _picking = on),
-        onMark: (spot) => _layers?.mark(spot),
-        onWeather: (marks) => _layers?.showWeather(marks),
-      ),
+          panel: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (planned.route case AsyncError(:final error)) _failure(context, error),
+              if (!_viewOnly)
+                Text(
+                  planned.full
+                      ? context.words(
+                          'Remove a point to add another',
+                          'Rimuovi un punto per aggiungerne un altro',
+                        )
+                      : context.words(
+                          'Tap the map to add points',
+                          'Tocca la mappa per aggiungere punti',
+                        ),
+                  style: Minimal.label,
+                ),
+              const SizedBox(height: 8),
+              FilledButton(
+                style: Minimal.action(context),
+                onPressed: () => _pick(false),
+                child: Text(context.words('Done', 'Fine')),
+              ),
+              if (!_viewOnly) _points(context, planner, planned),
+            ],
+          ),
+        ),
+      );
+    }
+    return MinimalPage(
+      controller: _scroll,
+      children: [
+        Text(context.words('Plan', 'Pianifica'), style: Minimal.title),
+        const SizedBox(height: 6),
+        if (planned.route case AsyncError(:final error))
+          _failure(context, error)
+        else
+          Text(
+            context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
+            style: Minimal.note(context),
+          ),
+        const SizedBox(height: 16),
+        MapPreview(
+          map: map,
+          label: context.words('Pick on the map', 'Scegli sulla mappa'),
+          onOpen: () => _pick(true),
+        ),
+        const SizedBox(height: 9),
+        _editor(context, planner, planned),
+      ],
     );
   }
-}
 
-class _PlannerPanel extends ConsumerWidget {
-  const _PlannerPanel({
-    required this.picking,
-    required this.onPicking,
-    required this.onMark,
-    required this.onWeather,
-  });
-
-  final bool picking;
-  final ValueChanged<bool> onPicking;
-  final ValueChanged<LatLng?> onMark;
-  final ValueChanged<List<WeatherMark>> onWeather;
+  Widget _failure(BuildContext context, Object error) => Semantics(
+    liveRegion: true,
+    child: Text(
+      describeApiError(error, italian: context.italian),
+      style: TextStyle(color: Theme.of(context).colorScheme.error),
+    ),
+  );
 
   Future<void> _gpx(BuildContext context, WidgetRef ref, String title) async {
     final italian = context.italian;
@@ -178,166 +248,172 @@ class _PlannerPanel extends ConsumerWidget {
     }
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final state = ref.watch(plannerProvider);
-    final planner = ref.read(plannerProvider.notifier);
+  Widget _points(BuildContext context, Planner planner, PlannerState state) {
     final points = state.points;
-    final title = state.displayTitle(italian: context.italian);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    if (points.isEmpty) return const SizedBox.shrink();
+    return ReorderableListView(
+      shrinkWrap: true,
+      primary: false,
+      physics: const NeverScrollableScrollPhysics(),
+      buildDefaultDragHandles: false,
+      onReorderItem: planner.move,
       children: [
-        // Keep failures visible even when the map sheet is collapsed.
-        if (state.route case AsyncError(:final error))
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              describeApiError(error, italian: context.italian),
-              style: TextStyle(color: theme.colorScheme.error),
+        for (final (i, point) in points.indexed)
+          Container(
+            key: ValueKey('$i ${point.name}'),
+            margin: const EdgeInsets.only(bottom: 7),
+            padding: const EdgeInsets.only(left: 12),
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+              borderRadius: BorderRadius.circular(12),
             ),
-          ),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                context.words('Plan your own route', 'Pianifica un percorso'),
-                style: theme.textTheme.titleLarge,
-              ),
-            ),
-            if (points.isNotEmpty)
-              TextButton(
-                onPressed: planner.clear,
-                child: Text(context.words('Start again', 'Ricomincia')),
-              ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (!state.canPlan) ...[
-          Text(
-            points.isEmpty
-                ? context.words(
-                    'Add a start and a destination: search a place or pick on the map.',
-                    'Aggiungi partenza e arrivo. Cerca un luogo o sceglilo sulla mappa.',
-                  )
-                : context.words('Add one more point.', 'Aggiungi un altro punto.'),
-          ),
-          const SizedBox(height: 8),
-        ],
-        PlaceSearchField(
-          hint: points.isEmpty
-              ? context.words('Search for a start', 'Cerca la partenza')
-              : points.length == 1
-              ? context.words('Search for a destination', 'Cerca l’arrivo')
-              : context.words('Add a place', 'Aggiungi una località'),
-          clearOnSelect: true,
-          onSelected: (place) => planner.add(
-            PlanPoint(
-              place.name ?? place.id,
-              LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
-              kind: place.kind,
-            ),
-          ),
-        ),
-        const SizedBox(height: 8),
-        FilterChip(
-          avatar: const Icon(Icons.touch_app, size: 18),
-          label: Text(switch ((picking, ref.watch(plannerProvider).full)) {
-            (true, true) => context.words(
-              '$maxPlanPoints points at most: remove one to add another',
-              'Al massimo $maxPlanPoints punti: togline uno per aggiungerne un altro',
-            ),
-            (true, false) => context.words(
-              'Tap the map to add points',
-              'Tocca la mappa per aggiungere punti',
-            ),
-            _ => context.words('Pick on the map', 'Scegli sulla mappa'),
-          }),
-          selected: picking,
-          onSelected: onPicking,
-        ),
-        if (points.isNotEmpty)
-          ReorderableListView(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            buildDefaultDragHandles: false,
-            onReorderItem: planner.move,
-            children: [
-              for (final (i, point) in points.indexed)
-                ListTile(
-                  key: ValueKey('$i ${point.name}'),
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    radius: 13,
-                    backgroundColor: theme.colorScheme.onSurface,
-                    child: Text(
-                      i == 0 ? 'S' : '$i',
-                      style: TextStyle(color: theme.colorScheme.surface, fontSize: 12),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    [
+                      if (i == 0)
+                        context.words('Start', 'Partenza')
+                      else if (i != points.length - 1)
+                        context.words('Via', 'Tappa')
+                      else if (state.roundTrip)
+                        context.words('Turning point', 'Giro di boa')
+                      else
+                        context.words('Destination', 'Arrivo'),
+                      point.displayName(italian: context.italian),
+                    ].join(' · '),
+                    style: Minimal.note(context),
+                  ),
+                ),
+                IconButton(
+                  tooltip: context.words('Remove', 'Rimuovi'),
+                  onPressed: () => planner.remove(i),
+                  icon: const Icon(Icons.close, size: 16),
+                ),
+                if (points.length > 1)
+                  ReorderableDragStartListener(
+                    index: i,
+                    child: SizedBox.square(
+                      dimension: 44,
+                      child: Icon(
+                        Icons.drag_handle,
+                        size: 18,
+                        semanticLabel: context.words('Reorder', 'Riordina'),
+                      ),
                     ),
                   ),
-                  title: Text(point.displayName(italian: context.italian)),
-                  subtitle: Text(switch (i) {
-                    0 => context.words('start', 'partenza'),
-                    _ when i == points.length - 1 =>
-                      state.roundTrip
-                          ? context.words('turning point', 'giro di boa')
-                          : context.words('destination', 'arrivo'),
-                    _ => context.words('via', 'tappa'),
-                  }),
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      IconButton(
-                        tooltip: context.words('Remove', 'Rimuovi'),
-                        icon: const Icon(Icons.close),
-                        onPressed: () => planner.remove(i),
-                      ),
-                      ReorderableDragStartListener(
-                        index: i,
-                        child: const SizedBox.square(dimension: 48, child: Icon(Icons.drag_handle)),
-                      ),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(context.words('Back to the start', 'Ritorna alla partenza')),
-          subtitle: Text(
-            context.words(
-              'By another way where there is one',
-              'Da un altro sentiero, se disponibile',
+              ],
             ),
           ),
-          value: state.roundTrip,
-          onChanged: planner.setRoundTrip,
-        ),
-        DropdownButtonFormField<int?>(
-          // Long labels (large text, narrow phones) end in "…" instead of overflowing
-          isExpanded: true,
-          initialValue: state.maxSac,
-          decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
-          items: [
-            for (final (maxSac, label) in sacLimits)
-              DropdownMenuItem(
-                value: maxSac,
-                child: Text(
-                  context.words(label, maxSac == null ? 'Qualsiasi difficoltà' : 'Fino a T$maxSac'),
-                  overflow: TextOverflow.ellipsis,
-                ),
+      ],
+    );
+  }
+
+  Widget _editor(BuildContext context, Planner planner, PlannerState state) {
+    final theme = Theme.of(context);
+    final points = state.points;
+    final title = state.displayTitle(italian: context.italian);
+    Widget field(String hint, {bool end = false}) => PlaceSearchField(
+      key: ValueKey(hint),
+      planner: true,
+      hint: hint,
+      clearOnSelect: true,
+      onSelected: (place) {
+        final point = PlanPoint(
+          place.name ?? place.id,
+          LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
+          kind: place.kind,
+        );
+        if (end && points.isEmpty) {
+          setState(() => _destination = point);
+        } else {
+          _add(point);
+        }
+      },
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _points(context, planner, state),
+        if (points.isEmpty) ...[
+          field(context.words('Search for a start', 'Cerca la partenza')),
+          const SizedBox(height: 7),
+        ],
+        if (_destination case final end?)
+          Row(
+            children: [
+              Expanded(child: Text(end.displayName(italian: context.italian))),
+              IconButton(
+                tooltip: context.words('Remove', 'Rimuovi'),
+                onPressed: () => setState(() => _destination = null),
+                icon: const Icon(Icons.close),
               ),
-          ],
-          onChanged: planner.setMaxSac,
+            ],
+          )
+        else if (points.length < 2)
+          field(context.words('Search for a destination', 'Cerca l’arrivo'), end: true)
+        else if (!state.full)
+          field(context.words('Add a place', 'Aggiungi una località')),
+        const SizedBox(height: 10),
+        FilledButton(
+          style: Minimal.action(context),
+          onPressed: () => _pick(true),
+          child: Text(context.words('Pick on the map', 'Scegli sulla mappa')),
         ),
-        const SizedBox(height: 8),
-        Text(
-          context.words(
-            'Any path may be used unless you choose to avoid harder ones; the route always shows '
-                'the hardest grade on it.',
-            'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso indica sempre il grado più alto.',
+        const SizedBox(height: 5),
+        Disclosure(
+          title: context.words('Route options', 'Opzioni percorso'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (points.isNotEmpty)
+                TextButton(
+                  onPressed: planner.clear,
+                  child: Text(context.words('Start again', 'Ricomincia')),
+                ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(context.words('Back to the start', 'Ritorna alla partenza')),
+                subtitle: Text(
+                  context.words(
+                    'By another way where there is one',
+                    'Da un altro sentiero, se disponibile',
+                  ),
+                ),
+                value: state.roundTrip,
+                onChanged: planner.setRoundTrip,
+              ),
+              DropdownButtonFormField<int?>(
+                itemHeight: null,
+                isExpanded: true,
+                initialValue: state.maxSac,
+                decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
+                items: [
+                  for (final (maxSac, label) in sacLimits)
+                    DropdownMenuItem(
+                      value: maxSac,
+                      child: Text(
+                        context.words(
+                          label,
+                          maxSac == null ? 'Qualsiasi difficoltà' : 'Fino a T$maxSac',
+                        ),
+                      ),
+                    ),
+                ],
+                onChanged: planner.setMaxSac,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                context.words(
+                  'Any path may be used unless you choose to avoid harder ones; the route always shows '
+                      'the hardest grade on it.',
+                  'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso indica sempre il grado più alto.',
+                ),
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
           ),
-          style: theme.textTheme.bodySmall,
         ),
         const SizedBox(height: 12),
         if (state.canPlan)
@@ -348,7 +424,10 @@ class _PlannerPanel extends ConsumerWidget {
                 RouteCard(
                   route: RouteView.fromPlan(value.route, title: title),
                   credit: routeCredit(value.data, italian: context.italian),
-                  onMark: onMark,
+                  subtitle: state.roundTrip
+                      ? context.words('Round trip', 'Andata e ritorno')
+                      : context.words('One way', 'Sola andata'),
+                  onMark: (spot) => _layers?.mark(spot),
                   onGpx: () => _gpx(context, ref, title),
                   action: StartRecordingButton(
                     lines: RouteView.fromPlan(value.route, title: title).lines,
@@ -361,7 +440,13 @@ class _PlannerPanel extends ConsumerWidget {
                     key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
                     route: RouteView.fromPlan(value.route, title: title),
                     recordingRoute: planRecording(value.route),
-                    onMarks: onWeather,
+                    onMarks: (marks) => _layers?.showWeather(marks),
+                    onRadar: () {
+                      _pick(true, viewOnly: true);
+                      if (!ref.read(mapLayersProvider).radar) {
+                        ref.read(mapLayersProvider.notifier).setRadar(true);
+                      }
+                    },
                   ),
                 ),
               ],

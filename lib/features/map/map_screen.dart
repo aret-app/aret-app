@@ -14,6 +14,7 @@ import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
+import '../../app/minimal.dart';
 import '../../app/providers.dart';
 import '../../app/save_file.dart';
 import '../plan/planner.dart';
@@ -30,6 +31,7 @@ import 'aret_map.dart';
 import 'compass_button.dart';
 import 'explore.dart';
 import 'layers_button.dart';
+import 'map_layers.dart';
 import 'peak_tap.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
@@ -47,6 +49,15 @@ class MapScreen extends ConsumerStatefulWidget {
 
 class _MapScreenState extends ConsumerState<MapScreen> {
   RouteLayers? _layers;
+  final _mapKey = GlobalKey();
+  bool _editing = false;
+  bool _full = false;
+
+  void _expand(bool full) {
+    setState(() => _full = full);
+    _draw(ref.read(exploreProvider));
+  }
+
   final _bearing = ValueNotifier<double>(0);
 
   @override
@@ -63,6 +74,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     // the map has its new size, or the move lands somewhere else
     await WidgetsBinding.instance.endOfFrame;
     await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted || !identical(state, ref.read(exploreProvider))) return;
     final layers = _layers;
     if (layers == null) return;
     await layers.highlightPrebuiltRoute(state.route?.osmId);
@@ -81,7 +93,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final route = RouteView.fromTour(tour);
       await layers.showLines([(lines: route.lines, color: routeColor)]);
       await layers.showPlaces([for (final p in route.placesPassed) _at(p.position)]);
-      await layers.fit(route.lines.expand((line) => line));
+      await layers.fit(route.lines.expand((line) => line), preview: !_full);
     } else if (tours != null) {
       await layers.showLines([
         for (final (i, t) in tours.indexed)
@@ -112,6 +124,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// [RouteLayers.onRouteTapped]).
   Future<void> _tapped(Point<double> point) async {
     final layers = _layers;
+    if (_editing) {
+      FocusScope.of(context).unfocus();
+      return;
+    }
     if (layers == null || ref.read(exploreProvider).tours != null) return;
     final explore = ref.read(exploreProvider.notifier);
     if (await layers.peakAt(point) case final peak?) {
@@ -130,7 +146,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   Future<void> _openPeak(TappedPeak peak) async {
     try {
       final answer = await ref.read(aretApiProvider).places.searchPlaces(q: peak.name, limit: 10);
-      if (!mounted) return;
+      if (!mounted || _editing) return;
       final hit = matchingPeak(answer.places, peak);
       if (hit != null) {
         ref.read(exploreProvider.notifier).select(hit);
@@ -158,88 +174,146 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(exploreProvider, (_, next) => _draw(next));
     final state = ref.watch(exploreProvider);
     listenToRecordingErrors(context, ref);
-    final panel = switch (state) {
-      ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
-      ExploreState(place: null) => null,
-      _ => _panel(state),
-    };
-    return MapWithPanel(
-      map: AretMap(
-        bearing: _bearing,
-        // Which way the open tour goes
-        flow: switch (state.tour?.value?.tour) {
-          // An out-and-back's dots go there and back (A/R)
-          final tour? => flowLines(
-            RouteView.fromTour(tour).lines,
-            outAndBack: tour.shape == TourShape.outAndBack,
+    final explore = ref.read(exploreProvider.notifier);
+    final detail = state.tour;
+
+    final map = AretMap(
+      key: _mapKey,
+      preview: detail != null && !_full,
+      bearing: _bearing,
+      // Which way the open tour goes
+      flow: switch (state.tour?.value?.tour) {
+        // An out-and-back's dots go there and back (A/R)
+        final tour? => flowLines(
+          RouteView.fromTour(tour).lines,
+          outAndBack: tour.shape == TourShape.outAndBack,
+        ),
+        null => null,
+      },
+      recordingRoute: switch (state) {
+        ExploreState(:final route?) => (kind: 'route', ref: '${route.osmId}'),
+        ExploreState(tour: AsyncData(:final value)) => (kind: 'tour', ref: value.tour.id),
+        _ => null,
+      },
+      onReady: (layers) async {
+        _layers = layers;
+        // Tapping a tour's line in the list opens it, as tapping its row does
+        layers.onRouteTapped = (index) {
+          final state = ref.read(exploreProvider);
+          final tours = state.tours?.value?.tours;
+          if (state.tour == null && tours != null && index < tours.length) {
+            ref.read(exploreProvider.notifier).openTour(tours[index]);
+          }
+        };
+        await _draw(ref.read(exploreProvider));
+      },
+      onTap: (point, _) => _tapped(point),
+    );
+    if (detail != null && !_full) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) explore.closeTour();
+        },
+        child: _TourPanel(
+          tour: detail,
+          preview: MapPreview(
+            map: map,
+            label: context.words('Open map', 'Apri mappa'),
+            onOpen: () => _expand(true),
           ),
-          null => null,
-        },
-        recordingRoute: switch (state) {
-          ExploreState(:final route?) => (kind: 'route', ref: '${route.osmId}'),
-          ExploreState(tour: AsyncData(:final value)) => (kind: 'tour', ref: value.tour.id),
-          _ => null,
-        },
-        onReady: (layers) async {
-          _layers = layers;
-          // Tapping a tour's line in the list opens it, as tapping its row does
-          layers.onRouteTapped = (index) {
-            final state = ref.read(exploreProvider);
-            final tours = state.tours?.value?.tours;
-            if (state.tour == null && tours != null && index < tours.length) {
-              ref.read(exploreProvider.notifier).openTour(tours[index]);
+          onRadar: () {
+            _expand(true);
+            if (!ref.read(mapLayersProvider).radar) {
+              ref.read(mapLayersProvider.notifier).setRadar(true);
             }
-          };
-          await _draw(ref.read(exploreProvider));
-        },
-        onTap: (point, _) => _tapped(point),
-      ),
-      // Registra only over the bare map: a panel has its own Inizia
-      bottom: RadarBottomBar(centre: panel == null ? const RecordButton() : null),
-      overlay: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 582),
-            child: SingleChildScrollView(
-              hitTestBehavior: HitTestBehavior.deferToChild,
-              padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  PlaceSearchField(
-                    floating: true,
-                    hint: context.words('Search for a destination', 'Cerca una meta'),
-                    onSelected: ref.read(exploreProvider.notifier).select,
-                  ),
-                  const SizedBox(height: 12),
-                  const LayersButton(),
-                  CompassButton(
-                    bearing: _bearing,
-                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                  ),
-                ],
+          },
+          onMark: (spot) => _layers?.mark(spot),
+          onWeather: (marks) => _layers?.showWeather(marks),
+        ),
+      );
+    }
+    return PopScope(
+      canPop: state.place == null && state.route == null && !_editing,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        if (_editing) {
+          FocusScope.of(context).unfocus();
+        } else if (detail != null) {
+          _expand(false);
+        } else if (state.tours != null) {
+          explore.select(state.place!);
+        } else {
+          explore.clear();
+        }
+      },
+      child: MapWithPanel(
+        map: map,
+        compact: state.place != null && state.tours == null,
+        // Keep free recording on the bare map only, as in #49.
+        bottom: _editing
+            ? null
+            : RadarBottomBar(
+                centre: state.place == null && state.route == null && detail == null
+                    ? const RecordButton()
+                    : null,
+              ),
+        overlay: SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 582),
+              child: SingleChildScrollView(
+                hitTestBehavior: HitTestBehavior.deferToChild,
+                padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (detail != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: FilledButton.icon(
+                          style: Minimal.action(context),
+                          onPressed: () => _expand(false),
+                          icon: const Icon(Icons.arrow_back, size: 16),
+                          label: Text(context.words('Route', 'Percorso')),
+                        ),
+                      )
+                    else
+                      PlaceSearchField(
+                        onEditing: (active) {
+                          if (!mounted) return;
+                          setState(() => _editing = active);
+                          if (active) explore.clear();
+                        },
+                        floating: true,
+                        hint: context.words('Search for a destination', 'Cerca una meta'),
+                        onSelected: ref.read(exploreProvider.notifier).select,
+                      ),
+                    if (!_editing) ...[
+                      const SizedBox(height: 12),
+                      const LayersButton(),
+                      CompassButton(
+                        bearing: _bearing,
+                        onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                      ),
+                    ],
+                  ],
+                ),
               ),
             ),
           ),
         ),
+        panel: _editing || detail != null
+            ? null
+            : switch (state) {
+                ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
+                ExploreState(place: null) => null,
+                ExploreState(:final tours?) => _ToursPanel(place: state.place!, tours: tours),
+                _ => _PlacePanel(place: state.place!),
+              },
       ),
-      panel: panel,
     );
-  }
-
-  Widget _panel(ExploreState state) {
-    final tour = state.tour;
-    if (tour != null) {
-      return _TourPanel(
-        tour: tour,
-        onMark: (spot) => _layers?.mark(spot),
-        onWeather: (marks) => _layers?.showWeather(marks),
-      );
-    }
-    final tours = state.tours;
-    if (tours != null) return _ToursPanel(place: state.place!, tours: tours);
-    return _PlacePanel(place: state.place!);
   }
 }
 
@@ -305,7 +379,6 @@ class _PlacePanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
     final explore = ref.read(exploreProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,7 +390,7 @@ class _PlacePanel extends ConsumerWidget {
             Expanded(
               child: Text(
                 placeDisplayName(place.name ?? place.id, place.kind, italian: context.italian),
-                style: theme.textTheme.titleLarge,
+                style: Minimal.heading.copyWith(fontSize: 20),
               ),
             ),
             IconButton(
@@ -334,16 +407,15 @@ class _PlacePanel extends ConsumerWidget {
           ].join(' · '),
         ),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FilledButton.icon(
+            FilledButton(
+              style: Minimal.action(context),
               onPressed: explore.loadTours,
-              icon: const Icon(Icons.hiking),
-              label: Text(context.words('Tours to here', 'Escursioni fino a qui')),
+              child: Text(context.words('Tours to here', 'Escursioni fino a qui')),
             ),
-            OutlinedButton.icon(
+            TextButton(
               onPressed: () {
                 ref
                     .read(plannerProvider.notifier)
@@ -355,8 +427,7 @@ class _PlacePanel extends ConsumerWidget {
                     );
                 context.go('/plan');
               },
-              icon: const Icon(Icons.add_location_alt),
-              label: Text(context.words('Add to plan', 'Aggiungi al piano')),
+              child: Text(context.words('Add to plan', 'Aggiungi al piano')),
             ),
           ],
         ),
@@ -392,8 +463,13 @@ class _ToursPanel extends ConsumerWidget {
                   'Tours to ${place.name ?? place.id}',
                   'Escursioni verso ${place.name ?? place.id}',
                 ),
-                style: theme.textTheme.titleLarge,
+                style: Minimal.heading,
               ),
+            ),
+            IconButton(
+              tooltip: context.words('Close', 'Chiudi'),
+              onPressed: explore.clear,
+              icon: const Icon(Icons.close, size: 18),
             ),
           ],
         ),
@@ -424,36 +500,63 @@ class _ToursPanel extends ConsumerWidget {
                 style: theme.textTheme.bodySmall,
               ),
               for (final (i, tour) in value.tours.indexed)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: CircleAvatar(
-                    radius: 14,
-                    backgroundColor: _color(tourColors[i % tourColors.length]),
-                    child: Text('${i + 1}', style: const TextStyle(color: Colors.white)),
-                  ),
-                  title: Text(
-                    catalogueTourTitle(
-                      title: tour.title,
-                      destination: value.place.name,
-                      start: tour.start.name,
-                      startKind: tour.start.kind.toJson(),
-                      italian: context.italian,
+                InkWell(
+                  onTap: () => explore.openTour(tour),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            CircleAvatar(
+                              radius: 11,
+                              backgroundColor: _color(tourColors[i % tourColors.length]),
+                              child: Text(
+                                '${i + 1}',
+                                style: const TextStyle(color: Colors.white, fontSize: 11),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                placeDisplayName(
+                                  tour.start.name,
+                                  tour.start.kind.toJson(),
+                                  italian: context.italian,
+                                  compact: true,
+                                ),
+                                style: Minimal.heading,
+                              ),
+                            ),
+                            Icon(Icons.chevron_right, size: 18, color: theme.colorScheme.primary),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        MetricStrip(
+                          compact: true,
+                          items: [
+                            (hoursMinutes(tour.durationMin), context.words('Time', 'Tempo')),
+                            (
+                              km(tour.lengthM, italian: context.italian),
+                              context.words('Distance', 'Distanza'),
+                            ),
+                            ('+${metresText(tour.ascentM)}', context.words('Ascent', 'Dislivello')),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          [
+                            routeGradeLabel(tour.difficulty, italian: context.italian),
+                            tour.shape == TourShape.loop
+                                ? context.words('loop', 'anello')
+                                : context.words('out & back', 'andata e ritorno'),
+                          ].join(' · '),
+                          style: Minimal.note(context),
+                        ),
+                      ],
                     ),
                   ),
-                  subtitle: Text(
-                    [
-                      '⏱ ${hoursMinutes(tour.durationMin)}',
-                      km(tour.lengthM, italian: context.italian),
-                      '↗ ${metresText(tour.ascentM)}',
-                      routeGradeLabel(tour.difficulty, italian: context.italian),
-                      if (tour.shape == TourShape.loop)
-                        context.words('loop', 'anello')
-                      else
-                        context.words('out & back', 'andata e ritorno'),
-                    ].join(' · '),
-                  ),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => explore.openTour(tour),
                 ),
               Text(
                 context.words(
@@ -476,9 +579,17 @@ class _ToursPanel extends ConsumerWidget {
 
 /// One tour's detail card.
 class _TourPanel extends ConsumerWidget {
-  const _TourPanel({required this.tour, required this.onMark, required this.onWeather});
+  const _TourPanel({
+    required this.tour,
+    required this.onMark,
+    required this.onWeather,
+    required this.preview,
+    required this.onRadar,
+  });
 
   final AsyncValue<TourDetailAnswer> tour;
+  final Widget preview;
+  final VoidCallback onRadar;
   final ValueChanged<LatLng?> onMark;
   final ValueChanged<List<WeatherMark>> onWeather;
 
@@ -510,41 +621,74 @@ class _TourPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final explore = ref.read(exploreProvider.notifier);
+    return MinimalPage(
+      top: 0,
       children: [
-        TextButton.icon(
-          onPressed: ref.read(exploreProvider.notifier).closeTour,
-          icon: const Icon(Icons.arrow_back),
-          label: Text(context.words('All tours', 'Tutte le escursioni')),
-        ),
-        switch (tour) {
-          AsyncData(:final value) => Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              RouteCard(
-                route: RouteView.fromTour(
-                  value.tour,
-                  displayTitle: _tourTitle(value, italian: context.italian),
-                ),
-                credit: routeCredit(value.data, italian: context.italian),
-                onMark: onMark,
-                onGpx: () => _gpx(context, ref, value),
-                // Loops and out-and-backs both end where they start
-                action: StartRecordingButton(
-                  lines: RouteView.fromTour(value.tour).lines,
-                  route: (kind: 'tour', ref: value.tour.id),
-                  title: _tourTitle(value, italian: context.italian),
-                  loop: true,
-                ),
-                weather: RainAlongTheWay(
-                  key: ValueKey(value.tour.id),
-                  route: RouteView.fromTour(value.tour),
-                  recordingRoute: (kind: 'tour', ref: value.tour.id),
-                  onMarks: onWeather,
+        Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: explore.closeTour,
+                child: Container(
+                  alignment: Alignment.centerLeft,
+                  constraints: const BoxConstraints(minHeight: 44),
+                  child: Text(
+                    context.words('↙  Hike', '↙  Escursione'),
+                    style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold),
+                  ),
                 ),
               ),
-            ],
+            ),
+            IconButton(
+              tooltip: context.words('Close', 'Chiudi'),
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                fixedSize: const Size.square(44),
+              ),
+              icon: const Icon(Icons.close, size: 17),
+              onPressed: explore.clear,
+            ),
+          ],
+        ),
+        if (tour is! AsyncData<TourDetailAnswer>) preview,
+        switch (tour) {
+          AsyncData(:final value) => RouteCard(
+            route: RouteView.fromTour(
+              value.tour,
+              displayTitle: value.place.name ?? value.tour.title,
+            ),
+            subtitle: [
+              placeDisplayName(
+                value.tour.start.name,
+                value.tour.start.kind.toJson(),
+                italian: context.italian,
+                compact: true,
+              ),
+              value.tour.shape == TourShape.loop
+                  ? context.words('loop', 'anello')
+                  : context.words('out & back', 'andata e ritorno'),
+            ].join(' · '),
+            preview: preview,
+            credit: routeCredit(value.data, italian: context.italian),
+            onMark: onMark,
+            onGpx: () => _gpx(context, ref, value),
+            action: StartRecordingButton(
+              lines: RouteView.fromTour(value.tour).lines,
+              route: (kind: 'tour', ref: value.tour.id),
+              title: _tourTitle(value, italian: context.italian),
+              loop: true,
+            ),
+            weather: RainAlongTheWay(
+              key: ValueKey(value.tour.id),
+              route: RouteView.fromTour(
+                value.tour,
+                displayTitle: value.place.name ?? value.tour.title,
+              ),
+              recordingRoute: (kind: 'tour', ref: value.tour.id),
+              onMarks: onWeather,
+              onRadar: onRadar,
+            ),
           ),
           AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
           _ => const LinearProgressIndicator(),

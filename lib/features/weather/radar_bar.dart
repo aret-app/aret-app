@@ -496,7 +496,7 @@ class _RadarButton extends ConsumerWidget {
             child: const Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(Icons.radar, size: 16),
+                LineIcon(Glyph.layers, size: 16),
                 SizedBox(width: 6),
                 Text(
                   'Radar',

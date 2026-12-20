@@ -41,6 +41,7 @@ class _ElevationChartState extends State<ElevationChart> {
     final length = widget.samples.lastOrNull?.distance ?? 0;
     if (length <= 0) return; // fewer than two samples, or a track that never moved
     final plot = width - _ChartPainter.left - _ChartPainter.right;
+    if (plot <= 0) return;
     final distance = ((local.dx - _ChartPainter.left) / plot * length).clamp(0.0, length);
     setState(() => _cursor = distance);
     widget.onCursor?.call(distance);
@@ -76,17 +77,46 @@ class _ElevationChartState extends State<ElevationChart> {
               onHorizontalDragUpdate: (details) => _point(details.localPosition, width),
               onHorizontalDragEnd: (_) => _leave(),
               onTapDown: (details) => _point(details.localPosition, width),
-              child: CustomPaint(
-                size: Size(width, widget.height),
-                painter: _ChartPainter(
-                  italian: context.italian,
-                  samples: widget.samples,
-                  marks: widget.marks,
-                  cursor: _cursor,
-                  axis: theme.colorScheme.outline,
-                  cursorColor: theme.colorScheme.onSurface,
-                  text: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
-                ),
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  CustomPaint(
+                    size: Size(width, widget.height),
+                    painter: _ChartPainter(
+                      italian: context.italian,
+                      samples: widget.samples,
+                      marks: widget.marks,
+                      cursor: _cursor,
+                      axis: theme.colorScheme.outline,
+                      cursorColor: theme.colorScheme.onSurface,
+                      text: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
+                    ),
+                  ),
+                  if (_cursor case final distance?)
+                    Builder(
+                      builder: (context) {
+                        final i = widget.samples
+                            .indexWhere((s) => s.distance >= distance)
+                            .clamp(0, widget.samples.length - 1);
+                        return Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surface,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              '${km(distance, italian: context.italian)} · ${widget.samples[i].ele.round()} m · ${gradientAt(widget.samples, i).round()}%',
+                              key: const ValueKey('elevation-readout'),
+                              textAlign: TextAlign.center,
+                              style: theme.textTheme.labelMedium,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                ],
               ),
             ),
           ),
@@ -128,21 +158,26 @@ class _ChartPainter extends CustomPainter {
     return step * power;
   }
 
-  void _label(Canvas canvas, String label, Offset at, {bool alignRight = false, Color? color}) {
+  late double _width;
+
+  void _label(Canvas canvas, String label, Offset at, {bool alignRight = false}) {
     final painter = TextPainter(
       text: TextSpan(
         text: label,
-        style: text.copyWith(color: color ?? axis),
+        style: text.copyWith(color: axis),
       ),
       textDirection: TextDirection.ltr,
-    )..layout();
-    painter.paint(canvas, alignRight ? at - Offset(painter.width, 0) : at);
+    )..layout(maxWidth: _width);
+    final x = alignRight ? at.dx - painter.width : at.dx;
+    painter.paint(canvas, Offset(x.clamp(0.0, math.max(0.0, _width - painter.width)), at.dy));
   }
 
   @override
   void paint(Canvas canvas, Size size) {
+    _width = size.width;
     final length = samples.lastOrNull?.distance ?? 0;
     if (length <= 0) return; // nothing to draw, and the axis steps would divide by zero
+    if (size.width <= left + right) return;
     final elevations = samples.map((s) => s.ele);
     final yStep = niceStep(
       math.max(elevations.reduce(math.max) - elevations.reduce(math.min), 100),
@@ -195,17 +230,10 @@ class _ChartPainter extends CustomPainter {
 
     final at = cursor;
     if (at != null) {
-      final i = samples.indexWhere((s) => s.distance >= at).clamp(0, samples.length - 1);
       final cursorPaint = Paint()
         ..color = cursorColor
         ..strokeWidth = 1.5;
       canvas.drawLine(Offset(x(at), top), Offset(x(at), size.height - bottom), cursorPaint);
-      _label(
-        canvas,
-        '${km(at, italian: italian)} · ${samples[i].ele.round()} m · ${gradientAt(samples, i).round()}%',
-        Offset(x(at) + 4, top),
-        color: cursorColor,
-      );
     }
   }
 

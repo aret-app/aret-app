@@ -147,10 +147,11 @@ void main() {
     await tester.pumpWidget(await app(_controls));
     await tester.pumpAndSettle();
     // No position yet, then too far: the button is there but disabled
-    expect(find.text('Start · waiting for position'), findsOneWidget);
+    expect(find.text('Waiting for position'), findsOneWidget);
     _standAt(tester, _far);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Go to the route · 3.3 km'));
+    expect(find.text('Go to the route · 3.3 km'), findsOneWidget);
+    await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
     expect(recorder.named('start'), isEmpty);
     _standAt(tester, _near);

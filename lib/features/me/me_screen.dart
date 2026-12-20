@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/api_errors.dart';
 import '../../app/config.dart';
 import '../../app/language.dart';
+import '../../app/minimal.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
 import '../account/account_card.dart';
@@ -32,52 +33,32 @@ class MeScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final config = ref.watch(appConfigProvider);
     final theme = Theme.of(context);
-    return SafeArea(
-      // Readable line length on wide screens, like the account forms
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              Text(
-                context.words('Profile', 'Profilo'),
-                style: const TextStyle(
-                  fontSize: 34,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -2.55,
-                ),
-              ),
-              const SizedBox(height: 10),
-              const AppearanceCard(),
-              const SizedBox(height: 16),
-              Text(config.appName, style: theme.textTheme.titleMedium),
-              if (config.isDev) ...[
-                const SizedBox(height: 4),
-                Text('Build: ${config.flavor.name} · Backend: ${ref.watch(apiBaseUrlProvider)}'),
-              ],
-              const SizedBox(height: 16),
-              const Card(
-                child: Padding(padding: EdgeInsets.all(16), child: AccountCard()),
-              ),
-              const Divider(height: 32),
-              DropdownButtonFormField<String>(
-                isExpanded: true,
-                initialValue: ref.watch(languageProvider) ?? 'system',
-                decoration: InputDecoration(labelText: context.words('Language', 'Lingua')),
-                items: [
-                  DropdownMenuItem(
-                    value: 'system',
-                    child: Text(context.words('System', 'Sistema')),
-                  ),
-                  const DropdownMenuItem(value: 'it', child: Text('Italiano')),
-                  const DropdownMenuItem(value: 'en', child: Text('English')),
-                ],
-                onChanged: (value) =>
-                    ref.read(languageProvider.notifier).select(value == 'system' ? null : value),
-              ),
-              if (ref.watch(freeRecordingSupportedProvider))
-                SwitchListTile(
+    return MinimalPage(
+      children: [
+        Text(context.words('Profile', 'Profilo'), style: Minimal.title),
+        const SizedBox(height: 12),
+        const AppearanceCard(),
+        const SizedBox(height: 10),
+        const Disclosure(title: 'Account', child: AccountCard()),
+        Disclosure(
+          title: context.words('Language', 'Lingua'),
+          child: DropdownButtonFormField<String>(
+            isExpanded: true,
+            initialValue: ref.watch(languageProvider) ?? 'system',
+            decoration: InputDecoration(labelText: context.words('Language', 'Lingua')),
+            items: [
+              DropdownMenuItem(value: 'system', child: Text(context.words('System', 'Sistema'))),
+              const DropdownMenuItem(value: 'it', child: Text('Italiano')),
+              const DropdownMenuItem(value: 'en', child: Text('English')),
+            ],
+            onChanged: (value) =>
+                ref.read(languageProvider.notifier).select(value == 'system' ? null : value),
+          ),
+        ),
+        Disclosure(
+          title: context.words('Sync', 'Sincronizzazione'),
+          child: ref.watch(freeRecordingSupportedProvider)
+              ? SwitchListTile(
                   contentPadding: EdgeInsets.zero,
                   title: Text(
                     context.words(
@@ -93,11 +74,20 @@ class MeScreen extends ConsumerWidget {
                   ),
                   value: ref.watch(syncTracksProvider) ?? false,
                   onChanged: ref.read(syncTracksProvider.notifier).set,
+                )
+              : Text(
+                  context.words(
+                    'Recording sync is unavailable on this device.',
+                    'La sincronizzazione delle registrazioni non è disponibile su questo dispositivo.',
+                  ),
                 ),
-              if (config.isDev) ...[const Divider(height: 32), const DeveloperTools()],
-              const SizedBox(height: 24),
-              Text(context.words('Credits', 'Attribuzioni'), style: theme.textTheme.titleMedium),
-              const SizedBox(height: 4),
+        ),
+        Disclosure(
+          title: context.words('Sources and credits', 'Fonti e attribuzioni'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(config.appName, style: theme.textTheme.titleMedium),
               Text(
                 context.words(
                   'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '
@@ -108,7 +98,16 @@ class MeScreen extends ConsumerWidget {
             ],
           ),
         ),
-      ),
+        if (config.isDev) ...[
+          Minimal.rule,
+          const SizedBox(height: 12),
+          Text(config.appName, style: theme.textTheme.titleMedium),
+          const SizedBox(height: 4),
+          Text('Build: ${config.flavor.name} · Backend: ${ref.watch(apiBaseUrlProvider)}'),
+          const SizedBox(height: 12),
+          const DeveloperTools(),
+        ],
+      ],
     );
   }
 }

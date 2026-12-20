@@ -55,11 +55,13 @@ class AretMap extends ConsumerStatefulWidget {
     this.onTap,
     this.flow,
     this.bearing,
+    this.preview = false,
     this.recordingRoute,
     this.radar = true,
   });
 
   final ValueChanged<RouteLayers> onReady;
+  final bool preview;
 
   /// A tap (click) on the map: where on the screen (logical pixels) and on the ground.
   final OnMapClickCallback? onTap;
@@ -107,11 +109,29 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   }
 
   bool? _dark;
+  Color? _accent;
+  Timer? _themeTimer;
+
+  Future<void> _colorRoute() async {
+    final hex = _accent!.toARGB32().toRadixString(16).substring(2);
+    try {
+      await _layers?.accent('#$hex', _dark!);
+    } on Exception catch (error) {
+      debugPrint('Map route colour: $error');
+    }
+  }
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = Theme.of(context).colorScheme.primary;
+    if (_accent != accent || _dark != dark) {
+      _accent = accent;
+      // Coalesce intermediate colours from Flutter's animated theme change.
+      _themeTimer?.cancel();
+      if (_styleReady) _themeTimer = Timer(const Duration(milliseconds: 80), _colorRoute);
+    }
     if (_dark == dark) return;
     _dark = dark;
     if (_styleReady) unawaited(_recolor());
@@ -140,6 +160,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   @override
   void dispose() {
     _loginTimer?.cancel();
+    _themeTimer?.cancel();
     _ticker.dispose();
     super.dispose();
   }
@@ -308,10 +329,9 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     return MapLibreMap(
       styleString: _blankStyle,
       attributionButtonPosition: AttributionButtonPosition.topLeft,
-      attributionButtonMargins: Point(
-        14 + MediaQuery.paddingOf(context).left,
-        MediaQuery.paddingOf(context).top + 74,
-      ),
+      attributionButtonMargins: widget.preview
+          ? const Point(6, 6)
+          : Point(14 + MediaQuery.paddingOf(context).left, MediaQuery.paddingOf(context).top + 74),
       initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
       cameraTargetBounds: CameraTargetBounds(italyBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
@@ -339,6 +359,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         await _showRecording();
         _styleReady = true;
         unawaited(_recolor());
+        unawaited(_colorRoute());
         unawaited(_syncRadar());
         widget.onReady(layers);
       },

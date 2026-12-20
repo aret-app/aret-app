@@ -58,9 +58,10 @@ class Explore extends Notifier<ExploreState> {
   Future<void> loadTours() async {
     final place = state.place;
     if (place == null) return;
-    state = ExploreState(place: place, tours: const AsyncLoading());
+    final pending = ExploreState(place: place, tours: const AsyncLoading());
+    state = pending;
     final tours = await AsyncValue.guard(() => _api.tours.toursTo(to: place.id));
-    if (state.place != place) return;
+    if (!identical(state, pending)) return;
     state = ExploreState(place: place, tours: tours);
   }
 
@@ -69,11 +70,12 @@ class Explore extends Notifier<ExploreState> {
     final place = state.place;
     final tours = state.tours;
     if (place == null || tours == null) return;
-    state = ExploreState(place: place, tours: tours, tour: const AsyncLoading());
+    final pending = ExploreState(place: place, tours: tours, tour: const AsyncLoading());
+    state = pending;
     final detail = await AsyncValue.guard(
       () => _api.tours.tourDetail(to: place.id, from: tour.start.id),
     );
-    if (state.place != place || state.tours != tours) return;
+    if (!identical(state, pending)) return;
     state = ExploreState(place: place, tours: tours, tour: detail);
   }
 

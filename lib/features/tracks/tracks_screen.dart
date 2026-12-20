@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
+import '../../app/minimal.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layers_button.dart';
@@ -55,14 +56,7 @@ class TracksScreen extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.all(16),
               children: [
-                Text(
-                  context.words('Tracks', 'Attività'),
-                  style: const TextStyle(
-                    fontSize: 34,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -2,
-                  ),
-                ),
+                Text(context.words('Tracks', 'Attività'), style: Minimal.title),
                 const SizedBox(height: 8),
                 if (running != null) _ActivityRow.running(id: running, title: status.title),
                 for (final activity in activities) _ActivityRow(activity),
@@ -163,7 +157,7 @@ class _ActivityRow extends ConsumerWidget {
     final scheme = Theme.of(context).colorScheme;
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      title: Text(_title(context, activity?.title ?? title, started)),
+      title: Text(_title(context, activity?.title ?? title, started), style: Minimal.heading),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

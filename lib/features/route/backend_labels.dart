@@ -19,10 +19,11 @@ String placeKindLabel(String kind, {required bool italian}) {
 }
 
 /// Replace only the generated descriptor on parking entries, not the toponym.
-String placeDisplayName(String name, String kind, {required bool italian}) {
+String placeDisplayName(String name, String kind, {required bool italian, bool compact = false}) {
   if (!italian || !const {'car_park', 'parking'}.contains(kind)) return name;
   const prefix = 'car park near ';
   if (name.startsWith(prefix) && name.length > prefix.length) {
+    if (compact) return name.substring(prefix.length);
     return 'parcheggio vicino a ${name.substring(prefix.length)}';
   }
   return name == 'car park' ? 'parcheggio' : name;
