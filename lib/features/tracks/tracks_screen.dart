@@ -21,7 +21,6 @@ import '../recording/recording_widgets.dart';
 import '../route/elevation_chart.dart';
 import '../route/format.dart';
 import '../route/steepness.dart';
-import '../weather/radar.dart';
 import '../weather/radar_bar.dart';
 import '../weather/time_format.dart';
 import 'tracks.dart';
@@ -90,13 +89,13 @@ class _TracksScreenState extends ConsumerState<TracksScreen> {
                     bearing: _bearing,
                     onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
                   ),
-                  if (ref.watch(radarProvider.select((radar) => radar.on))) const RadarBar(),
                 ],
               ),
             ),
           ),
         ),
       ),
+      bottom: const RadarBottomBar(),
       panel: TracksPanel(onMark: (spot) => _layers?.mark(spot)),
     );
   }

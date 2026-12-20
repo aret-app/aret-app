@@ -1,3 +1,6 @@
+/// Ossidiana Minimal's frosted glass surfaces and its line icons, for controls over the map.
+library;
+
 import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart';
@@ -7,14 +10,20 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
+/// Whether to draw glass opaque: iOS's Reduce Transparency setting (always on elsewhere).
 final _opaque = StreamProvider<bool>((ref) {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return Stream.value(false);
   return const EventChannel('aret/reduceTransparency').receiveBroadcastStream().cast<bool>();
 });
 
+/// A rounded, blurred translucent surface over the map with a soft shadow; opaque when the system
+/// asks for less transparency or more contrast.
 class Glass extends ConsumerWidget {
   const Glass({super.key, required this.child, this.radius = 24});
+
   final Widget child;
+
+  /// The corners' radius.
   final double radius;
 
   @override
@@ -53,12 +62,18 @@ class Glass extends ConsumerWidget {
   }
 }
 
-enum Glyph { map, plan, activity, profile, search, layers, arrow }
+/// The line icons [LineIcon] draws.
+enum Glyph { map, plan, activity, profile, search, layers }
 
+/// A thin-stroked [Glyph], in [color] or the theme's text colour.
 class LineIcon extends StatelessWidget {
   const LineIcon(this.glyph, {super.key, this.size = 17, this.color});
+
   final Glyph glyph;
+
+  /// Width and height, in logical pixels.
   final double size;
+
   final Color? color;
   @override
   Widget build(BuildContext context) => CustomPaint(
@@ -140,13 +155,6 @@ class _Stroke extends CustomPainter {
           ..moveTo(4, 17)
           ..lineTo(12, 21)
           ..lineTo(20, 17);
-      case Glyph.arrow:
-        path
-          ..moveTo(6, 17)
-          ..lineTo(18, 5)
-          ..moveTo(10, 5)
-          ..lineTo(18, 5)
-          ..lineTo(18, 13);
     }
     canvas.drawPath(path, pen);
   }

@@ -1,3 +1,6 @@
+/// The appearance card on Profilo: the theme (system, light, dark) and the palette.
+library;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +8,7 @@ import '../../app/appearance.dart';
 import '../../app/language.dart';
 import '../../app/theme.dart';
 
+/// The theme and palette choices; each choice is saved on the device at once.
 class AppearanceCard extends ConsumerWidget {
   const AppearanceCard({super.key});
 
@@ -47,7 +51,7 @@ class AppearanceCard extends ConsumerWidget {
                       _option(
                         context,
                         mode == t,
-                        () => ref.read(themeModeProvider.notifier).select(t),
+                        () => _choose(context, ref.read(themeModeProvider.notifier), t),
                         switch (t) {
                           ThemeMode.system => context.words('System', 'Sistema'),
                           ThemeMode.light => context.words('Light', 'Chiaro'),
@@ -69,7 +73,7 @@ class AppearanceCard extends ConsumerWidget {
             _option(
               context,
               palette == p,
-              () => ref.read(paletteProvider.notifier).select(p),
+              () => _choose(context, ref.read(paletteProvider.notifier), p),
               switch (p) {
                 Palette.obsidian => context.words('Obsidian', 'Ossidiana'),
                 Palette.slate => context.words('Alpine slate', 'Ardesia alpina'),
@@ -80,6 +84,13 @@ class AppearanceCard extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  /// Saves [option]; if that fails the previous choice stays, and a short message says so.
+  Future<void> _choose<T extends Enum>(BuildContext context, Choice<T> choice, T option) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final failed = context.words('Couldn\'t save the choice', 'Scelta non salvata');
+    if (!await choice.select(option)) messenger.showSnackBar(SnackBar(content: Text(failed)));
   }
 
   Widget _option(
@@ -110,7 +121,17 @@ class AppearanceCard extends ConsumerWidget {
             alignment: Alignment.center,
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
             child: preview == null
-                ? text
+                // Selected shown by a check too, not by colour alone
+                ? Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (selected) ...[
+                        Icon(Icons.check, size: 16, color: color),
+                        const SizedBox(width: 4),
+                      ],
+                      Flexible(child: text),
+                    ],
+                  )
                 : Row(
                     children: [
                       Container(

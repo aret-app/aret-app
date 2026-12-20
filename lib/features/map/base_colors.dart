@@ -1,3 +1,6 @@
+/// Ossidiana Minimal's colours for the basemap, patched over `assets/map/style.json` per theme.
+library;
+
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 // MapLibre serializes typed properties with skipNulls:false. Send ONLY colour
@@ -9,6 +12,9 @@ class _Paint implements LayerProperties {
   Map<String, dynamic> toJson({bool skipNulls = true}) => values;
 }
 
+/// The basemap's colours by layer id, dark or light: only `*-color` paint properties.
+// shortcut: the app recolours the style at run time; the style should move to aret-maps
+// (aret-maps#19), and the light colours could live in style.json itself.
 Map<String, LayerProperties> baseColors(bool dark) {
   final water = dark ? '#273b48' : '#b8cbd6';
   return {

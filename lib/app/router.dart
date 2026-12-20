@@ -109,7 +109,7 @@ class _Shell extends StatelessWidget {
     };
     return LayoutBuilder(
       builder: (context, box) {
-        final wide = box.maxWidth >= wideLayout || (box.maxHeight < 420 && box.maxWidth >= 540);
+        final wide = box.maxWidth >= wideLayout;
         final dock = Glass(
           radius: 26,
           child: Padding(
@@ -144,7 +144,8 @@ class _Shell extends StatelessWidget {
           );
         }
         return Scaffold(
-          extendBody: shell.currentIndex == 0,
+          // Every map runs full-bleed under the floating bar; pages pad themselves (SafeArea)
+          extendBody: true,
           body: shell,
           bottomNavigationBar: SafeArea(
             top: false,
