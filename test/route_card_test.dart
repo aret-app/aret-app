@@ -1,4 +1,5 @@
 import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/features/route/backend_labels.dart';
 import 'package:aret/features/route/elevation_chart.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
@@ -38,6 +39,10 @@ void main() {
       expect(find.text(value), findsWidgets);
     }
     expect(find.byType(ElevationChart), findsNothing);
+    // Folded, the card still shows the hardest grade and the data's credit
+    expect(route.difficulty, isNotNull);
+    expect(find.textContaining(routeGradeLabel(route.difficulty, italian: false)), findsOneWidget);
+    expect(find.text('© OpenStreetMap contributors (ODbL-1.0)'), findsOneWidget);
     await tester.tap(find.text('Profile and stops'));
     await tester.pumpAndSettle();
     expect(find.text('Difficulty along the way'), findsOneWidget);

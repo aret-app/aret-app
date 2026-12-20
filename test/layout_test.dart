@@ -23,7 +23,7 @@ import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
 
-/// Small phone, phone, phone in landscape, tablet, desktop.
+/// Small phone, phone, a short browser window (phones are portrait-only), tablet, desktop.
 const sizes = [Size(320, 568), Size(390, 844), Size(844, 390), Size(1024, 768), Size(1440, 900)];
 const textScales = [1.0, 2.0];
 

@@ -13,7 +13,7 @@ import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
-import '../map/layers_button.dart';
+import '../map/layer_toggles.dart';
 import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
 import '../recording/hike_stats.dart';
@@ -41,10 +41,7 @@ class TracksScreen extends ConsumerWidget {
     final tracks = ref.read(tracksProvider.notifier);
     final running = status.recording ? status.id : null;
     // The running recording is at the top; the account may already have its first points
-    final activities = [
-      for (final a in mergeActivities(local?.value ?? const [], state.items))
-        if (a.id != running) a,
-    ];
+    final activities = mergeActivities(local?.value ?? const [], state.items, running: running);
     final loading = state.list is AsyncLoading || (local?.isLoading ?? false);
     return SafeArea(
       child: Center(
@@ -238,15 +235,16 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
           if (fixes.value case final value?) _draw(value);
         },
       ),
+      // The layers on the map's right edge, as on the other maps: no radar over past hikes
       overlay: SafeArea(
         child: Align(
           alignment: Alignment.topRight,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const LayersButton(radar: false),
+                const LayerToggles(radar: false),
                 CompassButton(
                   bearing: _bearing,
                   onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),

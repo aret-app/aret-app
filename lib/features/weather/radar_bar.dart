@@ -7,9 +7,9 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
-import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
+import '../map/aret_map.dart' show mapControlsBottom;
 import '../map/map_layers.dart';
 import 'radar.dart';
 import 'time_format.dart';
@@ -363,12 +363,13 @@ class RainLegend extends StatelessWidget {
   }
 }
 
-/// The radar along the bottom of the visible map: its card while it is on, else a button to open
-/// it. Every map screen shows it, so the radar looks the same everywhere. Switching it on folds a
-/// phone's sheet down ([MakeRoom]): the radar is for looking at the map.
+/// The radar along the bottom of the visible map: its card while it is on (the map's Radar meteo
+/// button, `LayerToggles`, switches it). Every map screen with weather shows it, so the radar looks
+/// the same everywhere. Switching it on folds a phone's sheet down ([MakeRoom]): the radar is for
+/// looking at the map.
 ///
-/// [centre] (the Map's Registra) sits centred along the bottom, beside the radar button, or above
-/// it (and above the radar's card) when they would touch.
+/// [centre] (the Map's Registra) sits centred along the bottom, on the line of the map's credit
+/// button ([mapControlsBottom]), or above the radar's card.
 class RadarBottomBar extends ConsumerWidget {
   const RadarBottomBar({super.key, this.centre});
 
@@ -381,20 +382,15 @@ class RadarBottomBar extends ConsumerWidget {
     });
     final centre = this.centre;
     if (!ref.watch(radarProvider.select((radar) => radar.on))) {
-      if (centre == null) return const OpenRadar();
+      // Kept mounted with nothing to show: it still hears the radar go on
+      if (centre == null) return const SizedBox.shrink();
       return SafeArea(
         top: false,
         child: Align(
           alignment: Alignment.bottomCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 582),
-            child: CustomMultiChildLayout(
-              delegate: _CentreBeside(),
-              children: [
-                LayoutId(id: _CentreBeside.side, child: const _RadarButton()),
-                LayoutId(id: _CentreBeside.centre, child: centre),
-              ],
-            ),
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: mapControlsBottom),
+            child: centre,
           ),
         ),
       );
@@ -409,7 +405,7 @@ class RadarBottomBar extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (centre != null) ...[centre, const SizedBox(height: 10)],
-              // A place sheet can leave less than half the viewport in landscape.
+              // A place sheet can leave less than half of a short window.
               Flexible(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -425,91 +421,4 @@ class RadarBottomBar extends ConsumerWidget {
       ),
     );
   }
-}
-
-/// The radar button at the bottom right; the centre control centred along the same bottom line,
-/// lifted above the button when the two would be closer than [_gap].
-class _CentreBeside extends MultiChildLayoutDelegate {
-  static const side = #side;
-  static const centre = #centre;
-  static const _gap = 8.0;
-
-  @override
-  void performLayout(Size size) {
-    final loose = BoxConstraints.loose(size);
-    final button = layoutChild(side, loose);
-    final buttonAt = Offset(size.width - button.width, size.height - button.height);
-    positionChild(side, buttonAt);
-    final pill = layoutChild(centre, loose);
-    final left = (size.width - pill.width) / 2;
-    final beside = left + pill.width + _gap <= buttonAt.dx + _RadarButton.inset;
-    // Bottoms in line with the button's, or above its top
-    final bottom = beside ? size.height - _RadarButton.bottom : buttonAt.dy - _gap;
-    positionChild(centre, Offset(left, bottom - pill.height));
-  }
-
-  @override
-  bool shouldRelayout(_CentreBeside old) => false;
-}
-
-/// The always visible "Radar" button at the map's bottom right, turning the rain radar on (also in
-/// the layers menu).
-class OpenRadar extends StatelessWidget {
-  const OpenRadar({super.key});
-
-  @override
-  Widget build(BuildContext context) => SafeArea(
-    top: false,
-    child: Align(
-      alignment: Alignment.bottomCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 582),
-        child: const Align(
-          alignment: Alignment.bottomRight,
-          heightFactor: 1,
-          child: _RadarButton(),
-        ),
-      ),
-    ),
-  );
-}
-
-/// [OpenRadar]'s button, with its margins.
-class _RadarButton extends ConsumerWidget {
-  const _RadarButton();
-
-  /// The margin at its sides...
-  static const inset = 13.0;
-
-  /// ...and below it.
-  static const bottom = 14.0;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-    padding: const EdgeInsets.fromLTRB(inset, 0, inset, bottom),
-    child: Glass(
-      radius: 30,
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LineIcon(Glyph.layers, size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Radar',
-                  style: TextStyle(fontSize: 12, letterSpacing: 0, fontWeight: FontWeight.w700),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    ),
-  );
 }

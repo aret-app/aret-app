@@ -1,5 +1,5 @@
-/// Our own compass, under the layers button: the map's built-in one sits in the same corner and
-/// can't be tapped under our buttons. Shown only while the map is rotated; a tap turns it north up.
+/// Our own compass, at the map's top right: the map's built-in one would sit under our controls.
+/// Shown only while the map is rotated; a tap turns it north up.
 library;
 
 import 'dart:math' as math;

@@ -269,7 +269,7 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
                   ? context.words('Waiting for position', 'In attesa della posizione')
                   : context.words(
                       'Go to the route · ${km(away)}',
-                      'Avvicinati al percorso per iniziare. · ${km(away, italian: true)}',
+                      'Avvicinati al percorso · ${km(away, italian: true)}',
                     ),
               textAlign: TextAlign.center,
               style: Minimal.note(context, 11),

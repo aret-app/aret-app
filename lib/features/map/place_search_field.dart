@@ -28,7 +28,11 @@ class PlaceSearchField extends ConsumerStatefulWidget {
 
   final ValueChanged<PlaceHit> onSelected;
   final String? hint;
+
+  /// Called with true when the field gains focus (the user is typing) and false when it loses it.
   final ValueChanged<bool>? onEditing;
+
+  /// Drawn as a plain outlined field inside the planner panel, not a Material search bar.
   final bool planner;
 
   /// Drawn as a glass bar floating over the map (the map section), not a Material search bar.
@@ -115,7 +119,9 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
   }
 
   void _select(PlaceHit place) {
-    FocusScope.of(context).unfocus();
+    // The field itself, not its scope: else the page's focus history keeps it, and coming back
+    // from a pushed page (the weather) would focus it again and open the keyboard
+    _focus.unfocus();
     setState(() {
       _results = const [];
       _query.text = widget.clearOnSelect ? '' : (place.name ?? place.id);
@@ -179,11 +185,12 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                         decoration: InputDecoration.collapsed(
                           hintText: widget.hint,
                           filled: false,
+                          // A hint, not typed text: secondary colour, regular weight
                           hintStyle: TextStyle(
                             fontSize: 14,
                             letterSpacing: 0,
-                            fontWeight: FontWeight.bold,
-                            color: Theme.of(context).colorScheme.onSurface,
+                            fontWeight: FontWeight.normal,
+                            color: Theme.of(context).colorScheme.onSurfaceVariant,
                           ),
                         ),
                       ),

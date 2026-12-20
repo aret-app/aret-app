@@ -153,6 +153,12 @@ ThemeData _theme(bool dark, Palette palette) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(minimumSize: minimum, foregroundColor: action),
     ),
+    // On and off told apart by the thumb's icon too, not by colour alone
+    switchTheme: SwitchThemeData(
+      thumbIcon: WidgetStateProperty.resolveWith(
+        (states) => Icon(states.contains(WidgetState.selected) ? Icons.check : Icons.close),
+      ),
+    ),
     cardTheme: CardThemeData(
       color: surface,
       elevation: 0,

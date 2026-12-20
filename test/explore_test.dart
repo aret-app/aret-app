@@ -1,7 +1,11 @@
+import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/prebuilt_route.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -49,6 +53,33 @@ void main() {
 
     explore.clear();
     expect(state().place, isNull);
+  });
+
+  test('a late answer for a place closed and chosen again opens no stale list', () async {
+    final gate = _Gated({
+      '/api/places/v1/tours': (_) => (status: 200, body: fixture('tours_answer')),
+    });
+    final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(gate.dio())]);
+    addTearDown(container.dispose);
+    final explore = container.read(exploreProvider.notifier);
+    final pania = PlaceHit(
+      id: 'node/3140315349',
+      kind: 'peak',
+      type: 'peak',
+      name: 'Pania della Croce',
+      position: [10.324105, 44.034456],
+      score: 1,
+    );
+    explore.select(pania);
+    final loading = explore.loadTours();
+    await Future<void>.delayed(Duration.zero);
+    // The same place again while its tours are on the way
+    explore.clear();
+    explore.select(pania);
+    gate.open.complete();
+    await loading;
+    expect(container.read(exploreProvider).place, pania);
+    expect(container.read(exploreProvider).tours, isNull, reason: 'the late list is dropped');
   });
 
   test('routes near a place, for when no tour reaches it, open as pre-built routes', () async {
@@ -102,4 +133,21 @@ void main() {
     expect(container.read(exploreProvider).route?.osmId, 7841426);
     expect(container.read(exploreProvider).place, isNull);
   });
+}
+
+/// Holds every answer until [open] completes.
+class _Gated extends FakeApi {
+  _Gated(super.routes);
+
+  final open = Completer<void>();
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<Uint8List>? requestStream,
+    Future<void>? cancelFuture,
+  ) async {
+    await open.future;
+    return super.fetch(options, requestStream, cancelFuture);
+  }
 }

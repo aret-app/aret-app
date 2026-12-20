@@ -6,11 +6,15 @@ import 'package:aret/app/appearance.dart';
 import 'package:aret/app/config.dart';
 import 'package:aret/app/glass.dart';
 import 'package:aret/app/map_with_panel.dart';
+import 'package:aret/app/minimal.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/base_colors.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_layers.dart';
+import 'package:aret/features/map/place_search_field.dart';
+import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/weather/radar_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -31,6 +35,9 @@ class _MapSurface extends MapLibrePlatform {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// The layer buttons at the map's top right, top to bottom.
+const _toggles = ['Rilievo', 'Percorsi', 'Radar meteo'];
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -55,6 +62,14 @@ void main() {
         }
       }
     }
+  });
+
+  test("on iOS the (i)'s margins leave out the safe area MapLibre already counts", () {
+    const padding = EdgeInsets.only(left: 0, bottom: 100);
+    final android = attributionMargins(padding);
+    final ios = attributionMargins(padding, safeArea: const EdgeInsets.only(bottom: 34));
+    expect(android.y - ios.y, 34);
+    expect(ios.x, android.x);
   });
 
   test('base paint patches touch only existing colour properties', () async {
@@ -96,7 +111,8 @@ void main() {
         const Size(320, 568),
         const Size(332, 662),
         const Size(390, 844),
-        // Small phones in landscape: under the one breakpoint, so the bottom bar, not the rail
+        // Short browser windows (phones are portrait-only): under the one breakpoint, so the bottom
+        // bar, not the rail
         const Size(568, 320),
         const Size(667, 375),
         const Size(844, 390),
@@ -107,15 +123,27 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(Slider), findsNothing);
         expect(find.text('Cerca una meta'), findsOneWidget);
-        expect(find.text('Radar').hitTestable(), findsOneWidget);
         expect(tester.getTopLeft(find.byType(TextField)).dy, greaterThan(47));
-        expect(tester.getBottomLeft(find.text('Radar')).dy, lessThan(size.height - 34));
         final nav = tester.getRect(find.text('Profilo'));
-        // Registra, centred, clear of the radar button, the layers button and the navigation
+        // The layers: three round buttons in a column on the map's right edge, under the search
+        final search = tester.getRect(find.byType(PlaceSearchField));
+        final toggles = [for (final t in _toggles) tester.getRect(find.byTooltip(t))];
+        for (final (i, toggle) in toggles.indexed) {
+          expect(toggle.size, const Size.square(44), reason: '${_toggles[i]} at $size');
+          expect(toggle.right, closeTo(size.width - 11, 1), reason: '${_toggles[i]} at $size');
+          expect(toggle.top, greaterThan(search.bottom), reason: '${_toggles[i]} at $size');
+          if (i > 0) {
+            // 8 px between the round glass buttons
+            Rect glass(String t) =>
+                tester.getRect(find.ancestor(of: find.byTooltip(t), matching: find.byType(Glass)));
+            expect(glass(_toggles[i]).top - glass(_toggles[i - 1]).bottom, closeTo(8, .5));
+          }
+        }
+        // No layers menu or radar pill at the bottom any more
+        expect(find.byType(MenuAnchor), findsNothing);
+        expect(find.text('Radar'), findsNothing);
+        // Registra, centred, clear of the layers and the navigation
         final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra').hitTestable());
-        final radar = tester.getRect(
-          find.ancestor(of: find.text('Radar'), matching: find.byType(Glass)).first,
-        );
         final mapWidth = size.width < wideLayout
             ? size.width
             : tester.getSize(find.byType(AretMap)).width;
@@ -124,8 +152,19 @@ void main() {
           closeTo(mapWidth / 2, 1),
           reason: 'centred at $size',
         );
-        for (final other in [radar, tester.getRect(find.byTooltip('Livelli mappa'))]) {
+        for (final other in toggles) {
           expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
+        }
+        // The credit (i) at the map's bottom left, on Registra's line: the same bottom inset
+        final mapLibre = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+        final padding = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap)));
+        expect(mapLibre.attributionButtonPosition, AttributionButtonPosition.bottomLeft);
+        expect(mapLibre.attributionButtonMargins, attributionMargins(padding));
+        expect(record.bottom, closeTo(size.height - padding.bottom - mapControlsBottom, 1));
+        if (scale == 1) {
+          // At its designed 52 px, Registra's centre is the (i)'s (about 22 px tall)
+          final credit = size.height - mapLibre.attributionButtonMargins!.y.toDouble() - 11;
+          expect(credit, closeTo(record.center.dy, 1), reason: 'the (i) on Registra, $size');
         }
         if (size.width < wideLayout) {
           expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
@@ -198,25 +237,27 @@ void main() {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final reason = '$tab, radar $radar';
-        if (tab == 'Pianifica' && !radar) {
-          await tester.tap(find.text('Scegli sulla mappa'));
-          await tester.pumpAndSettle();
-        }
         expect(tester.getRect(find.byType(AretMap)), Offset.zero & screen, reason: reason);
         expect(sheet().bottom, screen.height, reason: reason);
-        // The radar rides on the sheet's top edge, above the bar, with nothing under the sheet
-        final control = radar ? find.byType(Slider) : find.text('Radar');
-        expect(control.hitTestable(), findsOneWidget, reason: reason);
-        expect(tester.getRect(control).bottom, lessThan(sheet().top), reason: reason);
+        expect(find.byTooltip('Radar meteo').hitTestable(), findsOneWidget, reason: reason);
         if (radar) {
+          // The radar's card rides on the sheet's top edge, above the bar
+          expect(find.byType(Slider).hitTestable(), findsOneWidget, reason: reason);
+          expect(tester.getRect(find.byType(Slider)).bottom, lessThan(sheet().top), reason: reason);
           // Opening the radar folded the sheet down, but it still shows its top
           expect(sheet().top, greaterThan(screen.height / 2), reason: reason);
           expect(sheet().top, lessThan(screen.height - 120), reason: reason);
+          if (find.byType(DraggableScrollableSheet).evaluate().isNotEmpty) {
+            // The map's credit (i) sits just above the folded sheet
+            final covered = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap))).bottom;
+            expect(screen.height - covered, closeTo(sheet().top, 1), reason: reason);
+          }
         }
       }
     }
     await tester.tap(find.text('Mappa'));
     await tester.pumpAndSettle();
+    // A short window with side insets (phones are portrait-only; small windows remain)
     tester.view.physicalSize = const Size(568, 320);
     tester.view.padding = const FakeViewPadding(left: 30, right: 30, bottom: 20);
     await tester.pumpAndSettle();
@@ -232,8 +273,173 @@ void main() {
     expect(find.text('Escursioni fino a qui'), findsNothing);
     expect(find.byType(DraggableScrollableSheet), findsNothing);
     expect(find.text('Radar'), findsNothing);
-    expect(scope.read(exploreProvider).place, isNull);
+    // Typing keeps the place: leaving the field without a choice brings it back
+    expect(scope.read(exploreProvider).place?.name, 'Pania della Croce');
+    FocusManager.instance.primaryFocus?.unfocus();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    expect(find.text('Escursioni fino a qui').hitTestable(), findsOneWidget);
   });
+
+  for (final screen in [const Size(390, 844), const Size(1024, 768)]) {
+    testWidgets('a tour and Pianifica, empty or planned, keep the map full at $screen', (
+      tester,
+    ) async {
+      final original = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = _MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = original);
+      final kratos = FakeKratos();
+      kratos.api.routes.addAll({
+        '/api/places/v1/tours': (_) => (status: 200, body: fixture('tours_answer')),
+        '/api/places/v1/tours/detail': (_) => (status: 200, body: fixture('tour_detail_answer')),
+        '/api/places/v1/plan': (_) => (status: 200, body: fixture('plan_answer')),
+        '/api/weather/v1/route': (_) => (status: 200, body: fixture('route_rain_answer')),
+      });
+      await pumpApp(
+        tester,
+        location: '/map',
+        flavor: Flavor.prod,
+        kratos: kratos,
+        canRecord: true,
+        saved: {'ui.language': 'it'},
+      );
+      tester.view.physicalSize = screen;
+      tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await tester.pump();
+          await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+        }
+        // Movement along the route keeps a ticker alive
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      void fullMap(Finder inPanel, String reason) {
+        expect(inPanel, findsWidgets, reason: reason);
+        final map = tester.getRect(find.byType(AretMap));
+        final panel = tester.getRect(inPanel.first);
+        // The layers in a column at the map's top right, on every map
+        for (final toggle in _toggles) {
+          final button = tester.getRect(find.byTooltip(toggle));
+          expect(button.right, closeTo(map.right - 11, 1), reason: '$reason, $toggle');
+          expect(button.bottom, lessThan(map.top + map.height / 2), reason: '$reason, $toggle');
+        }
+        if (screen.width < wideLayout) {
+          // The map fills the screen; the sheet over it ends at the screen's bottom edge
+          expect(map, Offset.zero & screen, reason: reason);
+          final sheet = tester.getRect(
+            find
+                .descendant(
+                  of: find.byType(DraggableScrollableSheet),
+                  matching: find.byType(Material),
+                )
+                .first,
+          );
+          expect(sheet.bottom, screen.height, reason: reason);
+          expect(sheet.top, greaterThan(screen.height / 3), reason: reason);
+        } else {
+          // Full height, with the panel beside it
+          expect(find.byType(DraggableScrollableSheet), findsNothing, reason: reason);
+          expect(map.top, 0, reason: reason);
+          expect(map.height, screen.height, reason: reason);
+          expect(map.overlaps(panel), isFalse, reason: reason);
+        }
+      }
+
+      final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+      final explore = scope.read(exploreProvider.notifier);
+      final tours = fixture('tours_answer');
+      explore.select(
+        PlaceHit.fromJson({...tours['place']! as Map<String, Object?>, 'type': 'peak', 'score': 1}),
+      );
+      await tester.runAsync(explore.loadTours);
+      final first = scope.read(exploreProvider).tours!.value!.tours.first;
+      await tester.runAsync(() => explore.openTour(first));
+      await settle();
+      expect(find.byType(MinimalPage), findsNothing);
+      fullMap(find.text('Profilo e tappe'), 'tour');
+      // The back link is a button for screen readers
+      expect(
+        tester.getSemantics(find.textContaining('↙  Escursione')),
+        isSemantics(isButton: true, hasTapAction: true),
+      );
+
+      await tester.tap(find.text('Pianifica'));
+      await settle();
+      fullMap(find.text('Scegli partenza e arrivo.'), 'Pianifica, empty');
+
+      final planner = scope.read(plannerProvider.notifier);
+      await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
+      await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609))));
+      await settle();
+      expect(find.byType(RouteCard), findsOneWidget);
+      fullMap(find.text('Scegli partenza e arrivo.'), 'Pianifica, planned');
+      await tester.pumpWidget(const SizedBox());
+      // The map section's last camera move waits 100 ms
+      await tester.pump(const Duration(milliseconds: 200));
+    });
+  }
+  testWidgets('the controls draw what they do: layer toggles, a quiet search hint', (tester) async {
+    final create = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = _MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = create);
+    final kratos = FakeKratos();
+    kratos.api.routes['/api/weather/v1/radar'] = (_) =>
+        (status: 200, body: fixture('radar_answer'));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      kratos: kratos,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    // The radar's frames come from the fake API, outside the test's clock
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    bool on(String toggle) => switch (toggle) {
+      'Rilievo' => scope.read(mapLayersProvider).relief,
+      'Percorsi' => scope.read(mapLayersProvider).routes,
+      _ => scope.read(mapLayersProvider).radar,
+    };
+    // Each button switches its layer, and says so to screen readers, not only by colour
+    for (final toggle in _toggles) {
+      for (var i = 0; i < 2; i++) {
+        final was = on(toggle);
+        expect(
+          tester.getSemantics(find.byTooltip(toggle)),
+          isSemantics(isButton: true, isSelected: was, tooltip: toggle),
+          reason: toggle,
+        );
+        await tester.tap(find.byTooltip(toggle));
+        await settle();
+        expect(on(toggle), !was, reason: toggle);
+        // The radar's card shows while the radar is on
+        if (toggle == 'Radar meteo') {
+          expect(find.byType(RadarBar), !was ? findsOneWidget : findsNothing);
+        }
+      }
+    }
+    await tester.tap(find.byTooltip('Radar meteo'));
+    await settle();
+    await tester.tap(find.byTooltip('Chiudi radar'));
+    await tester.pumpAndSettle();
+    expect(on('Radar meteo'), isFalse, reason: "the card's X turns it off");
+    expect(find.byType(RadarBar), findsNothing);
+    // A hint, not typed text: the secondary colour, regular weight
+    final field = tester.widget<TextField>(find.byType(TextField));
+    final hint = field.decoration!.hintStyle!;
+    final colors = Theme.of(tester.element(find.byType(TextField))).colorScheme;
+    expect(field.decoration!.hintText, 'Cerca una meta');
+    expect(hint.color, colors.onSurfaceVariant);
+    expect(hint.fontWeight, FontWeight.normal);
+  });
+
   testWidgets('planner with text x2 and keyboard fits a small window', (tester) async {
     final original = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = _MapSurface.new;
@@ -244,18 +450,24 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Opzioni percorso'));
+    // In the sheet: dragging grows it to its full height, then scrolls its content
+    final sheet = find.descendant(
+      of: find.byType(DraggableScrollableSheet),
+      matching: find.byType(Scrollable),
+    );
+    await tester.dragUntilVisible(find.text('Opzioni percorso'), sheet, const Offset(0, -100));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Opzioni percorso'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Difficoltà'));
+    await tester.dragUntilVisible(find.text('Difficoltà'), sheet, const Offset(0, -100));
     await tester.pumpAndSettle();
-    expect(find.text('Difficoltà'), findsOneWidget);
+    expect(find.text('Difficoltà').hitTestable(), findsOneWidget);
     final start = find.byType(TextField).first;
-    await tester.ensureVisible(start);
+    await tester.dragUntilVisible(start, sheet, const Offset(0, 100));
+    await tester.pumpAndSettle();
     await tester.tap(start);
     tester.view.viewInsets = const FakeViewPadding(bottom: 230);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(start);
     expect(start.hitTestable(), findsOneWidget);
   });
   testWidgets('Pania: one surface from search to the route, weather and radar', (tester) async {
@@ -320,12 +532,18 @@ void main() {
     await tester.tap(find.textContaining('Foce del Piglionico').first);
     await settle();
     await settle();
-    expect(find.byType(DraggableScrollableSheet), findsNothing);
-    expect(find.byType(TextField), findsNothing);
-    expect(find.byType(AretMap), findsOneWidget);
+    // The tour opens in the sheet over the whole map, the search still on top
+    expect(find.byType(DraggableScrollableSheet), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
+    expect(tester.getRect(find.byType(AretMap)), Offset.zero & const Size(332, 662));
     await waitFor(find.text('Inizia'));
     expect(find.text('Profilo e tappe'), findsOneWidget);
-    await tester.ensureVisible(find.text('Meteo sul percorso'));
+    final sheet = find.descendant(
+      of: find.byType(DraggableScrollableSheet),
+      matching: find.byType(Scrollable),
+    );
+    await tester.dragUntilVisible(find.text('Meteo sul percorso'), sheet, const Offset(0, -100));
+    await settle();
     await tester.tap(find.text('Meteo sul percorso'));
     await settle();
     expect(find.text('Meteo'), findsOneWidget);
@@ -333,8 +551,10 @@ void main() {
     await tester.tap(find.text('Radar osservato'));
     await settle();
     await settle();
+    // Back on the map, the radar's card folded the sheet down (and the search did not take the
+    // focus back: no keyboard, the radar shows)
     expect(find.byType(Slider), findsOneWidget);
-    await tester.tap(find.text('Percorso'));
+    await tester.dragUntilVisible(find.textContaining('↙  Escursione'), sheet, const Offset(0, 80));
     await settle();
     await tester.tap(find.textContaining('↙  Escursione'));
     await settle();
@@ -413,9 +633,11 @@ void main() {
     expect(tester.widget<AretMap>(find.byType(AretMap)).radar, isFalse, reason: 'no radar layer');
     expect(find.byType(Slider), findsNothing);
     expect(find.text('Radar'), findsNothing);
-    await tester.tap(find.byTooltip('Livelli mappa'));
-    await tester.pumpAndSettle();
-    expect(find.text('Rilievo'), findsOneWidget);
-    expect(find.text('Radar pioggia'), findsNothing);
+    // Relief and routes at the top right, as on the other maps; no weather over a past hike
+    for (final toggle in ['Rilievo', 'Percorsi']) {
+      expect(tester.getRect(find.byTooltip(toggle)).right, closeTo(390 - 11, 1), reason: toggle);
+      expect(tester.getRect(find.byTooltip(toggle)).top, lessThan(844 / 3), reason: toggle);
+    }
+    expect(find.byTooltip('Radar meteo'), findsNothing);
   });
 }

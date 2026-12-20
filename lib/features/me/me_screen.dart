@@ -78,7 +78,8 @@ class MeScreen extends ConsumerWidget {
               : Text(
                   context.words(
                     'Recording sync is unavailable on this device.',
-                    'La sincronizzazione delle registrazioni non è disponibile su questo dispositivo.',
+                    'La sincronizzazione delle registrazioni non è disponibile su questo '
+                        'dispositivo.',
                   ),
                 ),
         ),
@@ -87,7 +88,8 @@ class MeScreen extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(config.appName, style: theme.textTheme.titleMedium),
+              // Dev builds name the app again with the build below: once is enough
+              if (!config.isDev) Text(config.appName, style: theme.textTheme.titleMedium),
               Text(
                 context.words(
                   'Map data © OpenStreetMap contributors (ODbL), tiles in the OpenMapTiles schema; '

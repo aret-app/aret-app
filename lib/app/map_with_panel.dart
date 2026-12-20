@@ -5,10 +5,9 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-/// From this window width on, the app lays out for wide screens: a side rail instead of the bottom
-/// bar, and panels beside the map instead of a sheet over it. Most phones in landscape count as
-/// wide, where a bottom sheet would leave almost no map; smaller ones (568 or 667 px) keep the
-/// phone layout. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
+/// From this window width on, the app lays out for wide screens (tablets, the web; phones are
+/// portrait-only): a side rail instead of the bottom bar, and panels beside the map instead of a
+/// sheet over it. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
 const wideLayout = 800.0;
 
 /// Sent by a [MapWithPanel.bottom] control that needs the map (the radar card opening): on a
@@ -32,6 +31,8 @@ class MapWithPanel extends StatefulWidget {
     this.compact = false,
   });
 
+  /// On phones, the panel sits at its natural height (up to 70 % of the map) instead of in a
+  /// draggable sheet: for a short panel such as a found place.
   final bool compact;
 
   final Widget map;
@@ -42,9 +43,9 @@ class MapWithPanel extends StatefulWidget {
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
 
-  /// Controls along the bottom of the visible map (the radar): above the navigation bar, or on a
-  /// phone with a sheet open, riding on the sheet's top edge (hidden while the sheet leaves them no
-  /// room; [MakeRoom] folds it down).
+  /// Controls along the bottom of the visible map (the radar's card, Registra): above the
+  /// navigation bar, or on a phone with a sheet open, riding on the sheet's top edge (hidden while
+  /// the sheet leaves them no room; [MakeRoom] folds it down).
   final Widget? bottom;
 
   @override
@@ -69,17 +70,29 @@ class _MapWithPanelState extends State<MapWithPanel> {
     final bottom = widget.bottom;
     final width = MediaQuery.sizeOf(context).width;
     final underSheet = width < wideLayout && panel != null;
-    final mapArea = Stack(children: [widget.map, ?widget.overlay, if (!underSheet) ?bottom]);
+    // [covered]: how much of the map's bottom the navigation bar and a folded sheet hide, given to
+    // the map as its bottom padding (its credit button sits above it)
+    Widget mapArea(double covered) => Stack(
+      children: [
+        MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(padding: MediaQuery.paddingOf(context).copyWith(bottom: covered)),
+          child: widget.map,
+        ),
+        ?widget.overlay,
+        if (!underSheet) ?bottom,
+      ],
+    );
     if (width >= wideLayout) {
       return Row(
         // Keep the map mounted as the first child, with the panel beside the rail.
         textDirection: TextDirection.rtl,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: mapArea),
+          Expanded(child: mapArea(MediaQuery.paddingOf(context).bottom)),
           if (panel != null)
             SizedBox(
-              // About 40 % of the window: a usable map beside it on small landscape phones
+              // About 40 % of the window: a usable map beside it in small windows
               width: (width * 0.4).clamp(320.0, 440.0),
               child: Material(
                 elevation: 2,
@@ -101,14 +114,15 @@ class _MapWithPanelState extends State<MapWithPanel> {
         // A fraction of the map above the navigation bar, as a fraction of the whole height
         double aboveBar(double fraction) => (bar + fraction * (height - bar)) / height;
         final initial = aboveBar(.42);
-        // Folded down, the sheet still shows its handle and title (short landscape phones)
+        // Folded down, the sheet still shows its handle and title (short windows)
         final folded = aboveBar((72 / (height - bar)).clamp(.14, .42));
         if (widget.compact && panel != null) {
           // A single place occupies its natural height, including the space reserved
           // for the dock. A long name or enlarged text can scroll.
           return Stack(
             children: [
-              mapArea,
+              // The place's sheet has no fixed height: the credit sits above the bar, under it
+              mapArea(bar),
               Column(
                 children: [
                   Expanded(
@@ -142,7 +156,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
         }
         return Stack(
           children: [
-            mapArea,
+            mapArea(panel == null ? bar : folded * height),
             if (panel != null) ...[
               DraggableScrollableSheet(
                 controller: _sheet,
@@ -185,7 +199,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       bottom: sheet,
                       // Kept mounted, so it can still ask for room (and hear the radar go on)
                       child: Offstage(
-                        // Less than the radar button needs: the panel has the user's attention
+                        // Less than the radar's card or Registra needs: the panel has the user's attention
                         offstage: height - sheet < 64,
                         child: NotificationListener<MakeRoom>(
                           onNotification: (_) {

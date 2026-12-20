@@ -3,10 +3,13 @@ library;
 
 import 'package:maplibre_gl/maplibre_gl.dart';
 
-// MapLibre serializes typed properties with skipNulls:false. Send ONLY colour
-// keys, so a change of theme cannot reset a width, opacity, filter or label.
+/// Layer properties that carry only the given colour keys. MapLibre serializes its typed
+/// properties with skipNulls false, so sending only these means a change of theme cannot reset a
+/// width, opacity, filter or label.
 class ColorPatch implements LayerProperties {
   const ColorPatch(this.values);
+
+  /// The `*-color` properties to set, by name (values or MapLibre expressions).
   final Map<String, dynamic> values;
   @override
   Map<String, dynamic> toJson({bool skipNulls = true}) => values;

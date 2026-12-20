@@ -45,6 +45,21 @@ const _renewLogin = Duration(minutes: 4);
 /// Time between dot updates: about 15 a second, smooth enough and light on batteries.
 const _frame = Duration(milliseconds: 66);
 
+/// The gap between what covers the map's bottom (the bar, a folded sheet) and the controls along
+/// it (Registra).
+const mapControlsBottom = 14.0;
+
+/// Where the map's credit button (i) sits from the bottom-left corner, given the map's [padding]:
+/// centred on Registra's line (52 px tall, [mapControlsBottom] above the covered edge).
+/// [safeArea]: the insets the native map already counts its margins from (iOS's safe area).
+///
+/// shortcut: assumes the (i) is about 22 px tall; measure it on devices if it looks off.
+Point<double> attributionMargins(EdgeInsets padding, {EdgeInsets safeArea = EdgeInsets.zero}) =>
+    Point(
+      14 + padding.left - safeArea.left,
+      padding.bottom + mapControlsBottom + (52 - 22) / 2 - safeArea.bottom,
+    );
+
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]);
 /// the radar only with [radar].
@@ -55,13 +70,11 @@ class AretMap extends ConsumerStatefulWidget {
     this.onTap,
     this.flow,
     this.bearing,
-    this.preview = false,
     this.recordingRoute,
     this.radar = true,
   });
 
   final ValueChanged<RouteLayers> onReady;
-  final bool preview;
 
   /// A tap (click) on the map: where on the screen (logical pixels) and on the ground.
   final OnMapClickCallback? onTap;
@@ -328,15 +341,24 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     }
     return MapLibreMap(
       styleString: _blankStyle,
-      attributionButtonPosition: AttributionButtonPosition.topLeft,
-      attributionButtonMargins: widget.preview
-          ? const Point(6, 6)
-          : Point(14 + MediaQuery.paddingOf(context).left, MediaQuery.paddingOf(context).top + 74),
+      // The data credit (i) at the bottom left of the visible map, in line with Registra: the
+      // bottom padding is what the floating bar and a folded sheet cover (MapWithPanel). MapLibre
+      // on iOS counts the margins from the safe area, Android from the view's edge
+      attributionButtonPosition: AttributionButtonPosition.bottomLeft,
+      attributionButtonMargins: attributionMargins(
+        MediaQuery.paddingOf(context),
+        safeArea: !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+            ? EdgeInsets.fromViewPadding(
+                View.of(context).viewPadding,
+                View.of(context).devicePixelRatio,
+              )
+            : EdgeInsets.zero,
+      ),
       initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
       cameraTargetBounds: CameraTargetBounds(italyBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
       trackCameraPosition: true,
-      // Our own compass sits under the layers button: the built-in one is in the same corner
+      // Our own compass (CompassButton): the built-in one would sit under the search bar
       compassEnabled: false,
       // Phones show where the hiker is; the route panel needs it to start a recording at the start
       myLocationEnabled: !kIsWeb,

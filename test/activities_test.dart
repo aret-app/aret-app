@@ -141,6 +141,42 @@ void main() {
     expect(merged[2].title, 'Pania');
   });
 
+  // The iPhone names a recording with an upper-case UUID; the server lists it in lower case
+  const phoneId = '0193F1A2-7C3D-7E4F-8A5B-6C7D8E9F0A1B';
+  final serverId = phoneId.toLowerCase();
+
+  test('a synced free recording once, whatever the case of its id', () {
+    final stopped = mergeActivities(
+      [LocalRecording.fromMap(_local(phoneId, 'Escursione del 20 dic', _t0))],
+      [TrackSummary.fromJson(summary(serverId, 'Escursione del 20 dic', '12-10'))],
+    );
+    expect([for (final a in stopped) a.id], [phoneId]);
+    expect(stopped.single.remote, isNotNull);
+  });
+
+  for (final (name, status, local) in [
+    (
+      'running, partly synced',
+      {'recording': true, 'points': 4, 'id': phoneId, 'title': 'Escursione del 20 dic'},
+      <Map<String, Object?>>[],
+    ),
+    (
+      'just stopped, synced',
+      {'recording': false, 'points': 0},
+      [_local(phoneId, 'Escursione del 20 dic', _t0)],
+    ),
+  ]) {
+    testWidgets('a free recording $name: one row', (tester) async {
+      recorder(local: local, status: status);
+      await pump(
+        tester,
+        const TracksScreen(),
+        remote: [summary(serverId, 'Escursione del 20 dic', '12-10')],
+      );
+      expect(find.text('Escursione del 20 dic'), findsOneWidget);
+    });
+  }
+
   testWidgets('the list: running first, then by date, each with its numbers', (tester) async {
     recorder(
       local: [
