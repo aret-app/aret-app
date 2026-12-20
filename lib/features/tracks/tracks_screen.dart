@@ -304,8 +304,11 @@ class TrackDetailPanel extends ConsumerWidget {
         ? ref.watch(localRecordingsProvider).value?.where((r) => r.id == id).firstOrNull
         : null;
     final running = status.recording && status.id == id;
-    final remote = local == null && !running ? ref.watch(trackDetailProvider(id)).value : null;
     final fixes = ref.watch(hikeFixesProvider(id));
+    // Only once the phone's list says the hike is not there: the same request as for its fixes
+    final remote = local == null && !running && !fixes.isLoading
+        ? ref.watch(trackDetailProvider(id)).value
+        : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -315,6 +318,9 @@ class TrackDetailPanel extends ConsumerWidget {
           label: Text(context.words('All activities', 'Tutte le attività')),
         ),
         switch (fixes) {
+          AsyncData(:final value) when value.isEmpty => Text(
+            context.words('No GPS points saved.', 'Nessun punto GPS salvato.'),
+          ),
           AsyncData(:final value) => _Numbers(
             fixes: value,
             title: _title(

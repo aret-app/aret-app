@@ -3,7 +3,6 @@ import 'package:aret/app/providers.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:aret/features/recording/hike_stats.dart';
 import 'package:aret/features/tracks/tracks.dart';
-import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,5 +1,5 @@
-import 'package:aret/app/settings_store.dart';
 import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/app/settings_store.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/recording/free_recording.dart';
