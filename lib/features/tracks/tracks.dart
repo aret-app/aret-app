@@ -122,13 +122,22 @@ class Activity {
 }
 
 /// [local] and [remote] hikes in one list, newest first, each once (the phone's copy and the
-/// account's share their id).
-List<Activity> mergeActivities(List<LocalRecording> local, List<TrackSummary> remote) {
+/// account's share their id), without the [running] recording, which the list shows apart.
+///
+/// Ids match ignoring case: the iPhone names its recordings with upper-case UUIDs, the server
+/// answers with lower-case ones.
+List<Activity> mergeActivities(
+  List<LocalRecording> local,
+  List<TrackSummary> remote, {
+  String? running,
+}) {
   final byId = <String, Activity>{
-    for (final r in remote) r.id: Activity(id: r.id, started: r.startedAt, remote: r),
+    for (final r in remote) r.id.toLowerCase(): Activity(id: r.id, started: r.startedAt, remote: r),
   };
   for (final l in local) {
-    byId[l.id] = Activity(id: l.id, started: l.started, local: l, remote: byId[l.id]?.remote);
+    final key = l.id.toLowerCase();
+    byId[key] = Activity(id: l.id, started: l.started, local: l, remote: byId[key]?.remote);
   }
+  byId.remove(running?.toLowerCase());
   return byId.values.toList()..sort((a, b) => b.started.compareTo(a.started));
 }

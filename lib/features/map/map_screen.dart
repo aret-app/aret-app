@@ -30,7 +30,6 @@ import '../weather/rain_along_the_way.dart';
 import 'aret_map.dart';
 import 'compass_button.dart';
 import 'explore.dart';
-import 'layers_button.dart';
 import 'map_layers.dart';
 import 'peak_tap.dart';
 import 'place_icons.dart';
@@ -254,14 +253,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                       hint: context.words('Search for a destination', 'Cerca una meta'),
                       onSelected: explore.select,
                     ),
-                    if (!_editing) ...[
-                      const SizedBox(height: 12),
-                      const LayersButton(),
+                    if (!_editing)
                       CompassButton(
                         bearing: _bearing,
                         onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
                       ),
-                    ],
                   ],
                 ),
               ),

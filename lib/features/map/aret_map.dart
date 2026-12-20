@@ -45,6 +45,11 @@ const _renewLogin = Duration(minutes: 4);
 /// Time between dot updates: about 15 a second, smooth enough and light on batteries.
 const _frame = Duration(milliseconds: 66);
 
+/// Where the map's credit button (i) sits from the bottom-left corner, given the map's [padding]:
+/// above what covers the map's bottom, centred on the 44 px controls 14 px above it.
+Point<double> attributionMargins(EdgeInsets padding) =>
+    Point(14 + padding.left, padding.bottom + 26);
+
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]);
 /// the radar only with [radar].
@@ -326,16 +331,15 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     }
     return MapLibreMap(
       styleString: _blankStyle,
-      attributionButtonPosition: AttributionButtonPosition.topLeft,
-      attributionButtonMargins: Point(
-        14 + MediaQuery.paddingOf(context).left,
-        MediaQuery.paddingOf(context).top + 74,
-      ),
+      // The data credit (i) at the bottom left of the visible map, in line with the radar button:
+      // the bottom padding is what the floating bar and a folded sheet cover (MapWithPanel)
+      attributionButtonPosition: AttributionButtonPosition.bottomLeft,
+      attributionButtonMargins: attributionMargins(MediaQuery.paddingOf(context)),
       initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
       cameraTargetBounds: CameraTargetBounds(italyBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),
       trackCameraPosition: true,
-      // Our own compass sits under the layers button: the built-in one is in the same corner
+      // Our own compass (CompassButton): the built-in one would sit under the search bar
       compassEnabled: false,
       // Phones show where the hiker is; the route panel needs it to start a recording at the start
       myLocationEnabled: !kIsWeb,

@@ -8,12 +8,16 @@ import '../../app/glass.dart';
 import '../../app/language.dart';
 import 'map_layers.dart';
 
-/// A glass button floating over the map, opening the layer switches.
+/// A glass button at the map's bottom right, opening the layer switches (the map's only overlays
+/// button: product owner, 2026-12-20).
 class LayersButton extends ConsumerWidget {
-  const LayersButton({super.key, this.radar = true});
+  const LayersButton({super.key, this.radar = true, this.glass = true});
 
   /// Whether to offer the rain radar (not over past hikes).
   final bool radar;
+
+  /// Whether it draws its own glass; false inside another glass control (the radar button's).
+  final bool glass;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -44,8 +48,8 @@ class LayersButton extends ConsumerWidget {
             child: Text(context.words('Rain radar', 'Radar pioggia')),
           ),
       ],
-      builder: (context, menu, _) => Glass(
-        child: IconButton(
+      builder: (context, menu, _) {
+        final button = IconButton(
           tooltip: context.words('Map layers', 'Livelli mappa'),
           style: IconButton.styleFrom(
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -54,8 +58,9 @@ class LayersButton extends ConsumerWidget {
           ),
           icon: const LineIcon(Glyph.layers),
           onPressed: () => menu.isOpen ? menu.close() : menu.open(),
-        ),
-      ),
+        );
+        return glass ? Glass(child: button) : button;
+      },
     );
   }
 }

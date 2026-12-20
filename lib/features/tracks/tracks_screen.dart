@@ -41,10 +41,7 @@ class TracksScreen extends ConsumerWidget {
     final tracks = ref.read(tracksProvider.notifier);
     final running = status.recording ? status.id : null;
     // The running recording is at the top; the account may already have its first points
-    final activities = [
-      for (final a in mergeActivities(local?.value ?? const [], state.items))
-        if (a.id != running) a,
-    ];
+    final activities = mergeActivities(local?.value ?? const [], state.items, running: running);
     final loading = state.list is AsyncLoading || (local?.isLoading ?? false);
     return SafeArea(
       child: Center(
@@ -243,16 +240,21 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
           alignment: Alignment.topRight,
           child: Padding(
             padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const LayersButton(radar: false),
-                CompassButton(
-                  bearing: _bearing,
-                  onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                ),
-              ],
+            child: CompassButton(
+              bearing: _bearing,
+              onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
             ),
+          ),
+        ),
+      ),
+      // The layers at the bottom right, where the other maps have them (no radar over past hikes)
+      bottom: const SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.bottomRight,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(13, 0, 13, 14),
+            child: LayersButton(radar: false),
           ),
         ),
       ),

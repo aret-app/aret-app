@@ -17,9 +17,11 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
 - Doc comments (`///`) on public declarations; comments must add information.
 - Web: only packages that work with WebAssembly (`package:web`, never `dart:html`).
 - **Responsive:** one breakpoint, `wideLayout` (800 px, `lib/app/map_with_panel.dart`). Below it: bottom bar,
-  panels in a draggable sheet over the map. From it (tablets, the web, phones in landscape): side rail, panels
-  beside the map. Forms and text pages cap their width. `test/layout_test.dart` renders every screen at five
-  sizes with normal and doubled text and fails on any overflow: add new screens to it.
+  panels in a draggable sheet over the map. From it (tablets, the web): side rail, panels beside the map.
+  Phones are portrait-only (product owner, 2026-12-20: iPhone in `Info.plist`, Android phones in
+  `main.dart`); iPads, Android tablets and the web rotate freely. Forms and text pages cap their width.
+  `test/layout_test.dart` renders every screen at five sizes, small web windows too, with normal and
+  doubled text and fails on any overflow: add new screens to it.
 
 ## Product rules (from the backend and the ADRs)
 - **Numbers and data only** on route and tour cards: no generated text.

@@ -99,7 +99,8 @@ void main() {
         const Size(320, 568),
         const Size(332, 662),
         const Size(390, 844),
-        // Small phones in landscape: under the one breakpoint, so the bottom bar, not the rail
+        // Short browser windows (phones are portrait-only): under the one breakpoint, so the bottom
+        // bar, not the rail
         const Size(568, 320),
         const Size(667, 375),
         const Size(844, 390),
@@ -130,6 +131,15 @@ void main() {
         for (final other in [radar, tester.getRect(find.byTooltip('Livelli mappa'))]) {
           expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
         }
+        // One layers button, in the radar's pill at the bottom right (none at the top)
+        expect(find.byTooltip('Livelli mappa'), findsOneWidget);
+        expect(radar.contains(tester.getCenter(find.byTooltip('Livelli mappa'))), isTrue);
+        // The credit (i) at the map's bottom left, on the radar pill's bottom line
+        final mapLibre = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+        final padding = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap)));
+        expect(mapLibre.attributionButtonPosition, AttributionButtonPosition.bottomLeft);
+        expect(mapLibre.attributionButtonMargins, attributionMargins(padding));
+        expect(size.height - padding.bottom, closeTo(radar.bottom + 14, 1), reason: '$size');
         if (size.width < wideLayout) {
           expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
         }
@@ -211,11 +221,17 @@ void main() {
           // Opening the radar folded the sheet down, but it still shows its top
           expect(sheet().top, greaterThan(screen.height / 2), reason: reason);
           expect(sheet().top, lessThan(screen.height - 120), reason: reason);
+          if (find.byType(DraggableScrollableSheet).evaluate().isNotEmpty) {
+            // The map's credit (i) sits just above the folded sheet
+            final covered = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap))).bottom;
+            expect(screen.height - covered, closeTo(sheet().top, 1), reason: reason);
+          }
         }
       }
     }
     await tester.tap(find.text('Mappa'));
     await tester.pumpAndSettle();
+    // A short window with side insets (phones are portrait-only; small windows remain)
     tester.view.physicalSize = const Size(568, 320);
     tester.view.padding = const FakeViewPadding(left: 30, right: 30, bottom: 20);
     await tester.pumpAndSettle();
@@ -551,6 +567,15 @@ void main() {
     expect(tester.widget<AretMap>(find.byType(AretMap)).radar, isFalse, reason: 'no radar layer');
     expect(find.byType(Slider), findsNothing);
     expect(find.text('Radar'), findsNothing);
+    // The layers at the bottom right of the visible map, riding on the sheet as on the other maps
+    final layers = tester.getRect(find.byTooltip('Livelli mappa'));
+    final sheet = tester.getRect(
+      find
+          .descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Material))
+          .first,
+    );
+    expect(layers.bottom, closeTo(sheet.top - 14, 1));
+    expect(layers.right, closeTo(390 - 13, 1));
     await tester.tap(find.byTooltip('Livelli mappa'));
     await tester.pumpAndSettle();
     expect(find.text('Rilievo'), findsOneWidget);

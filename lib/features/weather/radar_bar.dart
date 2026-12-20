@@ -10,6 +10,7 @@ import '../../app/api_errors.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
+import '../map/layers_button.dart';
 import '../map/map_layers.dart';
 import 'radar.dart';
 import 'time_format.dart';
@@ -409,7 +410,7 @@ class RadarBottomBar extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (centre != null) ...[centre, const SizedBox(height: 10)],
-              // A place sheet can leave less than half the viewport in landscape.
+              // A place sheet can leave less than half of a short window.
               Flexible(
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
@@ -453,7 +454,7 @@ class _CentreBeside extends MultiChildLayoutDelegate {
 }
 
 /// The always visible "Radar" button at the map's bottom right, turning the rain radar on (also in
-/// the layers menu).
+/// the layers menu, whose button shares its glass).
 class OpenRadar extends StatelessWidget {
   const OpenRadar({super.key});
 
@@ -474,7 +475,7 @@ class OpenRadar extends StatelessWidget {
   );
 }
 
-/// [OpenRadar]'s button, with its margins.
+/// [OpenRadar]'s button, with its margins: the layers button, then "Radar", in one glass pill.
 class _RadarButton extends ConsumerWidget {
   const _RadarButton();
 
@@ -489,26 +490,32 @@ class _RadarButton extends ConsumerWidget {
     padding: const EdgeInsets.fromLTRB(inset, 0, inset, bottom),
     child: Glass(
       radius: 30,
-      child: Semantics(
-        button: true,
-        child: InkWell(
-          onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: const Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.radar, size: 16),
-                SizedBox(width: 6),
-                Text(
-                  'Radar',
-                  style: TextStyle(fontSize: 12, letterSpacing: 0, fontWeight: FontWeight.w700),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const LayersButton(glass: false),
+          Semantics(
+            button: true,
+            child: InkWell(
+              onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 44),
+                padding: const EdgeInsets.only(left: 4, right: 14),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.radar, size: 16),
+                    SizedBox(width: 6),
+                    Text(
+                      'Radar',
+                      style: TextStyle(fontSize: 12, letterSpacing: 0, fontWeight: FontWeight.w700),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
-        ),
+        ],
       ),
     ),
   );

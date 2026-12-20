@@ -14,7 +14,6 @@ import '../../app/minimal.dart';
 import '../../app/save_file.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
-import '../map/layers_button.dart';
 import '../map/map_layers.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
@@ -157,7 +156,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const LayersButton(),
                     CompassButton(
                       bearing: _bearing,
                       onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
