@@ -479,7 +479,7 @@ class RouteLayers {
   }
 
   /// Fits the camera to [points], keeping [bottom] logical pixels clear (a sheet over the map).
-  Future<void> fit(Iterable<LatLng> points, {double bottom = 40, bool preview = false}) async {
+  Future<void> fit(Iterable<LatLng> points, {double bottom = 40}) async {
     final all = points.toList();
     if (all.isEmpty) return;
     var (south, west, north, east) = (90.0, 180.0, -90.0, -180.0);
@@ -493,9 +493,9 @@ class RouteLayers {
       CameraUpdate.newLatLngBounds(
         LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
         left: 40,
-        top: preview ? 12 : 80,
+        top: 80,
         right: 40,
-        bottom: preview ? 12 : bottom,
+        bottom: bottom,
       ),
     );
   }

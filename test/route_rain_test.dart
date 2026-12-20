@@ -329,6 +329,7 @@ void main() {
     WidgetTester tester, {
     bool walking = false,
     List<List<WeatherMark>>? marks,
+    Map<String, Object?> change = const {},
   }) async {
     final api = FakeApi({
       '/api/weather/v1/route': (_) => (
@@ -337,6 +338,7 @@ void main() {
           ...fixture('route_rain_answer'),
           'alerts': [alert],
           'alerts_checked': true,
+          ...change,
         },
       ),
       '/api/weather/v1/forecast': (request) => (
@@ -385,7 +387,14 @@ void main() {
     final api = await panel(tester, marks: marks);
     expect(api.requests.single.uri.path, '/api/weather/v1/route');
     expect(jsonBody(api.requests.single)['pace'], 1);
-    expect(find.text('Rain likely'), findsOneWidget);
+    // The status line in full, with time and km, in the warning colour and with its icon
+    final rain = find.textContaining('Rain likely from');
+    expect(rain, findsOneWidget);
+    expect(
+      tester.widget<Text>(rain).style?.color,
+      Theme.of(tester.element(rain)).colorScheme.error,
+    );
+    expect(find.byIcon(Icons.umbrella_outlined), findsOneWidget);
     expect(find.textContaining('Storm risk from'), findsOneWidget);
     expect(find.text('DEMO DATA, not real weather'), findsOneWidget);
     expect(find.textContaining('Orange alert · storms · landslides'), findsOneWidget);
@@ -398,14 +407,30 @@ void main() {
     expect(find.text('Weather'), findsOneWidget);
     await tester.tap(find.text('Data and limits'));
     await tester.pumpAndSettle();
+    // Each thing once on the page: the rain and storm lines, the alert, the arrivals
+    expect(find.textContaining('Rain likely from'), findsOneWidget);
+    expect(find.textContaining('Storm risk from'), findsOneWidget);
+    expect(find.textContaining('Serchio-Garfagnana-Lima'), findsOneWidget);
+    expect(find.text('Chance of rain at estimated arrival'), findsOneWidget);
+    expect(find.text('Arrival and chance of rain'), findsNothing);
     final answer = RouteRainAnswer.fromJson(fixture('route_rain_answer'));
     expect(find.textContaining(answer.data.attribution), findsOneWidget);
     expect(find.textContaining(answer.alertsData.attribution), findsOneWidget);
     expect(find.textContaining('Forecast of'), findsOneWidget);
     expect(find.textContaining('standard CAI pace'), findsOneWidget);
     expect(find.textContaining('Updated at'), findsOneWidget);
-    expect(find.textContaining('Serchio-Garfagnana-Lima, alert orange'), findsOneWidget);
     expect(find.textContaining('does not rule out rain'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a storm first: its line in full on the card, no rain line', (tester) async {
+    final server = RouteRainAnswer.fromJson(fixture('route_rain_answer'));
+    await panel(tester, change: {'storm_risk_from': server.rainLikelyFrom!.toJson()});
+    final storm = find.textContaining('Storm risk from');
+    expect(storm, findsOneWidget);
+    expect(tester.widget<Text>(storm).data, endsWith(', at km 3.5'));
+    expect(find.byIcon(Icons.thunderstorm_outlined), findsOneWidget);
+    expect(find.textContaining('Rain likely'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -419,7 +444,7 @@ void main() {
     expect(paths.where((p) => p == '/api/weather/v1/route'), hasLength(1));
     expect(paths.where((p) => p == '/api/weather/v1/forecast'), hasLength(2));
     // The local answer: rain likely in the next hour but one, the server's alerts kept
-    expect(find.text('Rain likely'), findsOneWidget);
+    expect(find.textContaining('Rain likely from'), findsOneWidget);
     expect(find.textContaining('Storm risk'), findsNothing);
     expect(find.textContaining('Orange alert'), findsOneWidget);
     expect(marks.last.single.storm, isFalse);

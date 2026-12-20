@@ -1,25 +1,35 @@
+/// The Ossidiana Minimal look: shared type styles, the page frame, disclosures and metric strips.
+library;
+
 import 'package:material_ui/material_ui.dart';
 
 /// Typography and layout shared by the pages in the Minimal boards.
 abstract final class Minimal {
+  /// A page's or a route's title (34 pt, tight).
   static const title = TextStyle(
     fontSize: 34,
     height: 1.08,
     letterSpacing: -2.55,
     fontWeight: FontWeight.w700,
   );
+
+  /// A section heading (16 pt).
   static const heading = TextStyle(
     fontSize: 16,
     height: 1.25,
     letterSpacing: -.35,
     fontWeight: FontWeight.w700,
   );
+
+  /// A bold label: buttons, list titles, disclosure titles (13 pt).
   static const label = TextStyle(
     fontSize: 13,
     height: 1.3,
     letterSpacing: 0,
     fontWeight: FontWeight.w700,
   );
+
+  /// A figure in a [MetricStrip], with tabular digits (19 pt).
   static const number = TextStyle(
     fontSize: 19,
     height: 1.2,
@@ -27,13 +37,19 @@ abstract final class Minimal {
     fontWeight: FontWeight.w700,
     fontFeatures: [FontFeature.tabularFigures()],
   );
+
+  /// Secondary text in the theme's muted colour, [size] points.
   static TextStyle note(BuildContext context, [double size = 12]) => TextStyle(
     color: Theme.of(context).colorScheme.onSurfaceVariant,
     fontSize: size,
     height: 1.38,
     letterSpacing: 0,
   );
+
+  /// A hairline between sections.
   static const rule = Divider(height: 1, thickness: 1);
+
+  /// A page's main button: tinted, or [solid] in the action colour; at least 44 × 49.
   static ButtonStyle action(BuildContext context, {bool solid = false}) {
     final colors = Theme.of(context).colorScheme;
     return FilledButton.styleFrom(
@@ -49,11 +65,20 @@ abstract final class Minimal {
   }
 }
 
+/// A scrolling text page (Profilo, Meteo): [children] in a column capped at 640 px, in the safe
+/// area.
 class MinimalPage extends StatelessWidget {
   const MinimalPage({super.key, required this.children, this.controller, this.top = 14});
+
+  /// The page's content, stretched to its width.
   final List<Widget> children;
+
+  /// Scrolls the page, e.g. back to the top.
   final ScrollController? controller;
+
+  /// Space above the first child.
   final double top;
+
   @override
   Widget build(BuildContext context) => Material(
     color: Theme.of(context).scaffoldBackgroundColor,
@@ -73,37 +98,16 @@ class MinimalPage extends StatelessWidget {
   );
 }
 
-class MapPreview extends StatelessWidget {
-  const MapPreview({super.key, required this.map, required this.onOpen, required this.label});
-  final Widget map;
-  final VoidCallback onOpen;
-  final String label;
-  @override
-  Widget build(BuildContext context) => LayoutBuilder(
-    builder: (context, box) => Semantics(
-      button: true,
-      label: label,
-      onTap: onOpen,
-      excludeSemantics: true,
-      child: GestureDetector(
-        onTap: onOpen,
-        behavior: HitTestBehavior.opaque,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(15),
-          child: SizedBox(
-            height: (box.maxWidth * .443).clamp(133, 250),
-            child: IgnorePointer(child: map),
-          ),
-        ),
-      ),
-    ),
-  );
-}
-
+/// A titled row that shows or hides [child] below it; closed at first.
 class Disclosure extends StatefulWidget {
   const Disclosure({super.key, required this.title, required this.child});
+
+  /// What the row says, closed or open.
   final String title;
+
+  /// Shown under the row while open.
   final Widget child;
+
   @override
   State<Disclosure> createState() => _DisclosureState();
 }
@@ -120,16 +124,17 @@ class _DisclosureState extends State<Disclosure> {
         expanded: _open,
         child: InkWell(
           onTap: () => setState(() => _open = !_open),
+          // The whole row toggles; a full-size chevron says it can be opened
           child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             child: Row(
               children: [
-                RotatedBox(
-                  quarterTurns: _open ? 1 : 0,
-                  child: const Icon(Icons.play_arrow, size: 12),
+                Expanded(child: Text(widget.title, style: Minimal.label)),
+                Icon(
+                  _open ? Icons.expand_less : Icons.expand_more,
+                  size: 24,
+                  color: Theme.of(context).colorScheme.primary,
                 ),
-                const SizedBox(width: 4),
-                Expanded(child: Text(widget.title, style: Minimal.label.copyWith(fontSize: 12))),
               ],
             ),
           ),
@@ -143,8 +148,13 @@ class _DisclosureState extends State<Disclosure> {
 /// Equal columns at reference size, labelled rows when type no longer fits.
 class MetricStrip extends StatelessWidget {
   const MetricStrip({super.key, required this.items, this.compact = false});
+
+  /// Each cell: its value and its label.
   final List<(String, String)> items;
+
+  /// Smaller figures and padding (tour rows in a list).
   final bool compact;
+
   @override
   Widget build(BuildContext context) {
     final border = BorderSide(color: Theme.of(context).colorScheme.outlineVariant);

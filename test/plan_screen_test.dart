@@ -1,4 +1,5 @@
 import 'package:aret/app/providers.dart';
+import 'package:aret/app/theme.dart';
 import 'package:aret/features/plan/plan_screen.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:flutter/foundation.dart';
@@ -51,4 +52,70 @@ void main() {
     await tester.pumpAndSettle();
     expect(error, findsNothing);
   });
+
+  testWidgets(
+    'the options are full rows: 48 px tall, toggled anywhere on them, state not by colour',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      tester.view.physicalSize = const Size(390, 1600);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer.test(
+        overrides: [dioProvider.overrideWithValue(FakeApi({}).dio())],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: lightTheme(),
+            locale: const Locale('it'),
+            supportedLocales: const [Locale('it')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            home: const Scaffold(body: PlanScreen()),
+          ),
+        ),
+      );
+      // The sheet grows to its full height
+      await tester.drag(find.text('Scegli partenza e arrivo.'), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      final options = find.text('Opzioni percorso');
+      expect(tester.getSize(options.hitTestable()).width, greaterThan(200));
+      final disclosure = find.ancestor(of: options, matching: find.byType(InkWell)).first;
+      expect(tester.getSize(disclosure).height, greaterThanOrEqualTo(48));
+      await tester.tap(options);
+      await tester.pumpAndSettle();
+      for (final (title, hint) in [
+        ('Scegli sulla mappa', 'Tocca la mappa per aggiungere punti'),
+        ('Ritorna alla partenza', 'Da un altro sentiero, se disponibile'),
+      ]) {
+        final row = find.ancestor(of: find.text(title), matching: find.byType(SwitchListTile));
+        final size = tester.getSize(row);
+        expect(size.height, greaterThanOrEqualTo(48), reason: title);
+        expect(size.width, greaterThanOrEqualTo(300), reason: title);
+        bool on() => tester.widget<SwitchListTile>(row).value;
+        expect(on(), isFalse, reason: title);
+        expect(
+          tester.getSemantics(row),
+          isSemantics(hasToggledState: true, isToggled: false),
+          reason: title,
+        );
+        // Not the switch: its explanation, at the row's other end
+        await tester.tap(find.text(hint));
+        await tester.pumpAndSettle();
+        expect(on(), isTrue, reason: title);
+        expect(tester.getSemantics(row), isSemantics(isToggled: true), reason: title);
+        // On and off differ by the thumb's icon, not by colour alone
+        expect(
+          find.descendant(of: row, matching: find.byType(Switch)),
+          findsOneWidget,
+          reason: title,
+        );
+      }
+      expect(container.read(plannerProvider).roundTrip, isTrue);
+      final thumb = lightTheme().switchTheme.thumbIcon!;
+      expect(thumb.resolve({WidgetState.selected})?.icon, Icons.check);
+      expect(thumb.resolve({})?.icon, Icons.close);
+    },
+  );
 }

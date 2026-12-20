@@ -107,7 +107,9 @@ class _ElevationChartState extends State<ElevationChart> {
                           child: Semantics(
                             liveRegion: true,
                             child: Text(
-                              '${km(distance, italian: context.italian)} · ${widget.samples[i].ele.round()} m · ${gradientAt(widget.samples, i).round()}%',
+                              '${km(distance, italian: context.italian)} · '
+                              '${widget.samples[i].ele.round()} m · '
+                              '${gradientAt(widget.samples, i).round()}%',
                               key: const ValueKey('elevation-readout'),
                               textAlign: TextAlign.center,
                               style: theme.textTheme.labelMedium,

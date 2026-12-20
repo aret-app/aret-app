@@ -32,6 +32,8 @@ class MapWithPanel extends StatefulWidget {
     this.compact = false,
   });
 
+  /// On phones, the panel sits at its natural height (up to 70 % of the map) instead of in a
+  /// draggable sheet: for a short panel such as a found place.
   final bool compact;
 
   final Widget map;

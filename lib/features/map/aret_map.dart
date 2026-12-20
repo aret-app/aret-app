@@ -55,13 +55,11 @@ class AretMap extends ConsumerStatefulWidget {
     this.onTap,
     this.flow,
     this.bearing,
-    this.preview = false,
     this.recordingRoute,
     this.radar = true,
   });
 
   final ValueChanged<RouteLayers> onReady;
-  final bool preview;
 
   /// A tap (click) on the map: where on the screen (logical pixels) and on the ground.
   final OnMapClickCallback? onTap;
@@ -329,9 +327,10 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     return MapLibreMap(
       styleString: _blankStyle,
       attributionButtonPosition: AttributionButtonPosition.topLeft,
-      attributionButtonMargins: widget.preview
-          ? const Point(6, 6)
-          : Point(14 + MediaQuery.paddingOf(context).left, MediaQuery.paddingOf(context).top + 74),
+      attributionButtonMargins: Point(
+        14 + MediaQuery.paddingOf(context).left,
+        MediaQuery.paddingOf(context).top + 74,
+      ),
       initialCameraPosition: const CameraPosition(target: LatLng(43.915, 10.335), zoom: 9),
       cameraTargetBounds: CameraTargetBounds(italyBounds),
       minMaxZoomPreference: const MinMaxZoomPreference(6, 17),

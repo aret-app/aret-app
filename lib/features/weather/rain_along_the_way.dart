@@ -84,19 +84,12 @@ String alertLine(RouteAlert alert, {bool italian = false}) {
       '${_alertDay(alert, italian)}';
 }
 
-/// One alert in full: day, zone, its level and each hazard's, how far from the route.
-String _alertDetail(RouteAlert alert, bool italian) {
-  final hazards = [
-    for (final (name, level) in _hazards(alert, italian)) '; $name ${_level(level, italian)}',
-  ].join();
-  final away = alert.distanceM == 0
-      ? ''
-      : italian
-      ? ' (a ${km(alert.distanceM, italian: true)} dal percorso)'
-      : ' (${km(alert.distanceM)} from the route)';
-  return '${_alertDay(alert, italian)}: ${alert.zone}, ${italian ? 'allerta' : 'alert'} '
-      '${_level(alert.level, italian)}$hazards$away';
-}
+/// How far an alert's zone is from the route, if it is not on it.
+String? _alertAway(RouteAlert alert, bool italian) => alert.distanceM == 0
+    ? null
+    : italian
+    ? 'a ${km(alert.distanceM, italian: true)} dal percorso'
+    : '${km(alert.distanceM)} from the route';
 
 /// What the panel says: the status line first (the storm risk or likely rain that comes first,
 /// else that none is forecast, with the forecast's time), then a later storm risk, demo data, what
@@ -172,6 +165,8 @@ class RainAlongTheWay extends ConsumerStatefulWidget {
   });
 
   final RouteView route;
+
+  /// Shows the observed radar on the map; offered on the weather page when set.
   final VoidCallback? onRadar;
 
   /// The route as recordings name it: a recording of it updates the panel.
@@ -290,18 +285,8 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     final lines = value == null
         ? <String>[]
         : rainSummary(value, italian: italian, includeAlerts: false);
-    final missing = value != null && value.samples.every((s) => s.probabilityPct == null);
-    final status = value == null
-        ? _answer.isLoading
-              ? context.words('Loading…', 'Caricamento…')
-              : context.words('Unavailable', 'Non disponibile')
-        : missing
-        ? context.words('No forecast', 'Previsione assente')
-        : _stormFirst(value)
-        ? context.words('Storm risk', 'Rischio temporali')
-        : value.rainLikelyFrom != null
-        ? context.words('Rain likely', 'Pioggia probabile')
-        : context.words('Forecast', 'Previsione');
+    final theme = Theme.of(context);
+    final warning = value != null && (value.rainLikelyFrom != null || value.stormRiskFrom != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -312,12 +297,41 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
               context.words('Incomplete alert coverage', 'Copertura allerte incompleta'),
               style: Minimal.note(context),
             ),
+          // The status line in full: when and where rain or a storm comes (a safety rule)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(
+                  _stormFirst(value)
+                      ? Icons.thunderstorm_outlined
+                      : value.rainLikelyFrom != null
+                      ? Icons.umbrella_outlined
+                      : Icons.cloud_outlined,
+                  size: 20,
+                  color: warning ? theme.colorScheme.error : null,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    lines.first,
+                    style: Minimal.label.copyWith(color: warning ? theme.colorScheme.error : null),
+                  ),
+                ),
+              ],
+            ),
+          ),
           for (final line in lines.skip(1)) Text(line, style: Minimal.note(context)),
         ],
         Minimal.rule,
         _Link(
           title: context.words('Weather on route', 'Meteo sul percorso'),
-          trailing: status,
+          trailing: value != null
+              ? null
+              : _answer.isLoading
+              ? context.words('Loading…', 'Caricamento…')
+              : context.words('Unavailable', 'Non disponibile'),
           onTap: () async {
             final radar = await Navigator.of(context).push<bool>(
               MaterialPageRoute(
@@ -342,8 +356,9 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
 }
 
 class _Link extends StatelessWidget {
-  const _Link({required this.title, required this.trailing, required this.onTap});
-  final String title, trailing;
+  const _Link({required this.title, required this.onTap, this.trailing});
+  final String title;
+  final String? trailing;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => Semantics(
@@ -356,10 +371,11 @@ class _Link extends StatelessWidget {
         child: Row(
           children: [
             Expanded(flex: 3, child: Text(title, style: Minimal.label)),
-            Expanded(
-              flex: 2,
-              child: Text(trailing, style: Minimal.note(context, 11), textAlign: TextAlign.end),
-            ),
+            if (trailing case final text?)
+              Expanded(
+                flex: 2,
+                child: Text(text, style: Minimal.note(context, 11), textAlign: TextAlign.end),
+              ),
             Icon(Icons.chevron_right, size: 16, color: Theme.of(context).colorScheme.primary),
           ],
         ),
@@ -408,7 +424,7 @@ class _Alert extends StatelessWidget {
             style: Minimal.label.copyWith(color: color, fontSize: 11),
           ),
           Text(
-            '${alert.zone} · ${_alertDay(alert, it)}',
+            [alert.zone, _alertDay(alert, it), ?_alertAway(alert, it)].join(' · '),
             style: Minimal.note(context, 10).copyWith(color: color),
           ),
         ],
@@ -440,14 +456,17 @@ class _WeatherPage extends StatelessWidget {
         : {samples.first, samples[samples.length ~/ 2], samples.last};
     return MinimalPage(
       children: [
-        InkWell(
-          onTap: () => Navigator.pop(context),
-          child: Container(
-            alignment: Alignment.centerLeft,
-            constraints: const BoxConstraints(minHeight: 44),
-            child: Text(
-              context.words('↙  Route', '↙  Percorso'),
-              style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold),
+        Semantics(
+          button: true,
+          child: InkWell(
+            onTap: () => Navigator.pop(context),
+            child: Container(
+              alignment: Alignment.centerLeft,
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Text(
+                context.words('↙  Route', '↙  Percorso'),
+                style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold),
+              ),
             ),
           ),
         ),
@@ -469,10 +488,18 @@ class _WeatherPage extends StatelessWidget {
               context.words('DEMO DATA, not real weather', 'DEMO: dati meteo simulati'),
               style: Minimal.label,
             ),
+          // Once on the page, in full: what the missing alerts mean
           if (!value.alertsChecked)
-            Text(
-              context.words('Incomplete alert coverage', 'Copertura allerte incompleta'),
-              style: Minimal.label,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: Text(
+                context.words(
+                  'Alerts are not known yet for every day of the hike: no alert here says nothing.',
+                  'Le allerte non sono ancora note per tutti i giorni dell’escursione: l’assenza '
+                      'di allerte qui non dice nulla.',
+                ),
+                style: Minimal.label.copyWith(color: Theme.of(context).colorScheme.error),
+              ),
             ),
           for (final alert in value.alerts) _Alert(alert: alert),
           const SizedBox(height: 10),
@@ -538,8 +565,10 @@ class _WeatherPage extends StatelessWidget {
   }
 }
 
-/// Expanded details: forecast and update times, the pace, arrivals at a few points, the
-/// alerts and the credits. [remaining]: the answer is for the part left, from the hiker.
+/// Expanded details on the weather page: the update time, the pace, what a low chance means, the
+/// alerts' coverage and the credits. The arrivals, the rain and storm lines and the alerts
+/// themselves are on the page above, once. [remaining]: the answer is for the part left, from the
+/// hiker.
 class RainDetails extends StatelessWidget {
   const RainDetails({
     super.key,
@@ -555,14 +584,7 @@ class RainDetails extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final italian = context.italian;
     final small = theme.textTheme.bodySmall;
-    final samples = answer.samples;
-    // Start, a quarter, half way, three quarters, the end
-    final points = {
-      for (var i = 0; i <= 4 && samples.isNotEmpty; i++)
-        samples[(i * (samples.length - 1) / 4).round()],
-    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -605,25 +627,6 @@ class RainDetails extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          context.words('Arrival and chance of rain', 'Arrivo e probabilità di pioggia'),
-          style: theme.textTheme.titleSmall,
-        ),
-        for (final sample in points)
-          Text(
-            [
-              'km ${_km(sample.distanceM, italian)}',
-              clock(sample.arrival),
-              if (sample.probabilityPct case final pct?)
-                '${pct.round()} %'
-              else
-                context.words('no forecast', 'nessuna previsione'),
-              if (sample.storm) context.words('storm risk', 'rischio temporali'),
-            ].join(' · '),
-          ),
-        if (answer.rainLikelyFrom case final rain?) Text(_rainLine(rain, italian)),
-        if (answer.stormRiskFrom case final storm?) Text(_stormLine(storm, italian)),
-        const SizedBox(height: 4),
-        Text(
           context.words(
             'A chance under $likelyPct % does not rule out rain: summer storms form within '
                 'minutes.',
@@ -632,22 +635,12 @@ class RainDetails extends StatelessWidget {
           ),
           style: small,
         ),
-        const SizedBox(height: 12),
-        Text(
-          context.words('Protezione Civile alerts', 'Allerte della Protezione Civile'),
-          style: theme.textTheme.titleSmall,
-        ),
-        for (final alert in answer.alerts) Text(_alertDetail(alert, italian)),
-        if (!answer.alertsChecked)
+        if (answer.alertsChecked && answer.alerts.isEmpty) ...[
+          const SizedBox(height: 12),
           Text(
-            context.words(
-              'Alerts are not known yet for every day of the hike: no alert here says nothing.',
-              'Le allerte non sono ancora note per tutti i giorni dell’escursione: l’assenza '
-                  'di allerte qui non dice nulla.',
-            ),
-            style: TextStyle(color: theme.colorScheme.error),
-          )
-        else if (answer.alerts.isEmpty)
+            context.words('Protezione Civile alerts', 'Allerte della Protezione Civile'),
+            style: theme.textTheme.titleSmall,
+          ),
           Text(
             context.words(
               'No yellow or higher alert on the zones of the route: that does not mean the '
@@ -656,6 +649,7 @@ class RainDetails extends StatelessWidget {
                   'il tempo sia sicuro.',
             ),
           ),
+        ],
         const SizedBox(height: 12),
         Text('${answer.data.attribution} (${answer.data.license})', style: small),
         Text('${answer.alertsData.attribution} (${answer.alertsData.license})', style: small),

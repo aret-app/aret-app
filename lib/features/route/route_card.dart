@@ -24,15 +24,15 @@ class RouteCard extends StatelessWidget {
     this.onGpx,
     this.weather,
     this.action,
-    this.preview,
     this.subtitle,
   });
 
   final RouteView route;
-  final Widget? preview;
+
+  /// A short line under the title (where it starts, its shape); the hardest grade follows it.
   final String? subtitle;
 
-  /// The data's credit (OpenStreetMap, TINITALY), shown under the card.
+  /// The data's credit (OpenStreetMap, TINITALY), shown at the card's end, never folded away.
   final String credit;
 
   /// A spot to mark on the map (from the chart or a place), or null to clear it.
@@ -73,12 +73,14 @@ class RouteCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Semantics(header: true, child: Text(route.title, style: Minimal.title)),
-        if (subtitle case final line?)
-          Padding(
-            padding: const EdgeInsets.only(top: 5),
-            child: Text(line, style: Minimal.note(context)),
+        // The hardest grade is safety data: always in sight, not behind "Profile and stops"
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Text(
+            [?subtitle, routeGradeLabel(route.difficulty, italian: context.italian)].join(' · '),
+            style: Minimal.note(context),
           ),
-        if (preview case final map?) Padding(padding: const EdgeInsets.only(top: 11), child: map),
+        ),
         const SizedBox(height: 13),
         MetricStrip(
           items: [
@@ -95,11 +97,6 @@ class RouteCard extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                routeGradeLabel(route.difficulty, italian: context.italian),
-                style: Minimal.label,
-              ),
-              const SizedBox(height: 12),
               Text(
                 [
                   context.words(
@@ -135,7 +132,8 @@ class RouteCard extends StatelessWidget {
                         child: Chip(
                           visualDensity: VisualDensity.compact,
                           label: Text(
-                            '${routeGradeLabel(grade, italian: context.italian)} ${km(metres, italian: context.italian)}',
+                            '${routeGradeLabel(grade, italian: context.italian)} '
+                            '${km(metres, italian: context.italian)}',
                           ),
                         ),
                       ),
@@ -194,7 +192,8 @@ class RouteCard extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '$kind · ${context.words("From", "Da")} ${km(slope.fromM, italian: context.italian)}',
+                            '$kind · ${context.words("From", "Da")} '
+                            '${km(slope.fromM, italian: context.italian)}',
                             style: Minimal.label,
                           ),
                           const SizedBox(height: 6),
@@ -279,9 +278,6 @@ class RouteCard extends StatelessWidget {
                     ),
                   ),
               ],
-              const SizedBox(height: 12),
-              Text(credit, style: theme.textTheme.bodySmall),
-
               if (onGpx != null) ...[
                 const SizedBox(height: 16),
                 SizedBox(
@@ -296,6 +292,8 @@ class RouteCard extends StatelessWidget {
             ],
           ),
         ),
+        const SizedBox(height: 8),
+        Text(credit, style: theme.textTheme.bodySmall),
       ],
     );
   }

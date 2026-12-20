@@ -63,24 +63,19 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
 
   @override
   void dispose() {
-    _scroll.dispose();
     _bearing.dispose();
     super.dispose();
   }
 
+  /// Taps on the map add points.
   bool _picking = false;
-  bool _viewOnly = false;
-  final _mapKey = GlobalKey();
-  final _scroll = ScrollController();
+
+  /// A destination chosen before any start: added right after the start.
   PlanPoint? _destination;
 
-  void _pick(bool active, {bool viewOnly = false}) {
-    _viewOnly = viewOnly;
+  void _setPicking(bool on) {
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _picking = active);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _draw(ref.read(plannerProvider));
-    });
+    setState(() => _picking = on);
   }
 
   Future<void> _add(PlanPoint point) async {
@@ -113,7 +108,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     await layers.showPlaces([
       for (final p in view.placesPassed) LatLng(p.position[1].toDouble(), p.position[0].toDouble()),
     ]);
-    await layers.fit(view.lines.expand((line) => line), preview: !_picking);
+    await layers.fit(view.lines.expand((line) => line));
   }
 
   @override
@@ -122,110 +117,76 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       _draw(next);
       // If the start came from another section, discard the unconfirmed field.
       if (next.points.isNotEmpty) _destination = null;
-      if (next.route is AsyncError && _scroll.hasClients) _scroll.jumpTo(0);
     });
     final planned = ref.watch(plannerProvider);
-    final map = AretMap(
-      key: _mapKey,
-      preview: !_picking,
-      bearing: _bearing,
-      // Which way the planned route goes
-      flow: switch (planned.route?.value?.route) {
-        final route? => RouteView.fromPlan(route, title: planned.title).lines,
-        null => null,
-      },
-      recordingRoute: switch (planned.route?.value) {
-        final value? => planRecording(value.route),
-        null => null,
-      },
-      onReady: (layers) {
-        _layers = layers;
-        _draw(ref.read(plannerProvider));
-      },
-      onTap: (_, at) {
-        if (_picking && !_viewOnly) _add(PlanPoint.picked(at));
-      },
-    );
     final planner = ref.read(plannerProvider.notifier);
-    if (_picking) {
-      return PopScope(
-        canPop: false,
-        onPopInvokedWithResult: (didPop, _) {
-          if (!didPop) _pick(false);
-        },
-        child: MapWithPanel(
-          map: map,
-          bottom: const RadarBottomBar(),
-          overlay: SafeArea(
-            child: Align(
-              alignment: Alignment.topRight,
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const LayersButton(),
-                      CompassButton(
-                        bearing: _bearing,
-                        onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                      ),
-                    ],
-                  ),
+    return PopScope(
+      // Back first ends picking on the map
+      canPop: !_picking,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _setPicking(false);
+      },
+      child: MapWithPanel(
+        map: AretMap(
+          bearing: _bearing,
+          // Which way the planned route goes
+          flow: switch (planned.route?.value?.route) {
+            final route? => RouteView.fromPlan(route, title: planned.title).lines,
+            null => null,
+          },
+          recordingRoute: switch (planned.route?.value) {
+            final value? => planRecording(value.route),
+            null => null,
+          },
+          onReady: (layers) {
+            _layers = layers;
+            _draw(ref.read(plannerProvider));
+          },
+          onTap: (_, at) {
+            if (_picking) _add(PlanPoint.picked(at));
+          },
+        ),
+        // Relief, routes and the rain radar, as on the map section
+        bottom: const RadarBottomBar(),
+        overlay: SafeArea(
+          child: Align(
+            alignment: Alignment.topRight,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const LayersButton(),
+                    CompassButton(
+                      bearing: _bearing,
+                      onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
-          panel: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (planned.route case AsyncError(:final error)) _failure(context, error),
-              if (!_viewOnly)
-                Text(
-                  planned.full
-                      ? context.words(
-                          'Remove a point to add another',
-                          'Rimuovi un punto per aggiungerne un altro',
-                        )
-                      : context.words(
-                          'Tap the map to add points',
-                          'Tocca la mappa per aggiungere punti',
-                        ),
-                  style: Minimal.label,
-                ),
-              const SizedBox(height: 8),
-              FilledButton(
-                style: Minimal.action(context),
-                onPressed: () => _pick(false),
-                child: Text(context.words('Done', 'Fine')),
-              ),
-              if (!_viewOnly) _points(context, planner, planned),
+        ),
+        panel: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // First, so a failure shows even with the sheet folded down
+            if (planned.route case AsyncError(:final error)) ...[
+              _failure(context, error),
+              const SizedBox(height: 6),
             ],
-          ),
+            Text(context.words('Plan', 'Pianifica'), style: Minimal.title),
+            const SizedBox(height: 6),
+            Text(
+              context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
+              style: Minimal.note(context),
+            ),
+            const SizedBox(height: 16),
+            _editor(context, planner, planned),
+          ],
         ),
-      );
-    }
-    return MinimalPage(
-      controller: _scroll,
-      children: [
-        Text(context.words('Plan', 'Pianifica'), style: Minimal.title),
-        const SizedBox(height: 6),
-        if (planned.route case AsyncError(:final error))
-          _failure(context, error)
-        else
-          Text(
-            context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
-            style: Minimal.note(context),
-          ),
-        const SizedBox(height: 16),
-        MapPreview(
-          map: map,
-          label: context.words('Pick on the map', 'Scegli sulla mappa'),
-          onOpen: () => _pick(true),
-        ),
-        const SizedBox(height: 9),
-        _editor(context, planner, planned),
-      ],
+      ),
     );
   }
 
@@ -355,13 +316,21 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           field(context.words('Search for a destination', 'Cerca l’arrivo'), end: true)
         else if (!state.full)
           field(context.words('Add a place', 'Aggiungi una località')),
-        const SizedBox(height: 10),
-        FilledButton(
-          style: Minimal.action(context),
-          onPressed: () => _pick(true),
-          child: Text(context.words('Pick on the map', 'Scegli sulla mappa')),
+        const SizedBox(height: 4),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(context.words('Pick on the map', 'Scegli sulla mappa')),
+          subtitle: Text(
+            state.full
+                ? context.words(
+                    '$maxPlanPoints points at most: remove one to add another',
+                    'Al massimo $maxPlanPoints punti: togline uno per aggiungerne un altro',
+                  )
+                : context.words('Tap the map to add points', 'Tocca la mappa per aggiungere punti'),
+          ),
+          value: _picking,
+          onChanged: _setPicking,
         ),
-        const SizedBox(height: 5),
         Disclosure(
           title: context.words('Route options', 'Opzioni percorso'),
           child: Column(
@@ -408,7 +377,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 context.words(
                   'Any path may be used unless you choose to avoid harder ones; the route always shows '
                       'the hardest grade on it.',
-                  'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso indica sempre il grado più alto.',
+                  'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso '
+                      'indica sempre il grado più alto.',
                 ),
                 style: theme.textTheme.bodySmall,
               ),
@@ -442,7 +412,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                     recordingRoute: planRecording(value.route),
                     onMarks: (marks) => _layers?.showWeather(marks),
                     onRadar: () {
-                      _pick(true, viewOnly: true);
                       if (!ref.read(mapLayersProvider).radar) {
                         ref.read(mapLayersProvider.notifier).setRadar(true);
                       }
