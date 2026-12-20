@@ -31,7 +31,17 @@ class Section {
 final sections = <Section>[
   const Section('/map', Glyph.map, MapScreen.new),
   const Section('/plan', Glyph.plan, PlanScreen.new),
-  const Section('/tracks', Glyph.activity, TracksScreen.new),
+  Section(
+    '/tracks',
+    Glyph.activity,
+    TracksScreen.new,
+    routes: [
+      GoRoute(
+        path: ':id',
+        builder: (_, state) => TrackDetailScreen(id: state.pathParameters['id']!),
+      ),
+    ],
+  ),
   Section(
     '/me',
     Glyph.profile,

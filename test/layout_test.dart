@@ -11,7 +11,9 @@ import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
+import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -19,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
+import 'tracks_test.dart' show summary;
 
 /// Small phone, phone, phone in landscape, tablet, desktop.
 const sizes = [Size(320, 568), Size(390, 844), Size(844, 390), Size(1024, 768), Size(1440, 900)];
@@ -47,7 +50,12 @@ void main() {
     }
   }
 
-  Future<void> app(WidgetTester tester, String location, {bool signedIn = false}) async {
+  Future<void> app(
+    WidgetTester tester,
+    String location, {
+    bool signedIn = false,
+    FakeKratos? kratos,
+  }) async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
@@ -56,7 +64,7 @@ void main() {
           sharedPreferencesProvider.overrideWithValue(preferences),
           // Shows what only recording phones have (the sync switch on Me)
           freeRecordingSupportedProvider.overrideWithValue(true),
-          dioProvider.overrideWithValue((FakeKratos()..signedIn = signedIn).api.dio()),
+          dioProvider.overrideWithValue(((kratos ?? FakeKratos())..signedIn = signedIn).api.dio()),
           sessionStoreProvider.overrideWithValue(
             MemorySessionStore()..token = signedIn ? 'token-1' : null,
           ),
@@ -72,6 +80,87 @@ void main() {
     atEverySize(location, (tester) => app(tester, location));
   }
   atEverySize('/me signed in', (tester) => app(tester, '/me', signedIn: true));
+
+  /// The phone's recorder with one hike stopped to finish later (a long title) and one running.
+  void recorder() {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('app.aret/free_recording');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'status':
+          return {'recording': true, 'points': 2, 'id': 'run', 'title': 'Escursione del 20 dic'};
+        case 'list':
+          return [
+            {
+              'id': 'd',
+              'title': 'Pania della Croce da Col di Favilla per il Sentiero 7 e la Foce di Mosceta',
+              'started': 1765353600.0,
+              'seconds': 1500.0,
+              'points': 3,
+              'completed': false,
+            },
+          ];
+        case 'points':
+          if ((call.arguments as Map)['from'] != 0) return <Object>[];
+          return [
+            {'lat': 44.0, 'lon': 10.0, 'elevation': 1000.0, 'speed': 1.0, 'time': 1765353600.0},
+            {'lat': 44.009, 'lon': 10.0, 'elevation': 1100.0, 'time': 1765354200.0},
+            {'lat': 44.018, 'lon': 10.0, 'elevation': 1050.0, 'time': 1765355100.0},
+          ];
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  }
+
+  atEverySize('/tracks signed in', (tester) async {
+    recorder();
+    final kratos = FakeKratos();
+    kratos.api.routes['/api/tracks/v1/tracks'] = (_) => (
+      status: 200,
+      body: {
+        'items': [summary('t1', 'Procinto', '09-02')],
+        'next_cursor': 'c1',
+      },
+    );
+    await app(tester, '/tracks', signedIn: true, kratos: kratos);
+    // The account's list arrives after the login's round trips
+    for (var waited = 0; waited < 5000; waited += 20) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await tester.pumpAndSettle();
+      if (find.byType(LinearProgressIndicator).evaluate().isEmpty) break;
+    }
+    await tester.scrollUntilVisible(
+      find.text('Procinto'),
+      200,
+      scrollable: find.descendant(of: find.byType(TracksScreen), matching: find.byType(Scrollable)),
+    );
+  });
+
+  atEverySize('a hike\'s numbers in the panel', (tester) async {
+    recorder();
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          freeRecordingSupportedProvider.overrideWithValue(true),
+        ],
+        child: MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: TrackDetailPanel(id: 'd', onMark: (_) {}),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Resume'), findsOneWidget);
+  });
 
   atEverySize('the stop dialog', (tester) async {
     await tester.pumpWidget(

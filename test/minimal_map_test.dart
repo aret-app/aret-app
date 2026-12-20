@@ -4,12 +4,14 @@ import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
 import 'package:aret/app/appearance.dart';
 import 'package:aret/app/config.dart';
+import 'package:aret/app/glass.dart';
 import 'package:aret/app/map_with_panel.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/base_colors.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_layers.dart';
+import 'package:aret/features/weather/radar_bar.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,6 +21,7 @@ import 'package:material_ui/material_ui.dart';
 import 'app_test.dart' show pumpApp;
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
+import 'tracks_test.dart' show summary;
 
 // No native MapLibre view in widget tests. Leave its area empty to exercise
 // the production shell, overlays, safe areas and resizing independently.
@@ -77,7 +80,13 @@ void main() {
       addTearDown(() => MapLibrePlatform.createInstance = create);
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+      await pumpApp(
+        tester,
+        location: '/map',
+        flavor: Flavor.prod,
+        saved: {'ui.language': 'it'},
+        canRecord: true,
+      );
       for (final size in [
         const Size(320, 568),
         const Size(332, 662),
@@ -96,11 +105,30 @@ void main() {
         expect(find.text('Radar').hitTestable(), findsOneWidget);
         expect(tester.getTopLeft(find.byType(TextField)).dy, greaterThan(47));
         expect(tester.getBottomLeft(find.text('Radar')).dy, lessThan(size.height - 34));
+        final nav = tester.getRect(find.text('Profilo'));
+        // Registra, centred, clear of the radar button, the layers button and the navigation
+        final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra').hitTestable());
+        final radar = tester.getRect(
+          find.ancestor(of: find.text('Radar'), matching: find.byType(Glass)).first,
+        );
+        final mapWidth = size.width < wideLayout
+            ? size.width
+            : tester.getSize(find.byType(AretMap)).width;
+        expect(
+          record.center.dx - (size.width - mapWidth),
+          closeTo(mapWidth / 2, 1),
+          reason: 'centred at $size',
+        );
+        for (final other in [radar, tester.getRect(find.byTooltip('Livelli mappa'))]) {
+          expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
+        }
+        if (size.width < wideLayout) {
+          expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
+        }
         for (final label in ['Mappa', 'Pianifica', 'Attività', 'Profilo']) {
           expect(find.text(label), findsOneWidget);
         }
         // The navigation switches at wideLayout, as the panels do (MapWithPanel)
-        final nav = tester.getRect(find.text('Profilo'));
         if (size.width < wideLayout) {
           expect(nav.top, greaterThan(size.height / 2), reason: 'bottom bar at $size');
         } else {
@@ -152,7 +180,8 @@ void main() {
       if (radar) {
         await tester.runAsync(() => scope.read(mapLayersProvider.notifier).setRadar(true));
       }
-      for (final tab in ['Mappa', 'Pianifica', 'Attività']) {
+      // Attività has no map behind its list, and no radar (past hikes): see below
+      for (final tab in ['Mappa', 'Pianifica']) {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final reason = '$tab, radar $radar';
@@ -170,5 +199,79 @@ void main() {
       }
     }
     await scope.read(mapLayersProvider.notifier).setRadar(false);
+  });
+
+  testWidgets('Registra rides above the radar card; Attività and a hike show no weather', (
+    tester,
+  ) async {
+    final create = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = _MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = create);
+    // No travelling dots on the hike's line: the test can settle
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const recorder = MethodChannel('app.aret/free_recording');
+    messenger.setMockMethodCallHandler(
+      recorder,
+      (call) async => call.method == 'list' ? <Object>[] : {'recording': false, 'points': 0},
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(recorder, null));
+    final kratos = FakeKratos();
+    kratos.api.routes.addAll({
+      '/api/weather/v1/radar': (_) => (status: 200, body: fixture('radar_answer')),
+      '/api/tracks/v1/tracks': (_) => (
+        status: 200,
+        body: {
+          'items': [summary('t1', 'Procinto', '09-02')],
+        },
+      ),
+      '/api/tracks/v1/tracks/t1': (_) => (
+        status: 200,
+        body: {
+          ...summary('t1', 'Procinto', '09-02'),
+          'points': [
+            {'lat': 44.0, 'lon': 10.3, 'ele': 1000.0, 'time': '2026-09-02T08:00:00Z'},
+            {'lat': 44.0018, 'lon': 10.3, 'ele': 1100.0, 'time': '2026-09-02T11:30:00Z'},
+          ],
+          'breaks': <Object>[],
+        },
+      ),
+    });
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      kratos: kratos,
+      saved: {'ui.language': 'it', 'recording.sync': false},
+      canRecord: true,
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    await tester.runAsync(() => scope.read(mapLayersProvider.notifier).setRadar(true));
+    await tester.pumpAndSettle();
+    final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra'));
+    expect(record.bottom, lessThan(tester.getRect(find.byType(RadarBar)).top));
+
+    await tester.tap(find.text('Attività'));
+    await tester.pumpAndSettle();
+    expect(find.text('Procinto'), findsOneWidget);
+    expect(find.byType(AretMap), findsNothing, reason: 'the list needs no map');
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('Radar'), findsNothing);
+
+    await tester.tap(find.text('Procinto'));
+    await tester.pumpAndSettle();
+    expect(find.text('Tempo totale'), findsOneWidget);
+    expect(tester.widget<AretMap>(find.byType(AretMap)).radar, isFalse, reason: 'no radar layer');
+    expect(find.byType(Slider), findsNothing);
+    expect(find.text('Radar'), findsNothing);
+    await tester.tap(find.byTooltip('Livelli mappa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Rilievo'), findsOneWidget);
+    expect(find.text('Radar pioggia'), findsNothing);
   });
 }

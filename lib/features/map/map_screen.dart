@@ -158,6 +158,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     ref.listen(exploreProvider, (_, next) => _draw(next));
     final state = ref.watch(exploreProvider);
     listenToRecordingErrors(context, ref);
+    final panel = switch (state) {
+      ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
+      ExploreState(place: null) => null,
+      _ => _panel(state),
+    };
     return MapWithPanel(
       map: AretMap(
         bearing: _bearing,
@@ -189,7 +194,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         },
         onTap: (point, _) => _tapped(point),
       ),
-      bottom: const RadarBottomBar(),
+      // Registra only over the bare map: a panel has its own Inizia
+      bottom: RadarBottomBar(centre: panel == null ? const RecordButton() : null),
       overlay: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -218,11 +224,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           ),
         ),
       ),
-      panel: switch (state) {
-        ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
-        ExploreState(place: null) => null,
-        _ => _panel(state),
-      },
+      panel: panel,
     );
   }
 

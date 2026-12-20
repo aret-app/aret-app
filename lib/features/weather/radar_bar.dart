@@ -366,27 +366,57 @@ class RainLegend extends StatelessWidget {
 /// The radar along the bottom of the visible map: its card while it is on, else a button to open
 /// it. Every map screen shows it, so the radar looks the same everywhere. Switching it on folds a
 /// phone's sheet down ([MakeRoom]): the radar is for looking at the map.
+///
+/// [centre] (the Map's Registra) sits centred along the bottom, beside the radar button, or above
+/// it (and above the radar's card) when they would touch.
 class RadarBottomBar extends ConsumerWidget {
-  const RadarBottomBar({super.key});
+  const RadarBottomBar({super.key, this.centre});
+
+  final Widget? centre;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     ref.listen(radarProvider.select((radar) => radar.on), (_, on) {
       if (on) const MakeRoom().dispatch(context);
     });
-    if (!ref.watch(radarProvider.select((radar) => radar.on))) return const OpenRadar();
+    final centre = this.centre;
+    if (!ref.watch(radarProvider.select((radar) => radar.on))) {
+      if (centre == null) return const OpenRadar();
+      return SafeArea(
+        top: false,
+        child: Align(
+          alignment: Alignment.bottomCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 582),
+            child: CustomMultiChildLayout(
+              delegate: _CentreBeside(),
+              children: [
+                LayoutId(id: _CentreBeside.side, child: const _RadarButton()),
+                LayoutId(id: _CentreBeside.centre, child: centre),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
     return SafeArea(
       top: false,
       child: Align(
         alignment: Alignment.bottomCenter,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: 560,
-              maxHeight: MediaQuery.sizeOf(context).height * .48,
-            ),
-            child: const SingleChildScrollView(child: RadarBar()),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (centre != null) ...[centre, const SizedBox(height: 10)],
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 560,
+                  maxHeight: MediaQuery.sizeOf(context).height * .48,
+                ),
+                child: const SingleChildScrollView(child: RadarBar()),
+              ),
+            ],
           ),
         ),
       ),
@@ -394,50 +424,85 @@ class RadarBottomBar extends ConsumerWidget {
   }
 }
 
+/// The radar button at the bottom right; the centre control centred along the same bottom line,
+/// lifted above the button when the two would be closer than [_gap].
+class _CentreBeside extends MultiChildLayoutDelegate {
+  static const side = #side;
+  static const centre = #centre;
+  static const _gap = 8.0;
+
+  @override
+  void performLayout(Size size) {
+    final loose = BoxConstraints.loose(size);
+    final button = layoutChild(side, loose);
+    final buttonAt = Offset(size.width - button.width, size.height - button.height);
+    positionChild(side, buttonAt);
+    final pill = layoutChild(centre, loose);
+    final left = (size.width - pill.width) / 2;
+    final beside = left + pill.width + _gap <= buttonAt.dx + _RadarButton.inset;
+    // Bottoms in line with the button's, or above its top
+    final bottom = beside ? size.height - _RadarButton.bottom : buttonAt.dy - _gap;
+    positionChild(centre, Offset(left, bottom - pill.height));
+  }
+
+  @override
+  bool shouldRelayout(_CentreBeside old) => false;
+}
+
 /// The always visible "Radar" button at the map's bottom right, turning the rain radar on (also in
 /// the layers menu).
-class OpenRadar extends ConsumerWidget {
+class OpenRadar extends StatelessWidget {
   const OpenRadar({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => SafeArea(
+  Widget build(BuildContext context) => SafeArea(
     top: false,
     child: Align(
       alignment: Alignment.bottomCenter,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 582),
-        child: Align(
+        child: const Align(
           alignment: Alignment.bottomRight,
           heightFactor: 1,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(13, 0, 13, 14),
-            child: Glass(
-              radius: 30,
-              child: Semantics(
-                button: true,
-                child: InkWell(
-                  onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 44),
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: const Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(Icons.radar, size: 16),
-                        SizedBox(width: 6),
-                        Text(
-                          'Radar',
-                          style: TextStyle(
-                            fontSize: 12,
-                            letterSpacing: 0,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+          child: _RadarButton(),
+        ),
+      ),
+    ),
+  );
+}
+
+/// [OpenRadar]'s button, with its margins.
+class _RadarButton extends ConsumerWidget {
+  const _RadarButton();
+
+  /// The margin at its sides...
+  static const inset = 13.0;
+
+  /// ...and below it.
+  static const bottom = 14.0;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+    padding: const EdgeInsets.fromLTRB(inset, 0, inset, bottom),
+    child: Glass(
+      radius: 30,
+      child: Semantics(
+        button: true,
+        child: InkWell(
+          onTap: () => ref.read(mapLayersProvider.notifier).setRadar(true),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 44),
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: const Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.radar, size: 16),
+                SizedBox(width: 6),
+                Text(
+                  'Radar',
+                  style: TextStyle(fontSize: 12, letterSpacing: 0, fontWeight: FontWeight.w700),
                 ),
-              ),
+              ],
             ),
           ),
         ),

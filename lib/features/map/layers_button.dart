@@ -10,7 +10,10 @@ import 'map_layers.dart';
 
 /// A glass button floating over the map, opening the layer switches.
 class LayersButton extends ConsumerWidget {
-  const LayersButton({super.key});
+  const LayersButton({super.key, this.radar = true});
+
+  /// Whether to offer the rain radar (not over past hikes).
+  final bool radar;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -32,13 +35,14 @@ class LayersButton extends ConsumerWidget {
           onChanged: (on) => switches.setRoutes(on ?? false),
           child: Text(context.words('Pre-built routes', 'Percorsi esistenti')),
         ),
-        CheckboxMenuButton(
-          // Stay open, to switch several layers in one go
-          closeOnActivate: false,
-          value: layers.radar,
-          onChanged: (on) => switches.setRadar(on ?? false),
-          child: Text(context.words('Rain radar', 'Radar pioggia')),
-        ),
+        if (radar)
+          CheckboxMenuButton(
+            // Stay open, to switch several layers in one go
+            closeOnActivate: false,
+            value: layers.radar,
+            onChanged: (on) => switches.setRadar(on ?? false),
+            child: Text(context.words('Rain radar', 'Radar pioggia')),
+          ),
       ],
       builder: (context, menu, _) => Glass(
         child: IconButton(

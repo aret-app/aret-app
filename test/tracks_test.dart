@@ -1,8 +1,8 @@
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/account/account.dart';
+import 'package:aret/features/recording/hike_stats.dart';
 import 'package:aret/features/tracks/tracks.dart';
-import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -99,22 +99,21 @@ void main() {
     expect(state().items, hasLength(3), reason: 'no more pages');
   });
 
-  test('a track: its line, profile and numbers', () async {
-    container.listen(tracksProvider, (_, _) {});
+  test('a track: its points as fixes, its profile and numbers', () async {
     await container.read(accountProvider.future);
     await container.read(accountProvider.notifier).login('mario', 'right-password');
-    await firstPage();
-    await tracks().open('t1');
-    final track = state().open!.value!;
-    expect(trackLine(track), hasLength(3));
-    final profile = trackProfile(track);
+    final fixes = trackFixes(await container.read(trackDetailProvider('t1').future));
+    expect(fixes, hasLength(3));
+    expect(fixes.first.elevation, 1000);
+    expect(fixes[1].elevation, isNull);
+    final profile = hikeProfile(fixes);
     expect(profile.first.distance, 0);
     expect(profile.last.distance, closeTo(200, 1));
     expect(profile[1].ele, 1000, reason: 'no elevation: the last known one');
     expect(profile.last.ele, 1100);
-    expect(trackStats(track), contains('recorded 3 h 30 · 8.1 km · ↗ 841 m · ↘ 845 m · 3 points'));
-    tracks().close();
-    expect(state().open, isNull);
+    final stats = HikeStats.of(fixes);
+    expect(stats.total, const Duration(hours: 3, minutes: 30));
+    expect(stats.ascentM, 100);
   });
 
   test('every API call carries the login, except the health checks and Kratos', () {

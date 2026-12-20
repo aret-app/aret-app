@@ -1,4 +1,6 @@
+import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/settings_store.dart';
+import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/position.dart';
@@ -31,7 +33,7 @@ void _standAt(WidgetTester tester, LatLng at) =>
         .read(userPositionProvider.notifier)
         .update(at);
 
-const _controls = Column(children: [_button, LocalRecordingsPanel()]);
+const _controls = Column(children: [_button, CurrentRecording()]);
 
 Future<void> _nativeEvent(Map<String, Object> status) async {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -54,14 +56,20 @@ class _FakeRecorder {
   bool recording = false;
   final saved = <Map<String, Object>>[];
 
+  /// What the running recording started with: route 42 unless a start said otherwise.
+  Map<Object?, Object?> started = {
+    'route': {'kind': 'route', 'ref': '42'},
+    'title': 'Sentiero 42',
+    'end': [10.05, 44.0],
+  };
+
   Map<String, Object> get status => {
     'recording': recording,
     'points': recording ? 2 : 0,
     if (recording) ...{
       'id': 'run',
-      'route': {'kind': 'route', 'ref': '42'},
-      'title': 'Sentiero 42',
-      'end': [10.05, 44.0],
+      for (final key in ['route', 'title', 'end'])
+        if (started[key] case final Object value) key: value,
       'loop': false,
     },
   };
@@ -73,6 +81,8 @@ class _FakeRecorder {
         return status;
       case 'start':
         recording = true;
+        final args = call.arguments as Map;
+        if (!args.containsKey('id')) started = args;
         return status;
       case 'stop':
         final completed = (call.arguments as Map)['completed'] as bool;
@@ -136,7 +146,6 @@ void main() {
     final recorder = mockRecorder();
     await tester.pumpWidget(await app(_controls));
     await tester.pumpAndSettle();
-    expect(find.text('Open a route and tap Start when you are on it.'), findsOneWidget);
     // No position yet, then too far: the button is there but disabled
     expect(find.text('Start · waiting for position'), findsOneWidget);
     _standAt(tester, _far);
@@ -191,11 +200,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(recorder.named('stop').single.arguments, {'completed': true});
     expect(find.text('Start'), findsOneWidget);
-    expect(find.text('To resume'), findsNothing);
-    expect(find.textContaining('2 GPS points · 5 min'), findsOneWidget);
-    expect(find.text('1 break · 5 min'), findsOneWidget);
-    // Sync is internal: Activities never shows its state
-    expect(find.text('On this phone'), findsNothing);
   });
 
   testWidgets('a hike stopped to resume later reads Resume and continues the same recording', (
@@ -211,7 +215,6 @@ void main() {
     await tester.tap(find.text('I’ll resume later'));
     await tester.pumpAndSettle();
     expect(recorder.named('stop').single.arguments, {'completed': false});
-    expect(find.text('To resume'), findsOneWidget);
     await tester.tap(find.text('Resume'));
     await tester.pumpAndSettle();
     expect(recorder.named('start').single.arguments, {'id': 'done'});
@@ -253,6 +256,70 @@ void main() {
     await tester.pump();
     expect(find.text('Search for a destination'), findsOneWidget);
     expect(find.textContaining('Stop'), findsNothing);
+    // A route's recording shows in the Map's pill too: one recording at a time
+    expect(find.text('Record'), findsNothing);
+    expect(find.textContaining(' · 0.0 km'), findsOneWidget);
+  });
+
+  testWidgets('Record starts a free recording; its pill opens the card with Stop', (tester) async {
+    final recorder = mockRecorder();
+    // The test window's height: the bottom controls on screen
+    await tester.pumpWidget(await app(const SizedBox(height: 600, child: MapScreen()), saved: {}));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Record'));
+    await tester.pumpAndSettle();
+    // The same consent question as Start, once
+    expect(find.text('Save hikes to your account?'), findsOneWidget);
+    await tester.tap(find.text('No'));
+    await tester.pumpAndSettle();
+    final title = freeRecordingTitle(DateTime.now(), italian: false);
+    expect(title, startsWith('Hike on '));
+    // No route, no end, no distance limit
+    expect(recorder.named('start').single.arguments, {'title': title, 'loop': false});
+    expect(find.text('Record'), findsNothing);
+    // Two fixes 10 m apart; no one-tap stop on the map
+    expect(find.textContaining(' · 0.0 km'), findsOneWidget);
+    expect(find.textContaining('Stop'), findsNothing);
+    await tester.tap(find.textContaining(' · 0.0 km'));
+    await tester.pumpAndSettle();
+    expect(find.text(title), findsOneWidget);
+    await tester.tap(find.text('Stop · 2 points'));
+    await tester.pumpAndSettle();
+    // A free recording has no end to reach: completed is the main action
+    expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
+    await tester.tap(find.text('Yes, completed'));
+    await tester.pumpAndSettle();
+    expect(recorder.named('stop').single.arguments, {'completed': true});
+    expect(find.byType(CurrentRecording), findsNothing, reason: 'the card closes');
+    expect(find.text('Record'), findsOneWidget);
+  });
+
+  testWidgets('Record hides while a panel is open: the panel has its own Start', (tester) async {
+    mockRecorder();
+    await tester.pumpWidget(await app(const SizedBox(height: 800, child: MapScreen())));
+    await tester.pumpAndSettle();
+    expect(find.text('Record'), findsOneWidget);
+    ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+        .read(exploreProvider.notifier)
+        .select(
+          const PlaceHit(
+            id: 'node/1',
+            kind: 'peak',
+            type: 'peak',
+            name: 'Pania della Croce',
+            position: [10.32, 44.03],
+            score: 1,
+          ),
+        );
+    await tester.pumpAndSettle();
+    expect(find.text('Pania della Croce'), findsOneWidget);
+    expect(find.text('Record'), findsNothing);
+  });
+
+  test('the pill reads minutes and seconds, then hours', () {
+    expect(stopwatch(const Duration(seconds: 42)), '0:42');
+    expect(stopwatch(const Duration(minutes: 12, seconds: 5)), '12:05');
+    expect(stopwatch(const Duration(hours: 1, minutes: 2, seconds: 9)), '1:02:09');
   });
 
   testWidgets('permission denial leaves recording off and explains how to recover', (tester) async {
@@ -285,6 +352,5 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Start'), findsNothing);
     expect(find.textContaining('Stop'), findsNothing);
-    expect(find.text('On this iPhone'), findsNothing);
   });
 }
