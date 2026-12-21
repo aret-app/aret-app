@@ -54,13 +54,13 @@ class Explore extends Notifier<ExploreState> {
   /// Back to nothing selected.
   void clear() => state = const ExploreState();
 
-  /// Loads the tours to the selected place.
+  /// Loads the tours to the selected place; if none reaches it, those coming closest.
   Future<void> loadTours() async {
     final place = state.place;
     if (place == null) return;
     final pending = ExploreState(place: place, tours: const AsyncLoading());
     state = pending;
-    final tours = await AsyncValue.guard(() => _api.tours.toursTo(to: place.id));
+    final tours = await AsyncValue.guard(() => _api.tours.toursTo(to: place.id, closest: true));
     if (!identical(state, pending)) return;
     state = ExploreState(place: place, tours: tours);
   }

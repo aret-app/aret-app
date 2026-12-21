@@ -1,6 +1,8 @@
 /// User-facing labels for structured places and routes from ARET and its map tiles.
 library;
 
+import 'format.dart';
+
 /// The code is used for icons and logic; only its display label is translated.
 String placeKindLabel(String kind, {required bool italian}) {
   final (en, it) = switch (kind) {
@@ -18,6 +20,20 @@ String placeKindLabel(String kind, {required bool italian}) {
   return italian ? it : en;
 }
 
+/// How close a tour that doesn't reach a place comes to it: "passes 650 m from the summit",
+/// "passa a 1,2 km dal rifugio". [kind] is the place's (`peak`, `pass`, `hut`…).
+String approachLabel(num metres, String kind, {required bool italian}) {
+  final distance = metres < 1000 ? '${metres.round()} m' : km(metres, italian: italian);
+  final (en, it) = switch (kind) {
+    'peak' => ('the summit', 'dalla vetta'),
+    'pass' || 'saddle' => ('the pass', 'dal passo'),
+    'hut' || 'alpine_hut' || 'wilderness_hut' || 'shelter' => ('the hut', 'dal rifugio'),
+    'settlement' || 'village' => ('the village', 'dal paese'),
+    _ => ('the place', 'dal luogo'),
+  };
+  return italian ? 'passa a $distance $it' : 'passes $distance from $en';
+}
+
 /// Replace only the generated descriptor on parking entries, not the toponym.
 String placeDisplayName(String name, String kind, {required bool italian, bool compact = false}) {
   if (!italian || !const {'car_park', 'parking'}.contains(kind)) return name;
@@ -30,7 +46,8 @@ String placeDisplayName(String name, String kind, {required bool italian, bool c
 }
 
 /// Keep authored titles and official names. The catalogue currently combines the
-/// destination and start with an English "from"; render that template locally.
+/// destination and start with an English "from" (`Towards <destination> from <start>` for a tour
+/// that doesn't reach it); render those templates locally.
 String catalogueTourTitle({
   required String title,
   required String? destination,
@@ -38,14 +55,17 @@ String catalogueTourTitle({
   required String startKind,
   required bool italian,
 }) {
-  if (!italian ||
-      destination == null ||
-      destination.isEmpty ||
-      title != '$destination from $start') {
-    return title;
-  }
-  return '$destination da ${placeDisplayName(start, startKind, italian: true)}';
+  if (!italian || destination == null || destination.isEmpty) return title;
+  final from = 'da ${placeDisplayName(start, startKind, italian: true)}';
+  if (title == '$destination from $start') return '$destination $from';
+  if (title == 'Towards $destination from $start') return 'Verso $destination $from';
+  return title;
 }
+
+/// A tour card's heading: the [destination], or `Towards <destination>` for a tour that doesn't
+/// reach it ([reaches] false), never as if it reached the summit.
+String tourCardTitle(String destination, {required bool reaches, required bool italian}) =>
+    reaches ? destination : '${italian ? 'Verso' : 'Towards'} $destination';
 
 /// Human-readable surface/grade from a route; retain official CAI/SAC codes.
 String routeGradeLabel(String? code, {required bool italian}) {
