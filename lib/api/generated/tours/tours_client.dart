@@ -39,6 +39,10 @@ class ToursClient {
 
     /// At most this many tours, 1–10 (default 6).
     int? limit,
+
+    /// When no tour reaches the place: `true` lists the tours that come closest to it instead
+    /// (network points within 3 km), each with `approach_m` and `approach`; otherwise none.
+    bool? closest,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "GET",
@@ -50,14 +54,19 @@ class ToursClient {
     final response = await _transport.request<dynamic>(
       "/api/places/v1/tours",
       options: _options,
-      queryParameters: <String, Object?>{"to": to, if (limit != null) "limit": limit},
+      queryParameters: <String, Object?>{
+        "to": to,
+        if (limit != null) "limit": limit,
+        if (closest != null) "closest": closest,
+      },
       cancelToken: cancelToken,
     );
     return models.ToursAnswer.fromJson(response.data as Map<String, Object?>);
   }
 
   /// `GET /v1/tours/detail?to=&from=`: everything a tour's detail card shows, only numbers and data
-  /// (no generated text). The summary of the list plus [`track_card`].
+  /// (no generated text). The summary of the list plus [`track_card`]. Also for the tours coming
+  /// closest to a place no tour reaches.
   Future<models.TourDetailAnswer> tourDetail({
     Map<String, Object?> extra = const {
       "openapi.servers": [

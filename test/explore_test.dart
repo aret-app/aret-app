@@ -38,7 +38,7 @@ void main() {
     await explore.loadTours();
     final tours = state().tours!.value!.tours;
     expect(tours, hasLength(3));
-    expect(api.requests.last.uri.queryParameters, {'to': 'node/3140315349'});
+    expect(api.requests.last.uri.queryParameters, {'to': 'node/3140315349', 'closest': 'true'});
 
     await explore.openTour(tours.first);
     expect(api.requests.last.uri.queryParameters, {
