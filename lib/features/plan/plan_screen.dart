@@ -29,9 +29,18 @@ import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
 
-/// How a planned route is kept with its recording: by [planRef] of the points asked for, so
-/// Resume offers only this plan's unfinished recording.
-RecordingRoute planRecording(PlannedRoute route) => (kind: 'plan', ref: planRef(route.points));
+/// How a planned route is kept with its recording: by [planRef] of the points asked for, or of
+/// the walked [trace] it follows (Ripeti: two loops from one car park share their ends), so Resume
+/// offers only this plan's unfinished recording.
+RecordingRoute planRecording(PlannedRoute route, {List<LatLng>? trace}) => (
+  kind: 'plan',
+  ref: planRef(switch (trace) {
+    final trace? => [
+      for (final p in trace) [p.longitude, p.latitude],
+    ],
+    null => route.points,
+  }),
+);
 
 /// A short id for a plan, the same for the same [points] (`[lon, lat]`, rounded to ~1 m): 12 hex
 /// digits from two polynomial hashes modulo primes below 2^31, exact on the web too.
@@ -135,7 +144,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             null => null,
           },
           recordingRoute: switch (planned.route?.value) {
-            final value? => planRecording(value.route),
+            final value? => planRecording(value.route, trace: planned.trace),
             null => null,
           },
           onReady: (layers) {
@@ -407,7 +416,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                   onGpx: () => _gpx(context, ref, title),
                   action: StartRecordingButton(
                     lines: RouteView.fromPlan(value.route, title: title).lines,
-                    route: planRecording(value.route),
+                    route: planRecording(value.route, trace: state.trace),
                     title: title,
                     loop: state.roundTrip,
                   ),
@@ -420,7 +429,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       ),
                     ),
                     route: RouteView.fromPlan(value.route, title: title),
-                    recordingRoute: planRecording(value.route),
+                    recordingRoute: planRecording(value.route, trace: state.trace),
                     onMarks: (marks) => _layers?.showWeather(marks),
                     onRadar: () {
                       if (!ref.read(mapLayersProvider).radar) {

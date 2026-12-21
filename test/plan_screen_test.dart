@@ -1,3 +1,4 @@
+import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/plan/plan_screen.dart';
@@ -15,6 +16,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'support/fake_api.dart';
 
 void main() {
+  test('a plan along a hike is kept by its trace: two loops from one car park, two slots', () {
+    final route = PlanAnswer.fromJson(fixture('plan_answer')).route;
+    const parking = LatLng(44.052598, 10.342544);
+    const east = [parking, LatLng(44.0526, 10.35), LatLng(44.06, 10.35), parking];
+    const west = [parking, LatLng(44.0526, 10.33), LatLng(44.06, 10.33), parking];
+    final ref = planRecording(route, trace: east);
+    expect(ref.kind, 'plan');
+    expect(planRecording(route, trace: west).ref, isNot(ref.ref));
+    expect(planRecording(route, trace: [...east]), ref, reason: 'the same hike again');
+    expect(ref.ref, isNot(planRecording(route).ref), reason: 'not the plan of its ends');
+    expect(planRecording(route).ref, planRef(route.points));
+  });
+
   testWidgets('a routing failure is visible even with the planner sheet collapsed', (tester) async {
     // Use MapLibre's desktop placeholder instead of a native map.
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
