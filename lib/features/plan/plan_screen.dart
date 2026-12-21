@@ -178,7 +178,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             Text(context.words('Plan', 'Pianifica'), style: Minimal.title),
             const SizedBox(height: 6),
             Text(
-              context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
+              planned.trace != null
+                  ? context.words(
+                      'Route from your hike. Change the points to plan another way.',
+                      'Percorso dalla tua escursione. Cambia i punti per pianificarne un altro.',
+                    )
+                  : context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
               style: Minimal.note(context),
             ),
             const SizedBox(height: 16),
@@ -393,7 +398,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 RouteCard(
                   route: RouteView.fromPlan(value.route, title: title),
                   credit: routeCredit(value.data, italian: context.italian),
-                  subtitle: state.roundTrip
+                  subtitle: state.trace != null
+                      ? context.words('Route from your hike', 'Percorso dalla tua escursione')
+                      : state.roundTrip
                       ? context.words('Round trip', 'Andata e ritorno')
                       : context.words('One way', 'Sola andata'),
                   onMark: (spot) => _layers?.mark(spot),
@@ -405,8 +412,13 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                     loop: state.roundTrip,
                   ),
                   weather: RainAlongTheWay(
-                    // A new route starts a new check
-                    key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
+                    // A new route starts a new check (two traces may share their ends)
+                    key: ValueKey(
+                      Object.hash(
+                        Object.hashAll(value.route.points.expand((p) => p)),
+                        value.route.lengthM,
+                      ),
+                    ),
                     route: RouteView.fromPlan(value.route, title: title),
                     recordingRoute: planRecording(value.route),
                     onMarks: (marks) => _layers?.showWeather(marks),

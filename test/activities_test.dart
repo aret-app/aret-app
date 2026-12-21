@@ -4,6 +4,7 @@
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/explore.dart';
+import 'package:aret/features/map/route_flow.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/hike_stats.dart';
@@ -108,6 +109,7 @@ void main() {
   List<MethodCall> recorder({
     List<Map<String, Object?>> local = const [],
     Map<String, Object?> status = const {'recording': false, 'points': 0},
+    List<Map<String, Object?>>? points,
   }) {
     final calls = <MethodCall>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
@@ -119,7 +121,7 @@ void main() {
         case 'list':
           return local;
         case 'points':
-          return _withBreak.skip((call.arguments as Map)['from'] as int).toList();
+          return (points ?? _withBreak).skip((call.arguments as Map)['from'] as int).toList();
       }
       return null;
     });
@@ -500,10 +502,22 @@ void main() {
       expect(explore.place?.name, 'Pania della Croce');
     });
 
-    testWidgets('a free hike is planned again along its trace in Pianifica', (tester) async {
-      recorder(local: [_local('d', 'Escursione del 10 dic', _t0)]);
+    testWidgets('a free loop is planned again along its walked trace, not as a round trip', (
+      tester,
+    ) async {
+      // A 1 km square walked anticlockwise (east first), a fix every 5 m, ending 20 m from the start
+      final square = _trace([(0, 0), (0, 1000), (1000, 1000), (1000, 0), (20, 0)]);
+      final walked = [
+        for (final (i, p) in _densify(square, 5).indexed)
+          {
+            'lat': p.latitude,
+            'lon': p.longitude,
+            'time': _t0.add(Duration(seconds: 4 * i)).millisecondsSinceEpoch / 1000,
+          },
+      ];
+      recorder(local: [_local('d', 'Anello', _t0)], points: walked);
       final api = FakeApi({
-        '/api/places/v1/plan': (_) => (status: 200, body: fixture('plan_answer')),
+        '/api/places/v1/plan/trace': (_) => (status: 200, body: fixture('plan_answer')),
       });
       await pump(tester, const SizedBox(), api: api, router: router());
       await tester.ensureVisible(find.text('Repeat'));
@@ -511,53 +525,67 @@ void main() {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
       expect(find.text('Plan section'), findsOneWidget);
+      // One request: the walked trace, thinned, in the direction walked; no round trip
+      final request = api.requests.single;
+      expect(request.path, '/api/places/v1/plan/trace');
+      final body = jsonBody(request);
+      expect(body.keys, ['trace']);
+      final sent = [
+        for (final p in body['trace']! as List)
+          LatLng(((p as List)[1] as num).toDouble(), (p[0] as num).toDouble()),
+      ];
+      // 3.98 km: a point every 25 m
+      expect(sent.length, inInclusiveRange(155, 165));
+      expect(sent.first.latitude, closeTo(walked.first['lat']!, 1e-6));
+      expect(sent.last.latitude, closeTo(walked.last['lat']!, 1e-6));
+      expect(sent[2].longitude, greaterThan(10), reason: 'the way it was walked: east');
+      expect(sent[2].latitude, closeTo(44, 1e-6));
       final plan = container(tester).read(plannerProvider);
-      // 2 km one way: start, one point halfway, end
-      expect(plan.points, hasLength(3));
+      expect(plan.trace, hasLength(sent.length));
+      expect(plan.points, hasLength(2), reason: 'its start and end');
       expect(plan.roundTrip, isFalse);
-      expect(plan.points.first.position.latitude, closeTo(44, 1e-9));
-      expect(plan.points.last.position.latitude, closeTo(44 + 2000 / 111195, 1e-9));
       expect(plan.route?.value, isNotNull);
-      expect(jsonBody(api.requests.single)['points'], hasLength(3));
     });
   });
 
-  group('planner points along a trace', () {
-    test('a loop: the start, points along it, back as a round trip', () {
-      // A 1 km square walked anticlockwise, ending 50 m from the start
-      final loop = _trace([(0, 0), (0, 1000), (1000, 1000), (1000, 0), (50, 0)]);
-      final plan = planPointsAlong(loop);
-      expect(plan.roundTrip, isTrue);
-      // 3.95 km: a point every ~1 km, the end left out
-      expect(plan.points, hasLength(4));
-      expect(plan.points.first, loop.first);
-      expect(plan.points[1].longitude, greaterThan(10), reason: 'the way it was walked: east');
-      expect(plan.points[1].latitude, closeTo(44, 1e-6));
+  group('a trace thinned for the planner', () {
+    test('a point about every 25 m, the first and last kept', () {
+      // 1 km north with a fix every metre, then 10 m more
+      final line = _densify(_trace([(0, 0), (1010, 0)]), 1);
+      final thinned = simplifyTrace(line);
+      expect(thinned.first, line.first);
+      expect(thinned.last, line.last);
+      expect(thinned, hasLength(42), reason: '40 every 25 m, the start, the end 10 m after');
+      for (final (a, b) in [
+        for (var i = 1; i < thinned.length - 1; i++) (thinned[i - 1], thinned[i]),
+      ]) {
+        expect(metresBetween(a, b), closeTo(25, 1));
+      }
+      expect(simplifyTrace(line.take(2).toList()), line.take(2));
     });
 
-    test('one way: the start, points every ~1.25 km, the end', () {
-      final line = _trace([(0, 0), (3000, 0)]);
-      final plan = planPointsAlong(line);
-      expect(plan.roundTrip, isFalse);
-      expect(plan.points, hasLength(4));
-      expect(
-        [for (final p in plan.points) ((p.latitude - 44) * 111195).round()],
-        [0, 1000, 2000, 3000],
-      );
-      expect(plan.points.last, line.last);
-    });
-
-    test('at most the planner\'s points, however long; a short loop gets a turning point', () {
-      final long = _trace([(0, 0), (30000, 0)]);
-      expect(planPointsAlong(long).points, hasLength(maxPlanPoints));
-      final longLoop = _trace([(0, 0), (15000, 0), (15000, 100), (100, 100)]);
-      expect(planPointsAlong(longLoop).points, hasLength(maxPlanPoints));
-      expect(planPointsAlong(longLoop).roundTrip, isTrue);
-      final shortLoop = _trace([(0, 0), (300, 0), (300, 300), (20, 0)]);
-      expect(planPointsAlong(shortLoop).points, hasLength(2));
+    test('at most the planner\'s points, however long', () {
+      // 150 km with a fix every 10 m
+      final long = _densify(_trace([(0, 0), (150000, 0)]), 10);
+      final thinned = simplifyTrace(long);
+      expect(thinned.length, lessThanOrEqualTo(maxTracePoints));
+      expect(thinned.length, greaterThan(maxTracePoints - 10));
+      expect(thinned.first, long.first);
+      expect(thinned.last, long.last);
     });
   });
 }
+
+/// [line] with a point every [stepM] metres or so along each of its segments.
+List<LatLng> _densify(List<LatLng> line, double stepM) => [
+  line.first,
+  for (var i = 1; i < line.length; i++)
+    for (var j = 1, n = (metresBetween(line[i - 1], line[i]) / stepM).ceil(); j <= n; j++)
+      LatLng(
+        line[i - 1].latitude + (line[i].latitude - line[i - 1].latitude) * j / n,
+        line[i - 1].longitude + (line[i].longitude - line[i - 1].longitude) * j / n,
+      ),
+];
 
 void _noMark(LatLng? _) {}
 
