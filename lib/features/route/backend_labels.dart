@@ -1,6 +1,8 @@
 /// User-facing labels for structured places and routes from ARET and its map tiles.
 library;
 
+import 'format.dart';
+
 /// The code is used for icons and logic; only its display label is translated.
 String placeKindLabel(String kind, {required bool italian}) {
   final (en, it) = switch (kind) {
@@ -16,6 +18,20 @@ String placeKindLabel(String kind, {required bool italian}) {
     _ => ('Place', 'Luogo'),
   };
   return italian ? it : en;
+}
+
+/// How close a tour that doesn't reach a place comes to it: "passes 650 m from the summit",
+/// "passa a 1,2 km dal rifugio". [kind] is the place's (`peak`, `pass`, `hut`…).
+String approachLabel(num metres, String kind, {required bool italian}) {
+  final distance = metres < 1000 ? '${metres.round()} m' : km(metres, italian: italian);
+  final (en, it) = switch (kind) {
+    'peak' => ('the summit', 'dalla vetta'),
+    'pass' || 'saddle' => ('the pass', 'dal passo'),
+    'hut' || 'alpine_hut' || 'wilderness_hut' || 'shelter' => ('the hut', 'dal rifugio'),
+    'settlement' || 'village' => ('the village', 'dal paese'),
+    _ => ('the place', 'dal luogo'),
+  };
+  return italian ? 'passa a $distance $it' : 'passes $distance from $en';
 }
 
 /// Replace only the generated descriptor on parking entries, not the toponym.

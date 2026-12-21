@@ -39,6 +39,16 @@ import 'prebuilt_route.dart';
 import 'route_flow.dart';
 import 'route_layers.dart';
 
+/// While a tour that doesn't reach the selected place is open: the place, its name and the tour's
+/// closest point to it, so the place stays marked on the map. Null otherwise.
+({LatLng place, String name, LatLng approach})? nearTourTarget(ExploreState state) {
+  final place = state.place;
+  final approach = state.tour?.value?.tour.approach;
+  if (place == null || approach == null) return null;
+  LatLng at(List<num> p) => LatLng(p[1].toDouble(), p[0].toDouble());
+  return (place: at(place.position), name: place.name ?? '', approach: at(approach.position));
+}
+
 /// The map section.
 class MapScreen extends ConsumerStatefulWidget {
   const MapScreen({super.key});
@@ -80,6 +90,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final place = state.place;
     // The place itself is a plain dot; numbers are for places along a route
     await layers.mark(state.tour == null && place != null ? _at(place.position) : null);
+    // A tour that doesn't reach the place keeps the place, named, in view
+    await layers.showTarget(nearTourTarget(state));
     final tour = state.tour?.value?.tour;
     final tours = state.tours?.value?.tours;
     // The rain panel draws its marks for an open tour; nothing else has them
@@ -181,7 +193,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               onMark: (spot) => _layers?.mark(spot),
               onWeather: (marks) => _layers?.showWeather(marks),
             ),
-            ExploreState(:final tours?) => _ToursPanel(place: state.place!, tours: tours),
+            ExploreState(:final tours?) => ToursPanel(place: state.place!, tours: tours),
             _ => _PlacePanel(place: state.place!),
           };
     return PopScope(
@@ -393,17 +405,23 @@ class _PlacePanel extends ConsumerWidget {
   }
 }
 
-/// The tours to a place, each in its colour on the map.
-class _ToursPanel extends ConsumerWidget {
-  const _ToursPanel({required this.place, required this.tours});
+/// The tours to a place, each in its colour on the map; if none reaches it, those coming closest
+/// (each with how close), else the nearest routes.
+class ToursPanel extends ConsumerWidget {
+  /// The tours to [place].
+  const ToursPanel({super.key, required this.place, required this.tours});
 
+  /// The place selected.
   final PlaceHit place;
+
+  /// The answer, once loaded.
   final AsyncValue<ToursAnswer> tours;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final explore = ref.read(exploreProvider.notifier);
+    final closest = tours.value?.reaches == false;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -416,10 +434,12 @@ class _ToursPanel extends ConsumerWidget {
             ),
             Expanded(
               child: Text(
-                context.words(
-                  'Tours to ${place.name ?? place.id}',
-                  'Escursioni verso ${place.name ?? place.id}',
-                ),
+                closest && tours.value!.tours.isNotEmpty
+                    ? context.words('Closest tours', 'Escursioni più vicine')
+                    : context.words(
+                        'Tours to ${place.name ?? place.id}',
+                        'Escursioni verso ${place.name ?? place.id}',
+                      ),
                 style: Minimal.heading,
               ),
             ),
@@ -516,6 +536,11 @@ class _ToursPanel extends ConsumerWidget {
                             ].join(' · '),
                             style: Minimal.note(context),
                           ),
+                          if (tour.approachM case final metres?)
+                            Text(
+                              approachLabel(metres, place.kind, italian: context.italian),
+                              style: Minimal.note(context),
+                            ),
                         ],
                       ),
                     ),
@@ -625,6 +650,8 @@ class _TourPanel extends ConsumerWidget {
               value.tour.shape == TourShape.loop
                   ? context.words('loop', 'anello')
                   : context.words('out & back', 'andata e ritorno'),
+              if (value.tour.approachM case final metres?)
+                approachLabel(metres, value.place.kind, italian: context.italian),
             ].join(' · '),
             credit: routeCredit(value.data, italian: context.italian),
             onMark: onMark,

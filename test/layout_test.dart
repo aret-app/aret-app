@@ -7,6 +7,7 @@ import 'package:aret/app/app.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
+import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
@@ -19,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'near_tours_test.dart' show nearToursAnswer, pania;
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
@@ -206,6 +208,28 @@ void main() {
     await tester.ensureVisible(find.text('Profile and stops'));
     await tester.tap(find.text('Profile and stops'));
     await tester.pumpAndSettle();
+  });
+
+  atEverySize('the tours coming closest to a place, in the panel', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [dioProvider.overrideWithValue(FakeApi({}).dio())],
+        child: MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: ToursPanel(
+                place: pania,
+                tours: AsyncData(ToursAnswer.fromJson(nearToursAnswer())),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('passes 650 m from the summit'), findsOneWidget);
   });
 
   atEverySize('the rain panel and its details', (tester) async {

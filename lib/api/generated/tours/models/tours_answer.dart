@@ -10,6 +10,10 @@ class ToursAnswer {
     /// The place.
     required this.place,
 
+    /// `true`: the tours reach the place. `false`: none does; `tours` are then the ones coming
+    /// closest to it if asked with `closest=true` (each with `approach_m`), else empty.
+    required this.reaches,
+
     /// Quickest first.
     required this.tours,
 
@@ -20,6 +24,7 @@ class ToursAnswer {
 
   factory ToursAnswer.fromJson(Map<String, Object?> json) => ToursAnswer(
     place: TargetPlace.fromJson(json["place"] as Map<String, Object?>),
+    reaches: json["reaches"] as bool,
     tours: (json["tours"] as List<Object?>)
         .map((item) => TourSummary.fromJson(item as Map<String, Object?>))
         .toList(),
@@ -33,13 +38,17 @@ class ToursAnswer {
   /// The place.
   final TargetPlace place;
 
+  /// `true`: the tours reach the place. `false`: none does; `tours` are then the ones coming
+  /// closest to it if asked with `closest=true` (each with `approach_m`), else empty.
+  final bool reaches;
+
   /// Quickest first.
   final List<TourSummary> tours;
 
   /// Credits.
   final DataInfo data;
 
-  static const _knownKeys = <String>{"place", "tours", "data"};
+  static const _knownKeys = <String>{"place", "reaches", "tours", "data"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -47,6 +56,7 @@ class ToursAnswer {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "place": this.place.toJson(),
+    "reaches": this.reaches,
     "tours": this.tours.map((item) => item.toJson()).toList(),
     "data": this.data.toJson(),
   };

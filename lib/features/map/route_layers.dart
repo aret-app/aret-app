@@ -45,6 +45,7 @@ class RouteLayers {
   static const _places = 'aret-places';
   static const _points = 'aret-points';
   static const _mark = 'aret-mark';
+  static const _target = 'aret-target';
   static const _flow = 'aret-flow';
   static const _recording = 'aret-recording';
   static const _breaks = 'aret-breaks';
@@ -60,7 +61,17 @@ class RouteLayers {
   Future<void> install() async {
     if (_installed) return;
     _installed = true;
-    for (final source in [_lines, _recording, _breaks, _flow, _places, _points, _weather, _mark]) {
+    for (final source in [
+      _lines,
+      _recording,
+      _breaks,
+      _flow,
+      _places,
+      _points,
+      _weather,
+      _target,
+      _mark,
+    ]) {
       await map.addGeoJsonSource(source, _empty);
     }
     await map.addLineLayer(
@@ -174,6 +185,34 @@ class RouteLayers {
         textFont: _font,
         textSize: 12,
         textColor: ['get', 'color'],
+        textHaloColor: '#ffffff',
+        textHaloWidth: 1.5,
+        textAnchor: 'top',
+        textRadialOffset: 0.9,
+        textAllowOverlap: true,
+      ),
+      enableInteraction: false,
+    );
+    // A place the open tour doesn't reach, named, and where the tour comes closest to it
+    await map.addCircleLayer(
+      _target,
+      _target,
+      const CircleLayerProperties(
+        circleRadius: ['get', 'radius'],
+        circleColor: ['get', 'color'],
+        circleStrokeColor: '#ffffff',
+        circleStrokeWidth: 2,
+      ),
+      enableInteraction: false,
+    );
+    await map.addSymbolLayer(
+      _target,
+      '$_target-labels',
+      const SymbolLayerProperties(
+        textField: ['get', 'label'],
+        textFont: _font,
+        textSize: 12,
+        textColor: '#222222',
         textHaloColor: '#ffffff',
         textHaloWidth: 1.5,
         textAnchor: 'top',
@@ -344,6 +383,29 @@ class RouteLayers {
     });
   }
 
+  /// A place the open tour doesn't reach, with its [name], and the tour's closest point to it
+  /// ([approach]); null to hide them.
+  Future<void> showTarget(({LatLng place, String name, LatLng approach})? target) async {
+    if (!_installed) return;
+    Map<String, dynamic> point(LatLng at, Map<String, Object> properties) => {
+      'type': 'Feature',
+      'properties': properties,
+      'geometry': {
+        'type': 'Point',
+        'coordinates': [at.longitude, at.latitude],
+      },
+    };
+    await map.setGeoJsonSource(_target, {
+      'type': 'FeatureCollection',
+      'features': [
+        if (target != null) ...[
+          point(target.approach, {'radius': 6, 'color': routeColor, 'label': ''}),
+          point(target.place, {'radius': 8, 'color': '#222222', 'label': target.name}),
+        ],
+      ],
+    });
+  }
+
   /// Marks one spot (e.g. under the chart's cursor), or clears it.
   Future<void> mark(LatLng? spot) async {
     if (!_installed) return;
@@ -473,7 +535,7 @@ class RouteLayers {
 
   /// Clears everything Aret drew.
   Future<void> clear() async {
-    for (final source in [_lines, _flow, _places, _points, _weather, _mark]) {
+    for (final source in [_lines, _flow, _places, _points, _weather, _target, _mark]) {
       if (_installed) await map.setGeoJsonSource(source, _empty);
     }
   }

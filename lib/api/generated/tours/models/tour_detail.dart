@@ -54,6 +54,11 @@ class TourDetail {
     /// The walked lines (one for out-and-back, two for a loop).
     required this.geometry,
 
+    /// Only for a tour that doesn't reach the place (`reaches: false`): straight-line metres from
+    /// its closest point to the place. No claim that the place can be seen from there.
+    this.approachM,
+    this.approach,
+
     /// The difficulty stretch by stretch, back to back.
     required this.difficulties,
 
@@ -91,6 +96,12 @@ class TourDetail {
     difficulty: json["difficulty"] as String,
     eleMax: json["ele_max"] as num,
     geometry: MultiLineString.fromJson(json["geometry"] as Map<String, Object?>),
+    approachM: json.containsKey("approach_m") ? json["approach_m"] as num? : null,
+    approach: json.containsKey("approach")
+        ? json["approach"] == null
+              ? null
+              : PointOnTrack.fromJson(json["approach"] as Map<String, Object?>)
+        : null,
     difficulties: (json["difficulties"] as List<Object?>)
         .map((item) => GradedStretch.fromJson(item as Map<String, Object?>))
         .toList(),
@@ -163,6 +174,12 @@ class TourDetail {
   /// The walked lines (one for out-and-back, two for a loop).
   final MultiLineString geometry;
 
+  /// Only for a tour that doesn't reach the place (`reaches: false`): straight-line metres from
+  /// its closest point to the place. No claim that the place can be seen from there.
+  final num? approachM;
+
+  final PointOnTrack? approach;
+
   /// The difficulty stretch by stretch, back to back.
   final List<GradedStretch> difficulties;
 
@@ -200,6 +217,8 @@ class TourDetail {
     "difficulty",
     "ele_max",
     "geometry",
+    "approach_m",
+    "approach",
     "difficulties",
     "profile",
     "climbs",
@@ -229,6 +248,8 @@ class TourDetail {
     "difficulty": this.difficulty,
     "ele_max": this.eleMax,
     "geometry": this.geometry.toJson(),
+    if (this.approachM != null) "approach_m": this.approachM,
+    if (this.approach != null) "approach": this.approach?.toJson(),
     "difficulties": this.difficulties.map((item) => item.toJson()).toList(),
     "profile": this.profile.toJson(),
     "climbs": this.climbs.map((item) => item.toJson()).toList(),
