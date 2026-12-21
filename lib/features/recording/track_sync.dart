@@ -80,6 +80,9 @@ class TrackSync {
   static String _uploadedKey(String id) => 'recording.uploaded.$id';
   static String _closedKey(String id) => 'recording.closed.$id';
 
+  /// Where a recording's new name waits for the server.
+  static String titleKey(String id) => 'recording.title.$id';
+
   /// How many of recording [id]'s fixes (from the first) the server acknowledged.
   int uploaded(String id) => _prefs.getInt(_uploadedKey(id)) ?? 0;
 
@@ -110,7 +113,10 @@ class TrackSync {
     var sent = false;
     for (final recording in queue) {
       if (!_consented) break;
-      if (_failed.containsKey(recording.id) || closed(recording.id) == true) continue;
+      if (_failed.containsKey(recording.id) ||
+          (closed(recording.id) == true && _prefs.getString(titleKey(recording.id)) == null)) {
+        continue;
+      }
       try {
         if (await _upload(tracks, recording)) sent = true;
       } on DioException catch (error) {
@@ -132,8 +138,28 @@ class TrackSync {
     return sent;
   }
 
-  /// Sends [recording]'s fixes not acknowledged yet, then, once stopped, its completed flag.
+  /// Sends [recording]'s fixes not acknowledged yet, then, once stopped, its completed flag, then
+  /// the name the hiker gave it, if any is waiting.
   Future<bool> _upload(TracksClient tracks, SyncSource recording) async {
+    final id = recording.id;
+    // Completed on the server: only a new name can still go
+    final sent = closed(id) == true ? false : await _uploadPoints(tracks, recording);
+    final title = _prefs.getString(titleKey(id));
+    if (title != null && _consented && (uploaded(id) > 0 || closed(id) != null)) {
+      // The PATCH needs the flag too: the one the server already has
+      await tracks.updateTrack(
+        id: id,
+        body: TrackUpdate(completed: closed(id) ?? false, title: title),
+      );
+      _backoff = null;
+      // Renamed again meanwhile: the newer name goes on the next run
+      if (_prefs.getString(titleKey(id)) == title) await _prefs.remove(titleKey(id));
+      onChange();
+    }
+    return sent;
+  }
+
+  Future<bool> _uploadPoints(TracksClient tracks, SyncSource recording) async {
     final id = recording.id;
     final fixes = await readFixes(id);
     // No fix, no track on the server: nothing to send, not even the flag
@@ -277,6 +303,15 @@ class TrackSyncer extends Notifier<int> {
       if (running.id case final id? when running.recording)
         (id: id, title: running.title, route: running.route, completed: null),
     ];
+  }
+
+  /// Names recording [id] [title] on the phone and, with the hiker's consent, on the account with
+  /// the next upload (started now). Throws when the phone could not save it.
+  Future<void> rename(String id, String title) async {
+    await renameRecording(id, title);
+    ref.invalidate(localRecordingsProvider);
+    await ref.read(sharedPreferencesProvider).setString(TrackSync.titleKey(id), title);
+    await sync();
   }
 
   /// Uploads what is pending; a call during a run makes it run once more afterwards.

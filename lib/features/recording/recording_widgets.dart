@@ -21,6 +21,7 @@ import 'free_recording.dart';
 import 'hike_stats.dart';
 import 'position.dart';
 import 'sync_consent.dart';
+import 'track_sync.dart';
 
 String _errorMessage(BuildContext context, String? code) => switch (code) {
   'permission' => context.words(
@@ -113,6 +114,102 @@ Future<bool?> askCompleted(BuildContext context, {required bool suggested}) => s
   },
 );
 
+/// The longest name the account keeps for a hike, in characters (tracks-svc `MAX_TITLE_CHARS`).
+const maxHikeNameChars = 200;
+
+/// Why [name] can't name a hike, or null when it can: the server trims it and takes up to
+/// [maxHikeNameChars] characters; an empty name would leave the hike without one.
+String? hikeNameProblem(String name, {required bool italian}) {
+  final trimmed = name.trim();
+  if (trimmed.isEmpty) return italian ? 'Scrivi un nome.' : 'Enter a name.';
+  if (trimmed.runes.length > maxHikeNameChars) {
+    return italian
+        ? 'Al massimo $maxHikeNameChars caratteri.'
+        : '$maxHikeNameChars characters at most.';
+  }
+  return null;
+}
+
+/// Asks for a hike's name, starting from [current]: Save keeps it as it is in one tap. The trimmed
+/// name, or null when the hiker closed the dialog (or cancelled, when [cancel] offers it).
+Future<String?> askHikeName(BuildContext context, String current, {bool cancel = true}) =>
+    showDialog<String>(
+      context: context,
+      builder: (_) => _HikeNameDialog(current: current, cancel: cancel),
+    );
+
+class _HikeNameDialog extends StatefulWidget {
+  const _HikeNameDialog({required this.current, required this.cancel});
+
+  final String current;
+  final bool cancel;
+
+  @override
+  State<_HikeNameDialog> createState() => _HikeNameDialogState();
+}
+
+class _HikeNameDialogState extends State<_HikeNameDialog> {
+  late final _name = TextEditingController(text: widget.current);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final problem = hikeNameProblem(_name.text, italian: context.italian);
+    void save() {
+      if (problem == null) Navigator.pop(context, _name.text.trim());
+    }
+
+    return AlertDialog(
+      // Large text on a small phone
+      scrollable: true,
+      title: Text(context.words('Name this hike', 'Nome dell’escursione')),
+      content: TextField(
+        controller: _name,
+        autofocus: true,
+        maxLines: null,
+        textCapitalization: TextCapitalization.sentences,
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(errorText: problem),
+        onChanged: (_) => setState(() {}),
+        onSubmitted: (_) => save(),
+      ),
+      actions: [
+        if (widget.cancel)
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(context.words('Cancel', 'Annulla')),
+          ),
+        FilledButton(
+          onPressed: problem == null ? save : null,
+          child: Text(context.words('Save', 'Salva')),
+        ),
+      ],
+    );
+  }
+}
+
+/// Names recording [id] [title] on the phone (and on the account with the next silent upload,
+/// if the hiker allowed it); tells the hiker when the phone could not save it.
+Future<void> renameRecordingAndTell(
+  BuildContext context,
+  WidgetRef ref,
+  String id,
+  String title,
+) async {
+  try {
+    await ref.read(trackSyncProvider.notifier).rename(id, title);
+  } on PlatformException catch (error) {
+    if (context.mounted) _tell(context, _errorMessage(context, error.code));
+  } on MissingPluginException {
+    if (context.mounted) _tell(context, _errorMessage(context, null));
+  }
+}
+
 /// Starts (or resumes) the native recorder and tells the hiker when it fails.
 Future<void> _start(
   BuildContext context,
@@ -129,7 +226,8 @@ Future<void> _start(
 }
 
 /// Asks whether the hike is completed (suggesting yes near the route's end, and for a free
-/// recording, which has no end to reach), stops the recorder and tells the hiker what happened.
+/// recording, which has no end to reach); a completed hike can be named (its current title
+/// offered). Then stops the recorder and tells the hiker what happened.
 Future<void> _stop(BuildContext context, WidgetRef ref) async {
   final status = ref.read(recordingProvider);
   final completed = await askCompleted(
@@ -139,6 +237,15 @@ Future<void> _stop(BuildContext context, WidgetRef ref) async {
         suggestCompleted(ref.read(userPositionProvider), status.end, reachM: startReachM),
   );
   if (completed == null || !context.mounted) return;
+  // Without points the recording is dropped at stop: nothing to name
+  if (status.id case final id? when completed && status.points > 0) {
+    final current = status.title ?? freeRecordingTitle(DateTime.now(), italian: context.italian);
+    final name = await askHikeName(context, current, cancel: false);
+    if (!context.mounted) return;
+    // Named before stopping: the upload at stop already carries the name
+    if (name != null && name != current) await renameRecordingAndTell(context, ref, id, name);
+    if (!context.mounted) return;
+  }
   try {
     final saved = await ref.read(recordingProvider.notifier).stop(completed: completed);
     if (!context.mounted) return;

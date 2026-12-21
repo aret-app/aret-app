@@ -223,6 +223,40 @@ void main() {
     expect(api.requests, hasLength(4));
   });
 
+  test('a new name goes up once the track is there, completed or not, only with consent', () async {
+    fixes['done'] = _hike(3);
+    fixes['new'] = _hike(3);
+    final api = FakeApi({
+      '/api/tracks/v1/tracks/done': (_) => _summary('done'),
+      '/api/tracks/v1/tracks/new/points': (_) => _summary('new'),
+      '/api/tracks/v1/tracks/new': (_) => _summary('new'),
+    });
+    await consent(false);
+    // Uploaded and completed earlier, renamed since; and one never uploaded, renamed
+    await prefs.setInt('recording.uploaded.done', 3);
+    await prefs.setBool('recording.closed.done', true);
+    await prefs.setString(TrackSync.titleKey('done'), 'Pania');
+    await prefs.setString(TrackSync.titleKey('new'), 'Procinto');
+    final queue = [_stopped('done', title: 'Pania'), _stopped('new', title: 'Procinto')];
+    await engine().run(AretApi(api.dio()).tracks, queue);
+    expect(api.requests, isEmpty, reason: 'sync off');
+    await prefs.setBool('recording.sync', true);
+    final sync = engine();
+    await sync.run(AretApi(api.dio()).tracks, queue);
+    expect(api.requests.map(path), [
+      'PATCH /api/tracks/v1/tracks/done',
+      'POST /api/tracks/v1/tracks/new/points',
+      'PATCH /api/tracks/v1/tracks/new',
+      'PATCH /api/tracks/v1/tracks/new',
+    ]);
+    expect(jsonBody(api.requests.first), {'completed': true, 'title': 'Pania'});
+    expect(jsonBody(api.requests.last), {'completed': true, 'title': 'Procinto'});
+    expect(prefs.getString(TrackSync.titleKey('done')), isNull);
+    // Sent once
+    await sync.run(AretApi(api.dio()).tracks, queue);
+    expect(api.requests, hasLength(4));
+  });
+
   test('nothing is sent without consent', () async {
     fixes['a'] = _hike(3);
     for (final answer in [false, null]) {

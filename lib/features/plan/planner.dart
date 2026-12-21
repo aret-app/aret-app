@@ -114,6 +114,11 @@ class Planner extends Notifier<PlannerState> {
     return _change(state._with(points: points));
   }
 
+  /// Replaces the plan with [points] (at most [maxPlanPoints]), back to the start if [roundTrip],
+  /// any difficulty, and plans it.
+  Future<void> load(List<PlanPoint> points, {required bool roundTrip}) =>
+      _change(PlannerState(points: points.take(maxPlanPoints).toList(), roundTrip: roundTrip));
+
   /// Back to the start, or not.
   Future<void> setRoundTrip(bool roundTrip) => _change(state._with(roundTrip: roundTrip));
 

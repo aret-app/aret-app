@@ -99,6 +99,8 @@ class _FakeRecorder {
         return 2;
       case 'list':
         return saved;
+      case 'rename':
+        return null;
       case 'points':
         return _fixesWithBreak.skip((call.arguments as Map)['from'] as int).toList();
       default:
@@ -199,6 +201,13 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
     await tester.tap(find.text('Yes, completed'));
     await tester.pumpAndSettle();
+    // Then its name, the current title offered: keeping it is one tap
+    expect(find.text('Name this hike'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Sentiero 42'), findsOneWidget);
+    expect(recorder.named('stop'), isEmpty);
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(recorder.named('rename'), isEmpty, reason: 'unchanged');
     expect(recorder.named('stop').single.arguments, {'completed': true});
     expect(find.text('Start'), findsOneWidget);
   });
@@ -215,6 +224,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('I’ll resume later'));
     await tester.pumpAndSettle();
+    expect(find.text('Name this hike'), findsNothing, reason: 'named once completed');
     expect(recorder.named('stop').single.arguments, {'completed': false});
     await tester.tap(find.text('Resume'));
     await tester.pumpAndSettle();
@@ -241,6 +251,8 @@ void main() {
     await tester.tap(find.text('Stop · 2 points'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Yes, completed'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
@@ -290,6 +302,31 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
     await tester.tap(find.text('Yes, completed'));
     await tester.pumpAndSettle();
+    // Named before it stops, so the upload at stop carries the name
+    final nameField = find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.byType(TextField),
+    );
+    expect(find.widgetWithText(TextField, title), findsOneWidget);
+    await tester.enterText(nameField, '   ');
+    await tester.pump();
+    expect(find.text('Enter a name.'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed,
+      isNull,
+    );
+    await tester.enterText(nameField, ' Anello del Procinto ');
+    await tester.pump();
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(recorder.named('rename').single.arguments, {
+      'id': 'run',
+      'title': 'Anello del Procinto',
+    });
+    expect(
+      recorder.calls.indexWhere((c) => c.method == 'rename'),
+      lessThan(recorder.calls.indexWhere((c) => c.method == 'stop')),
+    );
     expect(recorder.named('stop').single.arguments, {'completed': true});
     expect(find.byType(CurrentRecording), findsNothing, reason: 'the card closes');
     expect(find.text('Record'), findsOneWidget);

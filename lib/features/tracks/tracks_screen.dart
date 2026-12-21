@@ -2,6 +2,8 @@
 /// trace on the map with its numbers. Past hikes: no weather here (no radar).
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -22,6 +24,7 @@ import '../route/elevation_chart.dart';
 import '../route/format.dart';
 import '../route/steepness.dart';
 import '../weather/time_format.dart';
+import 'repeat.dart';
 import 'tracks.dart';
 
 String _title(BuildContext context, String? title, DateTime started) =>
@@ -55,8 +58,9 @@ class TracksScreen extends ConsumerWidget {
               children: [
                 Text(context.words('Tracks', 'Attività'), style: Minimal.title),
                 const SizedBox(height: 8),
-                if (running != null) _ActivityRow.running(id: running, title: status.title),
-                for (final activity in activities) _ActivityRow(activity),
+                if (running != null)
+                  ActivityCard.running(id: running, title: status.title, route: status.route),
+                for (final activity in activities) ActivityCard(activity),
                 if (running == null && activities.isEmpty && !loading)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -111,19 +115,32 @@ class TracksScreen extends ConsumerWidget {
   }
 }
 
-/// One hike in the list: when, its title, distance, time and climb, and whether it is still going
-/// or to be completed. A hike on this phone counts from its fixes; one only on the account, from
-/// the account's summary.
-class _ActivityRow extends ConsumerWidget {
-  const _ActivityRow(Activity this.activity) : id = null, title = null;
+/// What a hike followed, as a tag on its card: none for a free recording.
+String? _followedLabel(BuildContext context, RecordingRoute? route) => switch (route?.kind) {
+  'tour' => context.words('Tour', 'Escursione'),
+  'route' => context.words('Trail', 'Sentiero'),
+  'plan' => context.words('Plan', 'Piano'),
+  _ => null,
+};
 
-  const _ActivityRow.running({required String this.id, this.title}) : activity = null;
+/// One hike in the list, as a card the whole of which opens it: the shape of its trace, its title,
+/// day and start time, whether it is still going or to be completed, what it followed, and its
+/// distance, time (moving time when the points are on the phone) and climb. Numbers and data only.
+/// A hike on this phone counts from its fixes; one only on the account, from the account's summary
+/// (no points loaded there: no drawing).
+class ActivityCard extends ConsumerWidget {
+  const ActivityCard(Activity this.activity, {super.key}) : id = null, title = null, route = null;
+
+  /// The running recording [id], titled [title], following [route].
+  const ActivityCard.running({super.key, required String this.id, this.title, this.route})
+    : activity = null;
 
   final Activity? activity;
 
-  /// The running recording's id and title.
+  /// The running recording's id, title and route.
   final String? id;
   final String? title;
+  final RecordingRoute? route;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -135,14 +152,15 @@ class _ActivityRow extends ConsumerWidget {
         : const <RecordedFix>[];
     final remote = activity?.remote;
     final started = fixes.firstOrNull?.time ?? activity?.started ?? DateTime.now();
-    final ({double distance, Duration time, double ascent})? numbers = fixes.isNotEmpty
+    final ({double distance, Duration time, bool moving, double ascent})? numbers = fixes.isNotEmpty
         ? switch (HikeStats.of(fixes)) {
-            final s => (distance: s.distanceM, time: s.total, ascent: s.ascentM),
+            final s => (distance: s.distanceM, time: s.moving, moving: true, ascent: s.ascentM),
           }
         : remote != null
         ? (
             distance: remote.distanceM.toDouble(),
             time: remote.endedAt.difference(remote.startedAt),
+            moving: false,
             ascent: remote.ascentM.toDouble(),
           )
         : null;
@@ -151,33 +169,173 @@ class _ActivityRow extends ConsumerWidget {
         : activity.toComplete
         ? context.words('To complete', 'Da completare')
         : null;
+    final followed = _followedLabel(context, activity?.route ?? route);
+    final line = [for (final fix in fixes) fix.position];
     final scheme = Theme.of(context).colorScheme;
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(_title(context, activity?.title ?? title, started), style: Minimal.heading),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(dayAndClock(started, italian: italian)),
-          if (numbers != null)
-            Text(
-              [
-                km(numbers.distance, italian: italian),
-                hoursMinutes(numbers.time.inMinutes),
-                '↗ ${metresText(numbers.ascent)}',
-              ].join(' · '),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      // One button for screen readers: its texts and numbers make the label
+      child: MergeSemantics(
+        child: Semantics(
+          button: true,
+          child: Material(
+            color: scheme.surface,
+            clipBehavior: Clip.antiAlias,
+            shape: RoundedRectangleBorder(
+              side: BorderSide(color: scheme.outlineVariant),
+              borderRadius: BorderRadius.circular(16),
             ),
-          if (mark != null)
-            Text(
-              mark,
-              style: TextStyle(color: scheme.primary, fontWeight: FontWeight.w600),
+            child: InkWell(
+              onTap: () => context.go('/tracks/$id'),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (line.length >= 2) ...[
+                          // A picture of the numbers below: nothing for a screen reader to read
+                          ExcludeSemantics(child: TraceShape(line)),
+                          const SizedBox(width: 12),
+                        ],
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _title(context, activity?.title ?? title, started),
+                                style: Minimal.heading,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                dayAndClock(started, italian: italian),
+                                style: Minimal.note(context),
+                              ),
+                              if (mark != null || followed != null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Wrap(
+                                    spacing: 10,
+                                    runSpacing: 2,
+                                    children: [
+                                      if (mark != null)
+                                        Text(
+                                          mark,
+                                          style: Minimal.label.copyWith(color: scheme.primary),
+                                        ),
+                                      if (followed != null)
+                                        Text(followed, style: Minimal.note(context)),
+                                    ],
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (numbers != null) ...[
+                      const SizedBox(height: 10),
+                      MetricStrip(
+                        compact: true,
+                        items: [
+                          (
+                            km(numbers.distance, italian: italian),
+                            context.words('Distance', 'Distanza'),
+                          ),
+                          (
+                            hoursMinutes(numbers.time.inMinutes),
+                            numbers.moving
+                                ? context.words('Moving time', 'In movimento')
+                                : context.words('Time', 'Tempo'),
+                          ),
+                          ('↗ ${metresText(numbers.ascent)}', context.words('Ascent', 'Salita')),
+                        ],
+                      ),
+                    ],
+                  ],
+                ),
+              ),
             ),
-        ],
+          ),
+        ),
       ),
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => context.go('/tracks/$id'),
     );
   }
+}
+
+/// A hike's trace as a small drawing in the theme's colours: its shape, north up, no map; a dot
+/// where it started.
+class TraceShape extends StatelessWidget {
+  const TraceShape(this.line, {super.key, this.size = 56});
+
+  /// The trace, in walking order.
+  final List<LatLng> line;
+
+  /// Width and height, in logical pixels.
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return RepaintBoundary(
+      child: CustomPaint(
+        size: Size.square(size),
+        painter: _TracePainter(line, scheme.primary, scheme.surfaceContainerHighest),
+      ),
+    );
+  }
+}
+
+class _TracePainter extends CustomPainter {
+  _TracePainter(this.line, this.color, this.background);
+
+  final List<LatLng> line;
+  final Color color;
+  final Color background;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12)),
+      Paint()..color = background,
+    );
+    // Degrees of longitude shrink with latitude; a few hundred points draw the shape at this size
+    final across = math.cos(line.first.latitude * math.pi / 180);
+    final step = (line.length / 300).ceil();
+    final points = [
+      for (var i = 0; i < line.length; i += step)
+        Offset(line[i].longitude * across, -line[i].latitude),
+      Offset(line.last.longitude * across, -line.last.latitude),
+    ];
+    final bounds = points
+        .skip(1)
+        .fold(
+          Rect.fromPoints(points.first, points.first),
+          (box, p) => box.expandToInclude(Rect.fromPoints(p, p)),
+        );
+    const margin = 8.0;
+    final span = math.max(bounds.width, bounds.height);
+    final scale = span == 0 ? 0.0 : (size.shortestSide - 2 * margin) / span;
+    Offset place(Offset p) => size.center(Offset.zero) + (p - bounds.center) * scale;
+    final path = Path()..moveTo(place(points.first).dx, place(points.first).dy);
+    for (final p in points.skip(1)) {
+      path.lineTo(place(p).dx, place(p).dy);
+    }
+    final pen = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    canvas.drawPath(path, pen);
+    canvas.drawCircle(place(points.first), 3, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(_TracePainter old) =>
+      !identical(line, old.line) || color != old.color || background != old.background;
 }
 
 /// One hike: its trace on the map, fitted to it, and its numbers in the panel. The phone's copy
@@ -277,9 +435,10 @@ final hikeFixesProvider = Provider.autoDispose.family<AsyncValue<List<RecordedFi
   return ref.watch(trackDetailProvider(id)).whenData(trackFixes);
 });
 
-/// A hike's numbers beside or under its map: title and start, distance, total and moving time,
-/// breaks, climb and descent, highest and lowest point, average and top speed, and the elevation
-/// profile. On this phone also Resume (if stopped to finish later), GPX export and delete.
+/// A hike's numbers beside or under its map: title (renamed from here) and start, distance, total
+/// and moving time, breaks, climb and descent, highest and lowest point, average and top speed,
+/// and the elevation profile; Ripeti to walk it again. On this phone also Resume (if stopped to
+/// finish later), GPX export and delete.
 class TrackDetailPanel extends ConsumerWidget {
   const TrackDetailPanel({super.key, required this.id, required this.onMark});
 
@@ -301,6 +460,26 @@ class TrackDetailPanel extends ConsumerWidget {
     final remote = local == null && !running && !fixes.isLoading
         ? ref.watch(trackDetailProvider(id)).value
         : null;
+    final route = running ? status.route : local?.route ?? followed(remote?.route);
+    final trace = [for (final fix in fixes.value ?? const <RecordedFix>[]) fix.position];
+
+    // On the phone (sent to the account by the silent upload, if allowed), else on the account
+    Future<void> rename(String current) async {
+      final name = await askHikeName(context, current);
+      if (name == null || name == current || !context.mounted) return;
+      if (running || local != null) return renameRecordingAndTell(context, ref, id, name);
+      if (remote == null) return;
+      try {
+        await ref.read(tracksProvider.notifier).rename(id, name, completed: remote.completed);
+        ref.invalidate(trackDetailProvider(id));
+      } on Exception catch (error) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(describeApiError(error, italian: context.italian))));
+      }
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -328,10 +507,15 @@ class TrackDetailPanel extends ConsumerWidget {
                 ? context.words('To complete', 'Da completare')
                 : null,
             onMark: onMark,
+            onRename: rename,
           ),
           AsyncError(:final error) => Text(describeApiError(error, italian: italian)),
           _ => const LinearProgressIndicator(),
         },
+        if (!running && canRepeat(route, trace)) ...[
+          const SizedBox(height: 12),
+          _RepeatButton(route: route, trace: trace),
+        ],
         if (local != null) ...[
           const SizedBox(height: 12),
           Wrap(
@@ -362,6 +546,38 @@ class TrackDetailPanel extends ConsumerWidget {
   }
 }
 
+/// Ripeti: the hike as the next one (see `repeat.dart`); off while its tour or route loads.
+class _RepeatButton extends ConsumerStatefulWidget {
+  const _RepeatButton({required this.route, required this.trace});
+
+  final RecordingRoute? route;
+  final List<LatLng> trace;
+
+  @override
+  ConsumerState<_RepeatButton> createState() => _RepeatButtonState();
+}
+
+class _RepeatButtonState extends ConsumerState<_RepeatButton> {
+  bool _busy = false;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: FilledButton.icon(
+      style: Minimal.action(context),
+      onPressed: _busy
+          ? null
+          : () async {
+              setState(() => _busy = true);
+              await repeatHike(context, ref, route: widget.route, trace: widget.trace);
+              if (mounted) setState(() => _busy = false);
+            },
+      icon: const Icon(Icons.replay),
+      label: Text(context.words('Repeat', 'Ripeti')),
+    ),
+  );
+}
+
 /// The numbers and the profile.
 class _Numbers extends StatelessWidget {
   const _Numbers({
@@ -369,12 +585,16 @@ class _Numbers extends StatelessWidget {
     required this.title,
     required this.mark,
     required this.onMark,
+    required this.onRename,
   });
 
   final List<RecordedFix> fixes;
   final String title;
   final String? mark;
   final ValueChanged<LatLng?> onMark;
+
+  /// Asks for a new name, starting from the current [title].
+  final ValueChanged<String> onRename;
 
   @override
   Widget build(BuildContext context) {
@@ -404,7 +624,17 @@ class _Numbers extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: theme.textTheme.titleLarge),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
+            IconButton(
+              tooltip: context.words('Rename', 'Rinomina'),
+              onPressed: () => onRename(title),
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          ],
+        ),
         Text(dayAndClock(fixes.first.time, italian: italian)),
         if (mark case final mark?)
           Text(

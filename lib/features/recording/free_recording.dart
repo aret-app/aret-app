@@ -66,7 +66,7 @@ class LocalRecording {
   /// The route it follows; null for recordings made before routes were kept.
   final RecordingRoute? route;
 
-  /// The route's title when it started.
+  /// The route's title when it started, or the name the hiker gave it.
   final String? title;
 
   /// False when the hiker stopped it to resume later.
@@ -177,6 +177,10 @@ class RecordedFixes extends Notifier<List<RecordedFix>> {
 /// Fetches a GPX only for an explicit export action.
 Future<Uint8List> recordingGpx(String id) async =>
     (await _channel.invokeMethod<Uint8List>('gpx', id))!;
+
+/// Names recording [id] (the running one too) [title], on the phone only.
+Future<void> renameRecording(String id, String title) =>
+    _channel.invokeMethod<void>('rename', {'id': id, 'title': title});
 
 /// Permanently removes a local recording after confirmation in the UI.
 Future<void> deleteRecording(String id) => _channel.invokeMethod<void>('delete', id);

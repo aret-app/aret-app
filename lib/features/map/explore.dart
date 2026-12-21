@@ -79,6 +79,36 @@ class Explore extends Notifier<ExploreState> {
     state = ExploreState(place: place, tours: tours, tour: detail);
   }
 
+  /// Opens tour [id] (`<place id>~<start id>`) with its place, as Ripeti does for a hike that
+  /// followed it. Throws when the id is malformed or the detail can't be loaded.
+  Future<void> openTourById(String id) async {
+    if (id.split('~') case [final to, final from]) {
+      final detail = await _api.tours.tourDetail(to: to, from: from);
+      final place = detail.place;
+      state = ExploreState(
+        place: PlaceHit(
+          id: place.id,
+          kind: place.kind,
+          type: '',
+          name: place.name,
+          ele: place.ele,
+          position: place.position,
+          score: 0,
+        ),
+        tour: AsyncData(detail),
+      );
+      return;
+    }
+    throw FormatException('not a tour id', id);
+  }
+
+  /// Opens pre-built route [osmId], as Ripeti does for a hike that followed it. Throws when its
+  /// detail can't be loaded.
+  Future<void> openRouteById(int osmId) async {
+    final detail = await _api.routes.routeDetail(osmId: osmId);
+    state = ExploreState(route: PrebuiltRoute.fromDetail(detail.route));
+  }
+
   /// From a tour back to the list.
   void closeTour() => state = ExploreState(place: state.place, tours: state.tours);
 }
