@@ -46,7 +46,8 @@ String placeDisplayName(String name, String kind, {required bool italian, bool c
 }
 
 /// Keep authored titles and official names. The catalogue currently combines the
-/// destination and start with an English "from"; render that template locally.
+/// destination and start with an English "from" (`Towards <destination> from <start>` for a tour
+/// that doesn't reach it); render those templates locally.
 String catalogueTourTitle({
   required String title,
   required String? destination,
@@ -54,14 +55,17 @@ String catalogueTourTitle({
   required String startKind,
   required bool italian,
 }) {
-  if (!italian ||
-      destination == null ||
-      destination.isEmpty ||
-      title != '$destination from $start') {
-    return title;
-  }
-  return '$destination da ${placeDisplayName(start, startKind, italian: true)}';
+  if (!italian || destination == null || destination.isEmpty) return title;
+  final from = 'da ${placeDisplayName(start, startKind, italian: true)}';
+  if (title == '$destination from $start') return '$destination $from';
+  if (title == 'Towards $destination from $start') return 'Verso $destination $from';
+  return title;
 }
+
+/// A tour card's heading: the [destination], or `Towards <destination>` for a tour that doesn't
+/// reach it ([reaches] false), never as if it reached the summit.
+String tourCardTitle(String destination, {required bool reaches, required bool italian}) =>
+    reaches ? destination : '${italian ? 'Verso' : 'Towards'} $destination';
 
 /// Human-readable surface/grade from a route; retain official CAI/SAC codes.
 String routeGradeLabel(String? code, {required bool italian}) {

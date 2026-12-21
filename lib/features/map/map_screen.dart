@@ -638,7 +638,11 @@ class _TourPanel extends ConsumerWidget {
           AsyncData(:final value) => RouteCard(
             route: RouteView.fromTour(
               value.tour,
-              displayTitle: value.place.name ?? value.tour.title,
+              displayTitle: tourCardTitle(
+                value.place.name ?? value.tour.title,
+                reaches: value.tour.approachM == null,
+                italian: context.italian,
+              ),
             ),
             subtitle: [
               placeDisplayName(
@@ -666,7 +670,11 @@ class _TourPanel extends ConsumerWidget {
               key: ValueKey(value.tour.id),
               route: RouteView.fromTour(
                 value.tour,
-                displayTitle: value.place.name ?? value.tour.title,
+                displayTitle: tourCardTitle(
+                  value.place.name ?? value.tour.title,
+                  reaches: value.tour.approachM == null,
+                  italian: context.italian,
+                ),
               ),
               recordingRoute: (kind: 'tour', ref: value.tour.id),
               onMarks: onWeather,

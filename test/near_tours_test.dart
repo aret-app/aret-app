@@ -7,6 +7,7 @@ import 'package:aret/app/theme.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/route/backend_labels.dart';
+import 'package:aret/features/route/format.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -20,6 +21,18 @@ const _approach = {
   'position': [10.3232, 44.0366],
 };
 
+/// [tour] as the backend sends a tour that doesn't reach its place: titled "Towards…", with how
+/// close it comes.
+Map<String, Object?> _near(Object? tour, num metres) {
+  final fields = tour! as Map<String, Object?>;
+  return {
+    ...fields,
+    'title': 'Towards ${fields['title']}',
+    'approach_m': metres,
+    'approach': _approach,
+  };
+}
+
 /// The fixture's tours as if none reached the place: each passes 650, 750… m from it.
 Map<String, Object?> nearToursAnswer() {
   final answer = fixture('tours_answer');
@@ -28,7 +41,7 @@ Map<String, Object?> nearToursAnswer() {
     'reaches': false,
     'tours': [
       for (final (i, tour) in (answer['tours']! as List<Object?>).indexed)
-        {...tour! as Map<String, Object?>, 'approach_m': 650 + 100 * i, 'approach': _approach},
+        _near(tour, 650 + 100 * i),
     ],
   };
 }
@@ -122,17 +135,8 @@ void main() {
     final detail = fixture('tour_detail_answer');
     final api = FakeApi({
       '/api/places/v1/tours': (_) => (status: 200, body: nearToursAnswer()),
-      '/api/places/v1/tours/detail': (_) => (
-        status: 200,
-        body: {
-          ...detail,
-          'tour': {
-            ...detail['tour']! as Map<String, Object?>,
-            'approach_m': 650,
-            'approach': _approach,
-          },
-        },
-      ),
+      '/api/places/v1/tours/detail': (_) =>
+          (status: 200, body: {...detail, 'tour': _near(detail['tour'], 650)}),
     });
     final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(api.dio())]);
     addTearDown(container.dispose);
@@ -152,6 +156,28 @@ void main() {
     expect(target.approach.longitude, closeTo(10.3232, 1e-9));
     expect(target.approach.latitude, closeTo(44.0366, 1e-9));
 
+    // The recording's name and the GPX file's: towards the place, not to it
+    final open = state().tour!.value!;
+    String title({required bool italian}) => catalogueTourTitle(
+      title: open.tour.title,
+      destination: open.place.name,
+      start: open.tour.start.name,
+      startKind: open.tour.start.kind.toJson(),
+      italian: italian,
+    );
+    expect(
+      title(italian: false),
+      'Towards Pania della Croce from car park near Foce del Piglionico',
+    );
+    expect(
+      title(italian: true),
+      'Verso Pania della Croce da parcheggio vicino a Foce del Piglionico',
+    );
+    expect(
+      gpxFileName(title(italian: true)),
+      'aret-verso-pania-della-croce-da-parcheggio-vicino-a-foce-del-piglionico.gpx',
+    );
+
     explore.closeTour();
     expect(nearTourTarget(state()), isNull);
   });
@@ -168,6 +194,12 @@ void main() {
     await explore.openTour(container.read(exploreProvider).tours!.value!.tours.first);
     expect(container.read(exploreProvider).tour!.value!.tour.approachM, isNull);
     expect(nearTourTarget(container.read(exploreProvider)), isNull);
+  });
+
+  test("a near tour's card is headed towards the place, never as reaching it", () {
+    expect(tourCardTitle('Pania Secca', reaches: false, italian: true), 'Verso Pania Secca');
+    expect(tourCardTitle('Pania Secca', reaches: false, italian: false), 'Towards Pania Secca');
+    expect(tourCardTitle('Pania della Croce', reaches: true, italian: true), 'Pania della Croce');
   });
 
   test('the approach in words, by the kind of place', () {

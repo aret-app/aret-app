@@ -18,7 +18,7 @@ class TourDetail {
     /// Loop or out-and-back.
     required this.shape,
 
-    /// "<place> from <start>".
+    /// "<place> from <start>"; "Towards <place> from <start>" when it doesn't reach the place.
     required this.title,
 
     /// Where it starts and ends.
@@ -138,7 +138,7 @@ class TourDetail {
   /// Loop or out-and-back.
   final TourShape shape;
 
-  /// "<place> from <start>".
+  /// "<place> from <start>"; "Towards <place> from <start>" when it doesn't reach the place.
   final String title;
 
   /// Where it starts and ends.
