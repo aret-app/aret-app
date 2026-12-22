@@ -29,11 +29,25 @@ android {
         versionName = flutter.versionName
     }
 
+    // The release key (a PKCS12 file), given by CI's android-apk workflow: testers' updates install
+    // over the old version only when every build is signed with the same key. Without it (local
+    // builds) the debug key signs, so `flutter run --release` still works.
+    val releaseKeystore = System.getenv("ARET_ANDROID_KEYSTORE")
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storeType = "pkcs12"
+                storePassword = System.getenv("ARET_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = "aret"
+                keyPassword = System.getenv("ARET_ANDROID_KEYSTORE_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(if (releaseKeystore != null) "release" else "debug")
         }
     }
 }

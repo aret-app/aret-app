@@ -1,0 +1,53 @@
+name: android-apk
+
+# A signed APK of the production app for testers, built by hand (Actions → android-apk → Run workflow)
+# and kept 30 days as the run's artifact: `gh run download <run> -n aret-apk`. Signed with the release
+# key from the secrets ANDROID_KEYSTORE (the PKCS12 file, base64) and ANDROID_KEYSTORE_PASSWORD
+# (README, "Android testers"), so each new APK installs over the previous one.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Same Flutter as ci.yml: the official archive, checked against its checksum
+      - name: Flutter 3.50.1 (official archive, checksum verified)
+        env:
+          ARCHIVE: stable/linux/flutter_linux_3.50.1-stable.tar.xz
+          SHA256: 4ad17fc8462fbcef2ba19ff4a78c0a16b7147fde1add8578e267ea62cdb92678
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/flutter.tar.xz" \
+            "https://storage.googleapis.com/flutter_infra_release/releases/$ARCHIVE"
+          echo "$SHA256  $RUNNER_TEMP/flutter.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - run: flutter pub get
+      # The runner's Android SDK and Java 17; the run number as version code, so each APK is newer
+      - name: Signed release APK
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ARET_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          test -n "$KEYSTORE" || { echo "::error::secret ANDROID_KEYSTORE is missing"; exit 1; }
+          export ARET_ANDROID_KEYSTORE="$RUNNER_TEMP/aret-release.p12"
+          echo "$KEYSTORE" | base64 -d > "$ARET_ANDROID_KEYSTORE"
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          flutter build apk --release --build-number="$BUILD_NUMBER" \
+            --dart-define-from-file=config/prod.json
+          rm -f "$ARET_ANDROID_KEYSTORE"
+          mv build/app/outputs/flutter-apk/app-release.apk "aret-$BUILD_NUMBER.apk"
+          sha256sum "aret-$BUILD_NUMBER.apk"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: aret-apk
+          path: aret-*.apk
+          retention-days: 30
+          if-no-files-found: error
