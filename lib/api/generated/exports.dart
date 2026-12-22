@@ -4,6 +4,7 @@ export 'account/account_client.dart';
 export 'account/models/deletion_scheduled.dart';
 export 'account/models/problem.dart';
 export 'places/models/data_info.dart';
+export 'places/models/place_area.dart';
 export 'places/models/place_hit.dart';
 export 'places/models/places_answer.dart';
 export 'places/models/tileset.dart';

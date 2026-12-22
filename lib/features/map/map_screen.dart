@@ -405,6 +405,7 @@ class _PlacePanel extends ConsumerWidget {
           [
             placeKindLabel(place.kind, italian: context.italian),
             if (place.ele != null) metresText(place.ele!),
+            ?placeAreaLabel(place.area),
           ].join(' · '),
         ),
         const SizedBox(height: 12),
