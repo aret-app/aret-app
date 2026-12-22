@@ -36,11 +36,22 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
   come from our API too: `AretMap` sends the login with them (a header on phones, renewed every 4 minutes;
   `loadTilesWith` on the web).
 - Privacy: personal data leaves the phone only with the user's consent. Recorded hikes sync to the account
-  only if the hiker said yes (asked once at the first Start, switch in Profilo); the sync is silent, with no
-  sync state shown. Weather along a route uses the standard CAI pace, not a personal one.
+  only if the hiker said yes (asked once at the first Start, switch in Profilo). The sync runs by itself in
+  the background; its state appears only on the end-of-hike summary (#60), nowhere else. Weather along a
+  route uses the standard CAI pace, not a personal one.
 - **Hikers are often without signal.** Only Kratos answering 401 ("no valid session") signs the app out;
   no signal, a server error or the rate limit never does. The last known account is kept in secure
   storage, so the app opens signed in without signal (`lib/features/account/account.dart`).
+
+## Interface
+The interface (Ossidiana Minimal, aret-app#37) is designed by @lorenzopieri99: layout, colours and controls
+follow his merged work. Don't undo his interface choices to match an older design; raise real problems
+(lost data, weather wording, privacy, accessibility) in an issue or pull request instead.
+
+## Git
+One branch and one pull request per change; **squash merge**; commits signed off (`git commit -s`). Never
+force-push `main`. Screenshots for a pull request go in its description as GitHub attachments, not in the
+repository.
 
 ## Checks before every pull request
 ```bash
