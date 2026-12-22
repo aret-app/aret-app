@@ -36,6 +36,7 @@ void main() {
             home: Scaffold(
               body: MapWithPanel(
                 profile: true,
+                action: const SizedBox(height: 54),
                 map: const SizedBox.expand(key: map),
                 panel: RouteCard(route: route, credit: 'OSM', onMark: marks.add),
               ),
@@ -59,15 +60,17 @@ void main() {
         expect(sheet.size, closeTo(.56, .01));
         final padding = MediaQuery.paddingOf(t.element(find.byKey(map)));
         expect(padding.bottom, closeTo(sheet.pixels, 1));
-        final visible = markerViewport(size, padding);
+        final viewport = t.getSize(find.byKey(map));
+        expect(viewport.height, t.getTopLeft(find.byKey(const ValueKey('route-action'))).dy);
+        final visible = markerViewport(viewport, padding);
         expect(visible.height, greaterThan(30));
         for (final point in [Offset.zero, visible.center, Offset(size.width, size.height)]) {
           final after = point - markerPan(visible, point);
           expect(visible.inflate(.01).contains(after), isTrue);
-          expect(after.dy + 10, lessThan(size.height - sheet.pixels));
+          expect(after.dy + 10, lessThan(viewport.height - sheet.pixels));
         }
-        expect(visible.bottom, lessThan(size.height - sheet.pixels - 10));
-        expect(t.getRect(chart).bottom, lessThanOrEqualTo(size.height + 1));
+        expect(visible.bottom, lessThan(viewport.height - sheet.pixels - 10));
+        expect(t.getRect(chart).bottom, lessThanOrEqualTo(viewport.height + 1));
         await g.moveTo(rect.centerLeft);
         await t.pump();
         expect(marks.last, route.positions.first);

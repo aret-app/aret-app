@@ -65,7 +65,19 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       case "stop":
         let points = self.count
         let completed = (call.arguments as? [String: Any])?["completed"] as? Bool ?? false
-        self.stop(completed: completed)
+        // Commit the completion flag before ending capture. Keep recording on a write failure.
+        if completed && points > 0 {
+          guard let file = self.currentFile, var meta = self.currentMeta else {
+            self.fail(reply, "storage")
+            return
+          }
+          meta.completed = true
+          do { try self.writeMeta(meta, for: file) } catch {
+            self.fail(reply, "storage")
+            return
+          }
+        }
+        self.stop()
         reply(points)
       case "list":
         self.read(reply) { try self.list() }
@@ -207,8 +219,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     }
   }
 
-  /// Ends capture; [completed] is the hiker's answer when they stop it themselves.
-  private func stop(error: String? = nil, completed: Bool = false) {
+  private func stop(error: String? = nil) {
     locations.stopUpdatingLocation()
     locations.allowsBackgroundLocationUpdates = false
     if let file = currentFile {
@@ -216,9 +227,6 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       if error == nil, count == 0 {
         try? files.removeItem(at: file)
         try? files.removeItem(at: metaFile(file))
-      } else if error == nil, completed, var meta = currentMeta {
-        meta.completed = true
-        try? writeMeta(meta, for: file)
       }
     }
     started = nil

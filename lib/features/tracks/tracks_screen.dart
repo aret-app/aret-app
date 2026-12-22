@@ -372,9 +372,7 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     ]);
     if (line.isEmpty || _fitted || !mounted) return;
     _fitted = true;
-    final size = MediaQuery.sizeOf(context);
-    // On phones the sheet covers the bottom 42 % of the map (MapWithPanel)
-    await layers.fit(line, bottom: size.width < wideLayout ? size.height * .42 + 40 : 40);
+    await layers.fit(line);
   }
 
   @override

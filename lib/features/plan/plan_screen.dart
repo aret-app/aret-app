@@ -129,6 +129,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       if (next.points.isNotEmpty) _destination = null;
     });
     final planned = ref.watch(plannerProvider);
+    final route = planned.route?.asData?.value.route;
+    final planTitle = planned.displayTitle(italian: context.italian);
     final planner = ref.read(plannerProvider.notifier);
     return PopScope(
       // Back first ends picking on the map
@@ -137,6 +139,16 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         if (!didPop) _setPicking(false);
       },
       child: MapWithPanel(
+        action: planned.canPlan && route != null && ref.watch(freeRecordingSupportedProvider)
+            ? StartRecordingButton(
+                plannedM: route.lengthM,
+                minutes: route.durationMin,
+                lines: RouteView.fromPlan(route, title: planTitle).lines,
+                route: planRecording(route, trace: planned.trace),
+                title: planTitle,
+                loop: planned.roundTrip,
+              )
+            : null,
         profile: planned.route?.value != null,
         credit: const MapSources(),
         map: AretMap(
@@ -417,14 +429,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       : context.words('One way', 'Sola andata'),
                   onMark: (spot) => _layers?.mark(spot, follow: true),
                   onGpx: () => _gpx(context, ref, title),
-                  action: StartRecordingButton(
-                    plannedM: value.route.lengthM,
-                    minutes: value.route.durationMin,
-                    lines: RouteView.fromPlan(value.route, title: title).lines,
-                    route: planRecording(value.route, trace: state.trace),
-                    title: title,
-                    loop: state.roundTrip,
-                  ),
                   weather: RainAlongTheWay(
                     // A new route starts a new check (two traces may share their ends)
                     key: ValueKey(

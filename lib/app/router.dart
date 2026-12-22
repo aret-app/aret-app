@@ -120,21 +120,18 @@ class _Shell extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, box) {
         final wide = box.maxWidth >= wideLayout;
-        final dock = Glass(
-          radius: 26,
-          child: Padding(
-            padding: const EdgeInsets.all(4),
-            child: Flex(
-              direction: wide ? Axis.vertical : Axis.horizontal,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (index, section) in sections.indexed)
-                  if (wide)
-                    _destination(context, index, label(section))
-                  else
-                    Expanded(child: _destination(context, index, label(section))),
-              ],
-            ),
+        final dock = Padding(
+          padding: const EdgeInsets.all(4),
+          child: Flex(
+            direction: wide ? Axis.vertical : Axis.horizontal,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (index, section) in sections.indexed)
+                if (wide)
+                  _destination(context, index, label(section))
+                else
+                  Expanded(child: _destination(context, index, label(section))),
+            ],
           ),
         );
         if (wide) {
@@ -145,7 +142,7 @@ class _Shell extends StatelessWidget {
                   right: false,
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(8),
-                    child: SizedBox(width: 96, child: dock),
+                    child: SizedBox(width: 96, child: Glass(radius: 26, child: dock)),
                   ),
                 ),
                 Expanded(child: shell),
@@ -154,15 +151,17 @@ class _Shell extends StatelessWidget {
           );
         }
         return Scaffold(
-          // Every map runs full-bleed under the floating bar; pages pad themselves (SafeArea)
-          extendBody: true,
-          body: shell,
-          bottomNavigationBar: SafeArea(
-            top: false,
-            minimum: const EdgeInsets.fromLTRB(12, 0, 12, 13),
-            child: Align(
-              heightFactor: 1,
-              child: ConstrainedBox(constraints: const BoxConstraints(maxWidth: 560), child: dock),
+          body: ClipRect(child: shell),
+          bottomNavigationBar: Material(
+            key: const ValueKey('navigation-footer'),
+            color: Theme.of(context).scaffoldBackgroundColor,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(
+                  top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+                ),
+              ),
+              child: SafeArea(top: false, child: dock),
             ),
           ),
         );
@@ -181,7 +180,7 @@ class _Shell extends StatelessWidget {
         onTap: () => _go(index),
         borderRadius: BorderRadius.circular(21),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 46, minWidth: 44),
+          constraints: const BoxConstraints(minHeight: 48, minWidth: 44),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(1, 6, 1, 1),
             child: Column(

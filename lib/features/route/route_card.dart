@@ -24,7 +24,6 @@ class RouteCard extends StatelessWidget {
     this.onMark,
     this.onGpx,
     this.weather,
-    this.action,
     this.subtitle,
   });
 
@@ -44,9 +43,6 @@ class RouteCard extends StatelessWidget {
 
   /// Optional weather panel, between the overview and the detailed route data.
   final Widget? weather;
-
-  /// Optional main action (starting a recording at the route's start), above the GPX download.
-  final Widget? action;
 
   /// The stats line: time, length, climb, descent, highest, lowest, hardest grade, shape.
   static String stats(RouteView route) => [
@@ -87,6 +83,7 @@ class RouteCard extends StatelessWidget {
         ),
         const SizedBox(height: 13),
         MetricStrip(
+          framed: true,
           center: true,
           items: [
             (km(route.lengthM, italian: context.italian), context.words('Distance', 'Distanza')),
@@ -136,24 +133,27 @@ class RouteCard extends StatelessWidget {
           ),
         ],
         if (weather case final panel?) ...[const SizedBox(height: 10), panel],
-        if (action case final button?) ...[const SizedBox(height: 8), button],
         const SizedBox(height: 10),
         Disclosure(
           title: context.words('Route details', 'Dettagli del percorso'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              MetricStrip(
+                framed: true,
+                items: [
+                  if (route.highest case final high?)
+                    (metresText(high.ele), context.words('Highest point', 'Quota massima')),
+                  ('+${metresText(route.ascentM)}', context.words('Ascent', 'Dislivello')),
+                ],
+              ),
+              const SizedBox(height: 8),
               Text(
                 [
                   context.words(
                     'Descent ${metresText(route.descentM)}',
                     'Discesa ${metresText(route.descentM)}',
                   ),
-                  if (route.highest != null)
-                    context.words(
-                      'Highest ${metresText(route.highest!.ele)}',
-                      'Quota massima ${metresText(route.highest!.ele)}',
-                    ),
                   if (route.lowest != null)
                     context.words(
                       'Lowest ${metresText(route.lowest!.ele)}',
@@ -286,45 +286,67 @@ class RouteCard extends StatelessWidget {
               ],
               if (route.placesPassed.isNotEmpty) ...[
                 const SizedBox(height: 16),
-                Text(
-                  context.words('Along the way', 'Lungo il percorso'),
-                  style: theme.textTheme.titleMedium,
-                ),
-                for (final (n, place) in route.placesPassed.indexed)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: CircleAvatar(radius: 12, child: Text('${n + 1}')),
-                    title: Row(
-                      children: [
-                        Icon(placeIcon(place.kind), size: 16),
-                        const SizedBox(width: 6),
-                        Flexible(
-                          child: Text(
-                            placeDisplayName(place.name, place.kind, italian: context.italian),
+                Text(context.words('Waypoints', 'Tappe'), style: theme.textTheme.titleMedium),
+                Ink(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                    color: theme.colorScheme.surfaceContainerLow,
+                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                  child: Column(
+                    children: [
+                      for (final (index, place) in route.placesPassed.indexed)
+                        ListTile(
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                          leading: CircleAvatar(
+                            radius: 12,
+                            backgroundColor: theme.colorScheme.primary,
+                            foregroundColor: theme.colorScheme.onPrimary,
+                            child: Text('${index + 1}', style: Minimal.label),
+                          ),
+                          title: Row(
+                            children: [
+                              Icon(placeIcon(place.kind), size: 16),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  placeDisplayName(
+                                    place.name,
+                                    place.kind,
+                                    italian: context.italian,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          subtitle: Text(
+                            [
+                              km(place.distanceM, italian: context.italian),
+                              if (place.ele != null) metresText(place.ele!),
+                            ].join(' · '),
+                          ),
+                          onTap: () => onMark?.call(
+                            LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
                           ),
                         ),
-                      ],
-                    ),
-                    subtitle: Text(
-                      [
-                        km(place.distanceM, italian: context.italian),
-                        if (place.ele != null) metresText(place.ele!),
-                      ].join(' · '),
-                    ),
-                    onTap: () => onMark?.call(
-                      LatLng(place.position[1].toDouble(), place.position[0].toDouble()),
-                    ),
+                    ],
                   ),
+                ),
               ],
               if (onGpx != null) ...[
                 const SizedBox(height: 16),
                 SizedBox(
                   width: double.infinity,
-                  child: FilledButton.icon(
+                  child: OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(48, 52),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    ),
                     onPressed: onGpx,
                     icon: const Icon(Icons.download),
-                    label: Text(context.words('Download GPX', 'Scarica GPX')),
+                    label: Text(context.words('Download GPX', 'Esporta GPX')),
                   ),
                 ),
               ],
@@ -332,7 +354,8 @@ class RouteCard extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        Text(credit, style: theme.textTheme.bodySmall),
+        Text(context.words('Route data', 'Dati del percorso'), style: Minimal.label),
+        Text(credit, style: Minimal.note(context, 11)),
       ],
     );
   }

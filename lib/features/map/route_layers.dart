@@ -3,6 +3,7 @@
 /// only their GeoJSON changes.
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/scheduler.dart';
@@ -50,7 +51,16 @@ const _empty = <String, dynamic>{'type': 'FeatureCollection', 'features': <Objec
 class RouteLayers {
   RouteLayers(this.map, {this.viewport});
   final Rect? Function()? viewport;
-  double bottomInset = 0;
+  double _bottomInset = 0;
+  LatLng? _selection;
+
+  // If the sheet grows after scrubbing, keep the same point in view.
+  set bottomInset(double value) {
+    final growing = value > _bottomInset;
+    _bottomInset = value;
+    if (_selection case final target? when growing) unawaited(_follow(target));
+  }
+
   int _revision = 0;
   LatLng? _pendingSpot;
   bool _following = false;
@@ -430,6 +440,7 @@ class RouteLayers {
   /// Marks one spot (e.g. under the chart's cursor), or clears it.
   Future<void> mark(LatLng? spot, {bool follow = false}) async {
     if (!_installed) return;
+    _selection = follow ? spot : null;
     if (!follow || spot == null) {
       _revision++;
       _pendingSpot = null;
@@ -450,6 +461,10 @@ class RouteLayers {
       ],
     });
     if (spot == null || !follow || viewport == null || revision != _revision) return;
+    await _follow(spot);
+  }
+
+  Future<void> _follow(LatLng spot) async {
     _pendingSpot = spot;
     if (_following) return;
     _following = true;
@@ -584,6 +599,7 @@ class RouteLayers {
   /// Clears everything Aret drew.
   Future<void> clear() async {
     _revision++;
+    _selection = null;
     _pendingSpot = null;
     for (final source in [_lines, _flow, _places, _points, _weather, _target, _mark]) {
       if (_installed) await map.setGeoJsonSource(source, _empty);
@@ -610,7 +626,7 @@ class RouteLayers {
         left: 40,
         top: rect?.top ?? 80,
         right: 40,
-        bottom: math.max(bottom, bottomInset),
+        bottom: math.max(bottom, _bottomInset),
       ),
     );
   }
