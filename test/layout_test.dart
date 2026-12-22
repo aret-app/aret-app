@@ -176,24 +176,33 @@ void main() {
     expect(find.byTooltip('Rename'), findsOneWidget);
   });
 
-  atEverySize('the stop dialog', (tester) async {
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: lightTheme(),
-        darkTheme: darkTheme(),
-        home: Builder(
-          builder: (context) => TextButton(
-            onPressed: () => askCompleted(context, suggested: true),
-            child: const Text('Stop'),
+  atEverySize('finish recording with and without a fix', (tester) async {
+    final name = TextEditingController(text: 'Monte');
+    addTearDown(name.dispose);
+    for (final empty in [true, false]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: FinishPanel(
+                empty: empty,
+                fixes: const [],
+                name: name,
+                suggested: true,
+                onSave: () {},
+                onLater: () {},
+                onCancel: () {},
+                onDiscard: () {},
+              ),
+            ),
           ),
         ),
-      ),
-    );
-    await tester.tap(find.text('Stop'));
-    await tester.pumpAndSettle();
-    expect(find.text('Hike completed?'), findsOneWidget);
+      );
+      expect(find.text(empty ? 'No GPS track' : 'Finished?'), findsOneWidget);
+    }
   });
-
   atEverySize('the name dialog after a completed hike', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

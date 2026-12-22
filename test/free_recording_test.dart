@@ -1,5 +1,5 @@
 import 'package:aret/api/generated/aret_api.dart';
-import 'package:aret/app/settings_store.dart';
+import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/recording/free_recording.dart';
@@ -12,6 +12,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fake_api.dart';
 
 const _channel = MethodChannel('app.aret/free_recording');
 
@@ -54,6 +56,8 @@ final _fixesWithBreak = [
 class _FakeRecorder {
   final calls = <MethodCall>[];
   bool recording = false;
+  int points = 2;
+  bool fail = false;
   final saved = <Map<String, Object>>[];
 
   /// What the running recording started with: route 42 unless a start said otherwise.
@@ -65,7 +69,7 @@ class _FakeRecorder {
 
   Map<String, Object> get status => {
     'recording': recording,
-    'points': recording ? 2 : 0,
+    'points': recording ? points : 0,
     if (recording) ...{
       'id': 'run',
       for (final key in ['route', 'title', 'end'])
@@ -85,10 +89,15 @@ class _FakeRecorder {
         if (!args.containsKey('id')) started = args;
         return status;
       case 'stop':
+        if (fail) throw PlatformException(code: 'storage');
+        if (points == 0) {
+          recording = false;
+          return 0;
+        }
         final completed = (call.arguments as Map)['completed'] as bool;
         recording = false;
         saved.add({
-          'id': 'done',
+          'id': 'run',
           'started': 1700000000.0,
           'seconds': 300.0,
           'points': 2,
@@ -102,7 +111,7 @@ class _FakeRecorder {
       case 'rename':
         return null;
       case 'points':
-        return _fixesWithBreak.skip((call.arguments as Map)['from'] as int).toList();
+        return _fixesWithBreak.take(points).skip((call.arguments as Map)['from'] as int).toList();
       default:
         throw StateError(call.method);
     }
@@ -127,12 +136,14 @@ void main() {
   Future<Widget> app(
     Widget child, {
     bool supported = true,
+    FakeApi? api,
     Map<String, Object> saved = const {'recording.sync': false},
   }) async {
     SharedPreferences.setMockInitialValues(saved);
     final preferences = await SharedPreferences.getInstance();
     return ProviderScope(
       overrides: [
+        dioProvider.overrideWithValue((api ?? FakeApi({})).dio()),
         freeRecordingSupportedProvider.overrideWithValue(supported),
         sharedPreferencesProvider.overrideWithValue(preferences),
       ],
@@ -181,6 +192,86 @@ void main() {
     expect(recorder.named('points').map((call) => (call.arguments as Map)['from']), [0, 2]);
   });
 
+  testWidgets('zero fixes: cancel or discard without creating an activity', (tester) async {
+    final recorder = mockRecorder(
+      _FakeRecorder()
+        ..recording = true
+        ..points = 0,
+    );
+    await tester.pumpWidget(await app(_controls));
+    await tester.pumpAndSettle();
+    for (final choice in ['Continue recording', 'Stop without saving']) {
+      await tester.tap(find.text('Stop · waiting for GPS'));
+      await tester.pumpAndSettle();
+      expect(find.text('No GPS track'), findsOneWidget);
+      expect(recorder.named('stop'), isEmpty);
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+    expect(recorder.saved, isEmpty);
+    expect(recorder.named('stop'), hasLength(1));
+    expect(find.text('Hike saved'), findsNothing);
+  });
+  testWidgets('first fix replaces discard and closing the panel makes no edits', (tester) async {
+    final recorder = mockRecorder(
+      _FakeRecorder()
+        ..recording = true
+        ..points = 0,
+    );
+    await tester.pumpWidget(await app(_controls));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop · waiting for GPS'));
+    await tester.pumpAndSettle();
+    recorder.points = 2;
+    await _nativeEvent(recorder.status);
+    await tester.pumpAndSettle();
+    expect(find.text('Stop without saving'), findsNothing);
+    await tester.enterText(find.byType(TextField), 'Another name');
+    await tester.tap(find.byIcon(Icons.close));
+    await tester.pumpAndSettle();
+    expect(recorder.named('stop'), isEmpty);
+    expect(recorder.named('rename'), isEmpty);
+    expect(recorder.recording, isTrue);
+  });
+  for (final code in [400, 503]) {
+    testWidgets('local save survives sync response $code', (tester) async {
+      final recorder = mockRecorder(_FakeRecorder()..recording = true);
+      final api = FakeApi({
+        '/api/tracks/v1/tracks/run/points': (_) =>
+            (status: code, body: {'title': 'Unavailable', 'status': code}),
+      });
+      await tester.pumpWidget(await app(_controls, api: api, saved: {'recording.sync': true}));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Stop · 2 points'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Save and finish'));
+      await tester.pumpAndSettle();
+      expect(find.text('Hike saved'), findsOneWidget);
+      expect(find.text(code == 400 ? 'Sync failed' : 'Sync pending'), findsOneWidget);
+      expect(recorder.saved, hasLength(1));
+      expect(api.requests, isNotEmpty);
+    });
+  }
+  testWidgets('storage failure keeps recording and allows retry', (tester) async {
+    final recorder = mockRecorder(
+      _FakeRecorder()
+        ..recording = true
+        ..fail = true,
+    );
+    await tester.pumpWidget(await app(_controls));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Stop · 2 points'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save and finish'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('available space'), findsOneWidget);
+    expect(recorder.recording, isTrue);
+    expect(find.text('Hike saved'), findsNothing);
+    recorder.fail = false;
+    await tester.tap(find.text('Save and finish'));
+    await tester.pumpAndSettle();
+    expect(recorder.saved, hasLength(1));
+  });
   testWidgets('stopping asks if the hike is completed, suggesting it near the end', (tester) async {
     final recorder = mockRecorder(_FakeRecorder()..recording = true);
     await tester.pumpWidget(await app(_controls));
@@ -190,10 +281,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stop · 2 points').first);
     await tester.pumpAndSettle();
-    expect(find.text('Hike completed?'), findsOneWidget);
+    expect(find.text('Finished?'), findsOneWidget);
     expect(find.widgetWithText(FilledButton, 'I’ll resume later'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, 'Yes, completed'), findsOneWidget);
-    await tester.tapAt(const Offset(5, 5));
+    await tester.enterText(find.byType(TextField), 'Edited');
+    await tester.tap(find.text('Continue recording'));
+    expect(recorder.named('rename'), isEmpty);
     await tester.pumpAndSettle();
     expect(recorder.named('stop'), isEmpty);
     // At the end: "completed" is the main action
@@ -201,14 +293,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Stop · 2 points').last);
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
-    await tester.tap(find.text('Yes, completed'));
-    await tester.pumpAndSettle();
-    // Then its name, the current title offered: keeping it is one tap
-    expect(find.text('Name this hike'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Save and finish'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Sentiero 42'), findsOneWidget);
-    expect(recorder.named('stop'), isEmpty);
-    await tester.tap(find.text('Save'));
+    final save = tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save and finish'))
+        .onPressed!;
+    save();
+    save();
+    await tester.pumpAndSettle();
+    expect(find.text('Hike saved'), findsOneWidget);
+    expect(find.text('Sync off'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back to map'));
+    await tester.tap(find.text('Back to map'));
     await tester.pumpAndSettle();
     expect(recorder.named('rename'), isEmpty, reason: 'unchanged');
     expect(recorder.named('stop').single.arguments, {'completed': true});
@@ -231,7 +327,7 @@ void main() {
     expect(recorder.named('stop').single.arguments, {'completed': false});
     await tester.tap(find.text('Resume'));
     await tester.pumpAndSettle();
-    expect(recorder.named('start').single.arguments, {'id': 'done'});
+    expect(recorder.named('start').single.arguments, {'id': 'run'});
   });
 
   testWidgets('the first Start asks once whether to save hikes to the account', (tester) async {
@@ -253,9 +349,10 @@ void main() {
     // Asked once: the next Start goes straight on
     await tester.tap(find.text('Finish recording'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Yes, completed'));
+    await tester.tap(find.text('Save and finish'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
+    await tester.ensureVisible(find.text('View activity'));
+    await tester.tap(find.text('View activity'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
@@ -299,12 +396,9 @@ void main() {
     await tester.tap(find.text('Finish recording'));
     await tester.pumpAndSettle();
     // A free recording has no end to reach: completed is the main action
-    expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
-    await tester.tap(find.text('Yes, completed'));
-    await tester.pumpAndSettle();
-    // Named before it stops, so the upload at stop carries the name
+    expect(find.widgetWithText(FilledButton, 'Save and finish'), findsOneWidget);
     final nameField = find.descendant(
-      of: find.byType(AlertDialog),
+      of: find.byType(FinishPanel),
       matching: find.byType(TextField),
     );
     expect(find.widgetWithText(TextField, title), findsOneWidget);
@@ -312,12 +406,12 @@ void main() {
     await tester.pump();
     expect(find.text('Enter a name.'), findsOneWidget);
     expect(
-      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save')).onPressed,
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Save and finish')).onPressed,
       isNull,
     );
     await tester.enterText(nameField, ' Anello del Procinto ');
     await tester.pump();
-    await tester.tap(find.text('Save'));
+    await tester.tap(find.text('Save and finish'));
     await tester.pumpAndSettle();
     expect(recorder.named('rename').single.arguments, {
       'id': 'run',
@@ -328,6 +422,10 @@ void main() {
       lessThan(recorder.calls.indexWhere((c) => c.method == 'stop')),
     );
     expect(recorder.named('stop').single.arguments, {'completed': true});
+    expect(find.text('Anello del Procinto'), findsOneWidget);
+    await tester.ensureVisible(find.text('Back to map'));
+    await tester.tap(find.text('Back to map'));
+    await tester.pumpAndSettle();
     expect(find.byType(CurrentRecording), findsNothing, reason: 'the card closes');
     expect(find.text('Record'), findsOneWidget);
   });

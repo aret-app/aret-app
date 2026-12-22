@@ -24,14 +24,13 @@ class InspectProfile extends Notification {
 
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
 ///
-/// On phones the map and the sheet run to the window's bottom edge, under the floating navigation
-/// bar (`router.dart`), whose height arrives as the bottom of [MediaQuery.paddingOf]: the sheet's
-/// sizes count only the part above the bar, and its content scrolls clear of it.
+/// The shell and optional action each reserve their own space outside the map viewport.
 class MapWithPanel extends StatefulWidget {
   const MapWithPanel({
     super.key,
     required this.map,
     this.panel,
+    this.action,
     this.overlay,
     this.bottom,
     this.credit,
@@ -48,6 +47,7 @@ class MapWithPanel extends StatefulWidget {
 
   /// The details; scrolls by itself.
   final Widget? panel;
+  final Widget? action;
 
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
@@ -112,7 +112,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
           );
     final width = MediaQuery.sizeOf(context).width;
     final underSheet = width < wideLayout && panel != null;
-    // [covered]: how much of the map's bottom the navigation bar and a folded sheet hide, given to
+    // [covered]: how much of the map's bottom the sheet or safe area hide, given to
     // the map as its bottom padding (its credit button sits above it)
     Widget mapArea(double covered) => Stack(
       children: [
@@ -124,6 +124,31 @@ class _MapWithPanelState extends State<MapWithPanel> {
         ?widget.overlay,
         if (!underSheet) ?bottom,
       ],
+    );
+    Widget withAction(Widget content) => LayoutBuilder(
+      builder: (context, bounds) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: content),
+          if (widget.action case final action?)
+            ConstrainedBox(
+              key: const ValueKey('route-action'),
+              constraints: BoxConstraints(maxHeight: bounds.maxHeight * .4),
+              child: Material(
+                color: theme.colorScheme.surface,
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Divider(height: 1),
+                      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10), child: action),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
     if (width >= wideLayout) {
       return Row(
@@ -141,167 +166,161 @@ class _MapWithPanelState extends State<MapWithPanel> {
                 color: theme.colorScheme.surface,
                 child: SafeArea(
                   right: false,
-                  child: SingleChildScrollView(padding: const EdgeInsets.all(16), child: panel),
+                  child: withAction(
+                    SingleChildScrollView(padding: const EdgeInsets.all(16), child: panel),
+                  ),
                 ),
               ),
             ),
         ],
       );
     }
-    return LayoutBuilder(
-      builder: (context, box) {
-        final height = box.maxHeight;
-        final insets = MediaQuery.paddingOf(context);
-        final bar = min(insets.bottom, height / 2);
-        // A fraction of the map above the navigation bar, as a fraction of the whole height
-        double aboveBar(double fraction) => (bar + fraction * (height - bar)) / height;
-        final middle = aboveBar(.56);
-        final initial = widget.profile ? middle : aboveBar(.42);
-        // Folded down, the sheet still shows its handle and title (short windows)
-        final folded = aboveBar((72 / (height - bar)).clamp(.14, .42));
-        if (widget.compact && panel != null) {
-          // A single place occupies its natural height, including the space reserved
-          // for the dock. A long name or enlarged text can scroll.
+    return withAction(
+      LayoutBuilder(
+        builder: (context, box) {
+          final height = box.maxHeight;
+          final insets = MediaQuery.paddingOf(context);
+          // Preserve room for the header, selected point and source link.
+          final reserved = insets.top + (widget.profile ? 174.0 : 128.0);
+          const middle = .56;
+          final initial = widget.profile ? middle : .42;
+          final folded = (72 / height).clamp(.14, .42);
+          if (widget.compact && panel != null) {
+            return Stack(
+              children: [
+                // The credit follows the place panel at its natural height.
+                ListenableBuilder(listenable: _sheet, builder: (_, _) => mapArea(0)),
+                Column(
+                  children: [
+                    Expanded(
+                      child: MediaQuery.removePadding(
+                        context: context,
+                        removeBottom: true,
+                        child: bottom ?? const SizedBox.shrink(),
+                      ),
+                    ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: height * .70),
+                      child: Material(
+                        key: const ValueKey('place-sheet'),
+                        color: theme.colorScheme.surface,
+                        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                        child: SingleChildScrollView(
+                          padding: EdgeInsets.fromLTRB(16 + insets.left, 8, 16 + insets.right, 12),
+                          child: panel,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            );
+          }
           return Stack(
             children: [
-              // The place's sheet has no fixed height: the credit sits above the bar, under it
-              ListenableBuilder(listenable: _sheet, builder: (_, _) => mapArea(bar)),
-              Column(
-                children: [
-                  Expanded(
-                    child: MediaQuery.removePadding(
-                      context: context,
-                      removeBottom: true,
-                      child: bottom ?? const SizedBox.shrink(),
-                    ),
-                  ),
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: bar + (height - bar) * .70),
-                    child: Material(
-                      key: const ValueKey('place-sheet'),
-                      color: theme.colorScheme.surface,
-                      borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.fromLTRB(
-                          16 + insets.left,
-                          8,
-                          16 + insets.right,
-                          12 + bar,
-                        ),
-                        child: panel,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          );
-        }
-        return Stack(
-          children: [
-            ListenableBuilder(
-              listenable: _sheet,
-              builder: (context, _) => mapArea(
-                panel == null
-                    ? bar
-                    : _sheet.isAttached
-                    ? _sheet.pixels
-                    : initial * height,
-              ),
-            ),
-            if (panel != null) ...[
-              DraggableScrollableSheet(
-                controller: _sheet,
-                initialChildSize: initial,
-                minChildSize: folded,
-                // Keep the attribution tappable even with the sheet fully extended.
-                maxChildSize: widget.credit == null
-                    ? aboveBar(.92)
-                    : max(middle, min(aboveBar(.92), 1 - (insets.top + 64) / height)),
-                builder: (context, scroll) => Material(
-                  elevation: 6,
-                  color: theme.colorScheme.surface,
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                  child: ListView(
-                    controller: scroll,
-                    padding: EdgeInsets.fromLTRB(16 + insets.left, 8, 16 + insets.right, 24 + bar),
-                    children: [
-                      Center(
-                        child: Container(
-                          width: 36,
-                          height: 4,
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.outlineVariant,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                      ),
-                      NotificationListener<InspectProfile>(
-                        onNotification: (notification) {
-                          if (_sheet.isAttached && _sheet.size > middle) {
-                            _sheet.jumpTo(middle);
-                            final chart = notification.chart;
-                            WidgetsBinding.instance.addPostFrameCallback((_) {
-                              if (!chart.mounted || !_sheet.isAttached) return;
-                              final render = chart.findRenderObject();
-                              if (render == null || !render.attached) return;
-                              // Already visible profiles stay under the finger. Only scroll
-                              // when enlarged text would put the chart behind the dock.
-                              final frame = this.context.findRenderObject();
-                              if (render is! RenderBox || frame is! RenderBox) return;
-                              final y = render.localToGlobal(Offset.zero, ancestor: frame).dy;
-                              if (y < height - _sheet.pixels ||
-                                  y + render.size.height > height - bar) {
-                                scroll.position.ensureVisible(render, alignment: .45);
-                              }
-                            });
-                          }
-                          return true;
-                        },
-                        child: panel,
-                      ),
-                    ],
-                  ),
+              ListenableBuilder(
+                listenable: _sheet,
+                builder: (context, _) => mapArea(
+                  panel == null
+                      ? 0
+                      : _sheet.isAttached
+                      ? _sheet.size * height
+                      : initial * height,
                 ),
               ),
-              if (bottom != null)
-                ListenableBuilder(
-                  listenable: _sheet,
-                  builder: (context, _) {
-                    final sheet = height * (_sheet.isAttached ? _sheet.size : initial);
-                    return Positioned(
-                      left: 0,
-                      top: 0,
-                      right: 0,
-                      bottom: sheet,
-                      // Kept mounted, so it can still ask for room (and hear the radar go on)
-                      child: Offstage(
-                        // Less than the radar's card or Registra needs: the panel has the user's attention
-                        offstage: height - sheet < 56,
-                        child: NotificationListener<MakeRoom>(
-                          onNotification: (_) {
-                            _sheet.animateTo(
-                              folded,
-                              duration: const Duration(milliseconds: 250),
-                              curve: Curves.easeOut,
-                            );
+              if (panel != null) ...[
+                DraggableScrollableSheet(
+                  controller: _sheet,
+                  initialChildSize: initial,
+                  minChildSize: folded,
+                  // Keep the attribution tappable even with the sheet fully extended.
+                  maxChildSize: widget.credit == null
+                      ? .92
+                      : max(middle, min(.92, 1 - reserved / height)),
+                  builder: (context, scroll) => Material(
+                    elevation: 6,
+                    color: theme.colorScheme.surface,
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                    child: ListView(
+                      controller: scroll,
+                      padding: EdgeInsets.fromLTRB(16 + insets.left, 8, 16 + insets.right, 16),
+                      children: [
+                        Center(
+                          child: Container(
+                            width: 36,
+                            height: 4,
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: theme.colorScheme.outlineVariant,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                        NotificationListener<InspectProfile>(
+                          onNotification: (notification) {
+                            if (_sheet.isAttached && _sheet.size > middle) {
+                              _sheet.jumpTo(middle);
+                              final chart = notification.chart;
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (!chart.mounted || !_sheet.isAttached) return;
+                                final render = chart.findRenderObject();
+                                if (render == null || !render.attached) return;
+                                // Already visible profiles stay under the finger. Only scroll
+                                // when enlarged text would put the chart behind the dock.
+                                final frame = this.context.findRenderObject();
+                                if (render is! RenderBox || frame is! RenderBox) return;
+                                final y = render.localToGlobal(Offset.zero, ancestor: frame).dy;
+                                if (y < height - _sheet.pixels || y + render.size.height > height) {
+                                  scroll.position.ensureVisible(render, alignment: .45);
+                                }
+                              });
+                            }
                             return true;
                           },
-                          child: MediaQuery.removePadding(
-                            context: context,
-                            removeBottom: true,
-                            child: bottom,
+                          child: panel,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (bottom != null)
+                  ListenableBuilder(
+                    listenable: _sheet,
+                    builder: (context, _) {
+                      final sheet = height * (_sheet.isAttached ? _sheet.size : initial);
+                      return Positioned(
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: sheet,
+                        // Kept mounted, so it can still ask for room (and hear the radar go on)
+                        child: Offstage(
+                          // Less than the radar's card or Registra needs: the panel has the user's attention
+                          offstage: height - sheet < 56,
+                          child: NotificationListener<MakeRoom>(
+                            onNotification: (_) {
+                              _sheet.animateTo(
+                                folded,
+                                duration: const Duration(milliseconds: 250),
+                                curve: Curves.easeOut,
+                              );
+                              return true;
+                            },
+                            child: MediaQuery.removePadding(
+                              context: context,
+                              removeBottom: true,
+                              child: bottom,
+                            ),
                           ),
                         ),
-                      ),
-                    );
-                  },
-                ),
+                      );
+                    },
+                  ),
+              ],
             ],
-          ],
-        );
-      },
+          );
+        },
+      ),
     );
   }
 }

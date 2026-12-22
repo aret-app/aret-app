@@ -6,6 +6,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,7 +14,10 @@ import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
 import '../../app/save_file.dart';
+import '../map/aret_map.dart';
+import '../map/map_sources.dart';
 import '../map/route_flow.dart';
+import '../map/route_layers.dart';
 import '../route/format.dart';
 import '../weather/time_format.dart';
 import 'breaks.dart';
@@ -22,6 +26,8 @@ import 'hike_stats.dart';
 import 'position.dart';
 import 'sync_consent.dart';
 import 'track_sync.dart';
+
+part 'finish_recording.dart';
 
 String _errorMessage(BuildContext context, String? code) => switch (code) {
   'permission' => context.words(
@@ -94,26 +100,6 @@ Future<bool> _askSyncOnce(BuildContext context, WidgetRef ref) async {
   return true;
 }
 
-/// Asks whether the hike is completed; [suggested] is the answer shown as the main action. Null
-/// when the hiker closed the dialog (keep recording).
-Future<bool?> askCompleted(BuildContext context, {required bool suggested}) => showDialog<bool>(
-  context: context,
-  builder: (context) {
-    Widget choice(bool completed, String label) => completed == suggested
-        ? FilledButton(onPressed: () => Navigator.pop(context, completed), child: Text(label))
-        : TextButton(onPressed: () => Navigator.pop(context, completed), child: Text(label));
-    return AlertDialog(
-      // Large text on a small phone
-      scrollable: true,
-      title: Text(context.words('Hike completed?', 'Escursione completata?')),
-      actions: [
-        choice(false, context.words('I’ll resume later', 'Riprendo più tardi')),
-        choice(true, context.words('Yes, completed', 'Sì, completata')),
-      ],
-    );
-  },
-);
-
 /// The longest name the account keeps for a hike, in characters (tracks-svc `MAX_TITLE_CHARS`).
 const maxHikeNameChars = 200;
 
@@ -131,18 +117,16 @@ String? hikeNameProblem(String name, {required bool italian}) {
 }
 
 /// Asks for a hike's name, starting from [current]: Save keeps it as it is in one tap. The trimmed
-/// name, or null when the hiker closed the dialog (or cancelled, when [cancel] offers it).
-Future<String?> askHikeName(BuildContext context, String current, {bool cancel = true}) =>
-    showDialog<String>(
-      context: context,
-      builder: (_) => _HikeNameDialog(current: current, cancel: cancel),
-    );
+/// name, or null when the hiker closed the dialog.
+Future<String?> askHikeName(BuildContext context, String current) => showDialog<String>(
+  context: context,
+  builder: (_) => _HikeNameDialog(current: current),
+);
 
 class _HikeNameDialog extends StatefulWidget {
-  const _HikeNameDialog({required this.current, required this.cancel});
+  const _HikeNameDialog({required this.current});
 
   final String current;
-  final bool cancel;
 
   @override
   State<_HikeNameDialog> createState() => _HikeNameDialogState();
@@ -179,11 +163,10 @@ class _HikeNameDialogState extends State<_HikeNameDialog> {
         onSubmitted: (_) => save(),
       ),
       actions: [
-        if (widget.cancel)
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(context.words('Cancel', 'Annulla')),
-          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(context.words('Cancel', 'Annulla')),
+        ),
         FilledButton(
           onPressed: problem == null ? save : null,
           child: Text(context.words('Save', 'Salva')),
@@ -225,46 +208,6 @@ Future<void> _start(
   }
 }
 
-/// Asks whether the hike is completed (suggesting yes near the route's end, and for a free
-/// recording, which has no end to reach); a completed hike can be named (its current title
-/// offered). Then stops the recorder and tells the hiker what happened.
-Future<void> _stop(BuildContext context, WidgetRef ref) async {
-  final status = ref.read(recordingProvider);
-  final completed = await askCompleted(
-    context,
-    suggested:
-        status.route == null ||
-        suggestCompleted(ref.read(userPositionProvider), status.end, reachM: startReachM),
-  );
-  if (completed == null || !context.mounted) return;
-  // Without points the recording is dropped at stop: nothing to name
-  if (status.id case final id? when completed && status.points > 0) {
-    final current = status.title ?? freeRecordingTitle(DateTime.now(), italian: context.italian);
-    final name = await askHikeName(context, current, cancel: false);
-    if (!context.mounted) return;
-    // Named before stopping: the upload at stop already carries the name
-    if (name != null && name != current) await renameRecordingAndTell(context, ref, id, name);
-    if (!context.mounted) return;
-  }
-  try {
-    final saved = await ref.read(recordingProvider.notifier).stop(completed: completed);
-    if (!context.mounted) return;
-    _tell(
-      context,
-      saved == 0
-          ? context.words('No GPS points saved.', 'Nessun punto GPS salvato.')
-          : context.words(
-              'Saved on this iPhone. Open Activities to see it.',
-              'Salvata su questo iPhone. La trovi in Attività.',
-            ),
-    );
-  } on PlatformException catch (error) {
-    if (context.mounted) _tell(context, _errorMessage(context, error.code));
-  } on MissingPluginException {
-    if (context.mounted) _tell(context, _errorMessage(context, null));
-  }
-}
-
 String _stopLabel(BuildContext context, RecordingState status) => status.points == 0
     ? context.words('Stop · waiting for GPS', 'Ferma · in attesa del GPS')
     : context.words('Stop · ${status.points} points', 'Ferma · ${status.points} punti');
@@ -288,8 +231,14 @@ class _StopRecordingButtonState extends ConsumerState<StopRecordingButton> {
       onPressed: _busy
           ? null
           : () async {
+              if (_busy) return;
               setState(() => _busy = true);
-              await _stop(context, ref);
+              if (widget.dashboard) {
+                Navigator.pop(context, true);
+                return;
+              } else {
+                await _finish(context, ProviderScope.containerOf(context, listen: false));
+              }
               if (mounted) setState(() => _busy = false);
             },
       icon: const Icon(Icons.stop),
@@ -355,7 +304,7 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
       );
       if (mounted && ref.read(recordingProvider).recording) {
         ref.read(_planProvider.notifier).remember(widget.route, widget.plannedM, widget.minutes);
-        _dashboard(context);
+        await _dashboard(context);
       }
     }
     if (mounted) setState(() => _busy = false);
@@ -502,7 +451,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     if (await _askSyncOnce(context, ref) && mounted) {
       final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
       await _start(context, ref, (recorder) => recorder.start(title: title));
-      if (mounted && ref.read(recordingProvider).recording) _dashboard(context);
+      if (mounted && ref.read(recordingProvider).recording) await _dashboard(context);
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -580,14 +529,19 @@ class _PlanState extends Notifier<_Plan?> {
       state = (route: route, length: length, minutes: minutes);
 }
 
-void _dashboard(BuildContext context) => showModalBottomSheet<void>(
-  context: context,
-  useRootNavigator: true,
-  useSafeArea: true,
-  showDragHandle: true,
-  isScrollControlled: true,
-  builder: (_) => const _RecordingSheet(),
-);
+Future<void> _dashboard(BuildContext context) async {
+  final finish = await showModalBottomSheet<bool>(
+    context: context,
+    useRootNavigator: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    isScrollControlled: true,
+    builder: (_) => const _RecordingSheet(),
+  );
+  if (finish == true && context.mounted) {
+    await _finish(context, ProviderScope.containerOf(context, listen: false));
+  }
+}
 
 /// Live metrics from the same saved fixes as Activities. Only the clock ticks.
 class RecordingMetrics extends StatelessWidget {

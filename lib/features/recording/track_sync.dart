@@ -305,13 +305,25 @@ class TrackSyncer extends Notifier<int> {
     ];
   }
 
+  RecordingSync savedStatus(String id, int points) {
+    final status = _sync.statusOf(id, points: points, completed: true);
+    final named = !ref.read(sharedPreferencesProvider).containsKey(TrackSync.titleKey(id));
+    return (
+      pending: status.pending,
+      error: status.error,
+      synced: status.synced && named && _sync.uploaded(id) >= points,
+    );
+  }
+
   /// Names recording [id] [title] on the phone and, with the hiker's consent, on the account with
-  /// the next upload (started now). Throws when the phone could not save it.
-  Future<void> rename(String id, String title) async {
+  /// the next upload (started now unless stopping). Throws when the phone could not save it.
+  Future<void> rename(String id, String title, {bool syncNow = true}) async {
     await renameRecording(id, title);
     ref.invalidate(localRecordingsProvider);
-    await ref.read(sharedPreferencesProvider).setString(TrackSync.titleKey(id), title);
-    await sync();
+    if (!await ref.read(sharedPreferencesProvider).setString(TrackSync.titleKey(id), title)) {
+      throw PlatformException(code: 'storage');
+    }
+    if (syncNow) await sync();
   }
 
   /// Uploads what is pending; a call during a run makes it run once more afterwards.

@@ -153,12 +153,14 @@ class MetricStrip extends StatelessWidget {
     this.compact = false,
     this.icons,
     this.center = false,
+    this.framed = false,
   });
 
   /// Each cell: its value and its label.
   final List<(String, String)> items;
   final List<IconData>? icons;
   final bool center;
+  final bool framed;
 
   /// Smaller figures and padding (tour rows in a list).
   final bool compact;
@@ -168,7 +170,9 @@ class MetricStrip extends StatelessWidget {
     final border = BorderSide(color: Theme.of(context).colorScheme.outlineVariant);
     return DecoratedBox(
       decoration: BoxDecoration(
-        border: Border(top: border, bottom: border),
+        border: framed ? Border.fromBorderSide(border) : Border(top: border, bottom: border),
+        borderRadius: framed ? BorderRadius.circular(16) : null,
+        color: framed ? Theme.of(context).colorScheme.surfaceContainerLow : null,
       ),
       child: LayoutBuilder(
         builder: (context, box) {

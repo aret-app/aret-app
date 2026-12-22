@@ -165,9 +165,7 @@ void main() {
     });
   }
 
-  testWidgets('on phones every map runs under the bar, and its sheet reaches the bottom edge', (
-    tester,
-  ) async {
+  testWidgets('on phones every map and sheet ends above the footer', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = _MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
@@ -237,8 +235,9 @@ void main() {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final reason = '$tab, radar $radar';
-        expect(tester.getRect(find.byType(AretMap)), Offset.zero & screen, reason: reason);
-        expect(sheet().bottom, screen.height, reason: reason);
+        final footer = tester.getRect(find.byKey(const ValueKey('navigation-footer')));
+        expect(tester.getRect(find.byType(AretMap)).bottom, footer.top, reason: reason);
+        expect(sheet().bottom, footer.top, reason: reason);
         expect(find.byTooltip('Radar meteo').hitTestable(), findsOneWidget, reason: reason);
         if (radar) {
           // The radar's card rides on the sheet's top edge, above the bar
@@ -250,7 +249,7 @@ void main() {
           if (find.byType(DraggableScrollableSheet).evaluate().isNotEmpty) {
             // The map's credit (i) sits just above the folded sheet
             final covered = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap))).bottom;
-            expect(screen.height - covered, closeTo(sheet().top, 1), reason: reason);
+            expect(footer.top - covered, closeTo(sheet().top, 1), reason: reason);
           }
         }
       }
@@ -325,8 +324,13 @@ void main() {
           expect(button.bottom, lessThan(map.top + map.height / 2), reason: '$reason, $toggle');
         }
         if (screen.width < wideLayout) {
-          // The map fills the screen; the sheet over it ends at the screen's bottom edge
-          expect(map, Offset.zero & screen, reason: reason);
+          final action = find.byKey(const ValueKey('route-action'));
+          final footer = find.byKey(const ValueKey('navigation-footer'));
+          expect(
+            map.bottom,
+            tester.getRect(action.evaluate().isEmpty ? footer : action).top,
+            reason: reason,
+          );
           final sheet = tester.getRect(
             find
                 .descendant(
@@ -335,7 +339,7 @@ void main() {
                 )
                 .first,
           );
-          expect(sheet.bottom, screen.height, reason: reason);
+          expect(sheet.bottom, map.bottom, reason: reason);
           expect(sheet.top, greaterThan(screen.height / 3), reason: reason);
         } else {
           // Full height, with the panel beside it
@@ -554,7 +558,10 @@ void main() {
     // The tour opens under its back and close controls.
     expect(find.byType(DraggableScrollableSheet), findsOneWidget);
     expect(find.text('Escursione').hitTestable(), findsOneWidget);
-    expect(tester.getRect(find.byType(AretMap)), Offset.zero & const Size(332, 662));
+    final action = find.byKey(const ValueKey('route-action'));
+    final fixed = tester.getRect(action);
+    expect(tester.getRect(find.byType(AretMap)).bottom, fixed.top);
+    expect(fixed.bottom, tester.getRect(find.byKey(const ValueKey('navigation-footer'))).top);
     await waitFor(find.text('Inizia'));
     expect(find.text('Dettagli del percorso'), findsOneWidget);
     final sheet = find.descendant(
@@ -562,6 +569,18 @@ void main() {
       matching: find.byType(Scrollable),
     );
     await tester.dragUntilVisible(find.text('Meteo sul percorso'), sheet, const Offset(0, -100));
+    await settle();
+    expect(tester.getRect(action), fixed);
+    final controller = tester
+        .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
+        .controller!;
+    controller.jumpTo(1);
+    await settle();
+    expect(
+      tester.getRect(find.textContaining('OpenMapTiles').first).top,
+      greaterThan(tester.getRect(find.text('Escursione')).bottom),
+    );
+    await tester.ensureVisible(find.text('Meteo sul percorso'));
     await settle();
     await tester.tap(find.text('Meteo sul percorso'));
     await settle();

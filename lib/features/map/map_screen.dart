@@ -213,6 +213,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         }
       },
       child: MapWithPanel(
+        action:
+            !_editing &&
+                detail is AsyncData<TourDetailAnswer> &&
+                ref.watch(freeRecordingSupportedProvider)
+            ? StartRecordingButton(
+                plannedM: detail.value.tour.lengthM,
+                minutes: detail.value.tour.durationMin,
+                lines: RouteView.fromTour(detail.value.tour).lines,
+                route: (kind: 'tour', ref: detail.value.tour.id),
+                title: _TourPanel._tourTitle(detail.value, italian: context.italian),
+                loop: true,
+              )
+            : null,
         credit: const MapSources(),
         map: AretMap(
           bearing: _bearing,
@@ -624,7 +637,7 @@ class _TourPanel extends ConsumerWidget {
     }
   }
 
-  String _tourTitle(TourDetailAnswer answer, {required bool italian}) => catalogueTourTitle(
+  static String _tourTitle(TourDetailAnswer answer, {required bool italian}) => catalogueTourTitle(
     title: answer.tour.title,
     destination: answer.place.name,
     start: answer.tour.start.name,
@@ -663,14 +676,6 @@ class _TourPanel extends ConsumerWidget {
             credit: routeCredit(value.data, italian: context.italian),
             onMark: onMark,
             onGpx: () => _gpx(context, ref, value),
-            action: StartRecordingButton(
-              plannedM: value.tour.lengthM,
-              minutes: value.tour.durationMin,
-              lines: RouteView.fromTour(value.tour).lines,
-              route: (kind: 'tour', ref: value.tour.id),
-              title: _tourTitle(value, italian: context.italian),
-              loop: true,
-            ),
             weather: RainAlongTheWay(
               key: ValueKey(value.tour.id),
               route: RouteView.fromTour(
