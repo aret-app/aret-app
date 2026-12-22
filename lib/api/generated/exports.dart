@@ -17,6 +17,7 @@ export 'planning/models/planned_route.dart';
 export 'planning/models/point_on_track.dart';
 export 'planning/models/profile.dart';
 export 'planning/models/slope.dart';
+export 'planning/models/trace_request.dart';
 export 'planning/models/track_card.dart';
 export 'planning/planning_client.dart';
 export 'routes/models/multi_line_string.dart';

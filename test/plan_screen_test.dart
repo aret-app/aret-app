@@ -1,16 +1,34 @@
+import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/plan/plan_screen.dart';
 import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/recording/free_recording.dart';
+import 'package:aret/features/recording/position.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_api.dart';
 
 void main() {
+  test('a plan along a hike is kept by its trace: two loops from one car park, two slots', () {
+    final route = PlanAnswer.fromJson(fixture('plan_answer')).route;
+    const parking = LatLng(44.052598, 10.342544);
+    const east = [parking, LatLng(44.0526, 10.35), LatLng(44.06, 10.35), parking];
+    const west = [parking, LatLng(44.0526, 10.33), LatLng(44.06, 10.33), parking];
+    final ref = planRecording(route, trace: east);
+    expect(ref.kind, 'plan');
+    expect(planRecording(route, trace: west).ref, isNot(ref.ref));
+    expect(planRecording(route, trace: [...east]), ref, reason: 'the same hike again');
+    expect(ref.ref, isNot(planRecording(route).ref), reason: 'not the plan of its ends');
+    expect(planRecording(route).ref, planRef(route.points));
+  });
+
   testWidgets('a routing failure is visible even with the planner sheet collapsed', (tester) async {
     // Use MapLibre's desktop placeholder instead of a native map.
     debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
@@ -118,4 +136,71 @@ void main() {
       expect(thumb.resolve({})?.icon, Icons.close);
     },
   );
+
+  testWidgets('Ripeti\'s plan along a hike shows as the plan, ready to start', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('app.aret/free_recording');
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'status' => {'recording': false, 'points': 0},
+        'list' => <Object>[],
+        _ => null,
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({'recording.sync': false});
+    final api = FakeApi({
+      '/api/places/v1/plan/trace': (_) => (status: 200, body: fixture('plan_answer')),
+    });
+    final container = ProviderContainer.test(
+      overrides: [
+        dioProvider.overrideWithValue(api.dio()),
+        sharedPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+        freeRecordingSupportedProvider.overrideWithValue(true),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: lightTheme(),
+          locale: const Locale('it'),
+          supportedLocales: const [Locale('it')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: const Scaffold(body: PlanScreen()),
+        ),
+      ),
+    );
+    const start = LatLng(44.052598, 10.342544);
+    final planning = container.read(plannerProvider.notifier).loadTrace(const [
+      start,
+      LatLng(44.0388, 10.3324),
+      LatLng(44.034456, 10.324105),
+    ]);
+    // The hiker is at the start
+    container.read(userPositionProvider.notifier).update(start);
+    // The plan, then the weather's request it starts (a 404 here)
+    for (var i = 0; i < 3; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+    await planning;
+    await tester.drag(find.text('Pianifica').first, const Offset(0, -600));
+    await tester.pump(const Duration(seconds: 1));
+    expect(api.requests.first.path, '/api/places/v1/plan/trace');
+    expect(find.textContaining('Percorso dalla tua escursione.'), findsOneWidget);
+    expect(find.textContaining('Percorso dalla tua escursione · '), findsOneWidget, reason: 'card');
+    expect(find.textContaining('Partenza · '), findsOneWidget);
+    expect(find.textContaining('Arrivo · '), findsOneWidget);
+    final inizia = find.widgetWithText(FilledButton, 'Inizia');
+    await tester.ensureVisible(inizia);
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.widget<FilledButton>(inizia).onPressed, isNotNull);
+  });
 }

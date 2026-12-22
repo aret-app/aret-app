@@ -29,9 +29,18 @@ import '../weather/radar_bar.dart';
 import '../weather/rain_along_the_way.dart';
 import 'planner.dart';
 
-/// How a planned route is kept with its recording: by [planRef] of the points asked for, so
-/// Resume offers only this plan's unfinished recording.
-RecordingRoute planRecording(PlannedRoute route) => (kind: 'plan', ref: planRef(route.points));
+/// How a planned route is kept with its recording: by [planRef] of the points asked for, or of
+/// the walked [trace] it follows (Ripeti: two loops from one car park share their ends), so Resume
+/// offers only this plan's unfinished recording.
+RecordingRoute planRecording(PlannedRoute route, {List<LatLng>? trace}) => (
+  kind: 'plan',
+  ref: planRef(switch (trace) {
+    final trace? => [
+      for (final p in trace) [p.longitude, p.latitude],
+    ],
+    null => route.points,
+  }),
+);
 
 /// A short id for a plan, the same for the same [points] (`[lon, lat]`, rounded to ~1 m): 12 hex
 /// digits from two polynomial hashes modulo primes below 2^31, exact on the web too.
@@ -135,7 +144,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             null => null,
           },
           recordingRoute: switch (planned.route?.value) {
-            final value? => planRecording(value.route),
+            final value? => planRecording(value.route, trace: planned.trace),
             null => null,
           },
           onReady: (layers) {
@@ -178,7 +187,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             Text(context.words('Plan', 'Pianifica'), style: Minimal.title),
             const SizedBox(height: 6),
             Text(
-              context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
+              planned.trace != null
+                  ? context.words(
+                      'Route from your hike. Change the points to plan another way.',
+                      'Percorso dalla tua escursione. Cambia i punti per pianificarne un altro.',
+                    )
+                  : context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
               style: Minimal.note(context),
             ),
             const SizedBox(height: 16),
@@ -393,22 +407,29 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 RouteCard(
                   route: RouteView.fromPlan(value.route, title: title),
                   credit: routeCredit(value.data, italian: context.italian),
-                  subtitle: state.roundTrip
+                  subtitle: state.trace != null
+                      ? context.words('Route from your hike', 'Percorso dalla tua escursione')
+                      : state.roundTrip
                       ? context.words('Round trip', 'Andata e ritorno')
                       : context.words('One way', 'Sola andata'),
                   onMark: (spot) => _layers?.mark(spot),
                   onGpx: () => _gpx(context, ref, title),
                   action: StartRecordingButton(
                     lines: RouteView.fromPlan(value.route, title: title).lines,
-                    route: planRecording(value.route),
+                    route: planRecording(value.route, trace: state.trace),
                     title: title,
                     loop: state.roundTrip,
                   ),
                   weather: RainAlongTheWay(
-                    // A new route starts a new check
-                    key: ValueKey(Object.hashAll(value.route.points.expand((p) => p))),
+                    // A new route starts a new check (two traces may share their ends)
+                    key: ValueKey(
+                      Object.hash(
+                        Object.hashAll(value.route.points.expand((p) => p)),
+                        value.route.lengthM,
+                      ),
+                    ),
                     route: RouteView.fromPlan(value.route, title: title),
-                    recordingRoute: planRecording(value.route),
+                    recordingRoute: planRecording(value.route, trace: state.trace),
                     onMarks: (marks) => _layers?.showWeather(marks),
                     onRadar: () {
                       if (!ref.read(mapLayersProvider).radar) {

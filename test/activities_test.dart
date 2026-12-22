@@ -2,19 +2,26 @@
 // Synthetic hikes only, never real personal tracks.
 
 import 'package:aret/api/generated/aret_api.dart';
-import 'package:aret/app/settings_store.dart';
+import 'package:aret/app/providers.dart';
+import 'package:aret/features/map/explore.dart';
+import 'package:aret/features/map/route_flow.dart';
+import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/hike_stats.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
+import 'package:aret/features/tracks/repeat.dart';
 import 'package:aret/features/tracks/tracks.dart';
 import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'support/fake_api.dart';
 import 'tracks_test.dart' show summary;
 
 const _channel = MethodChannel('app.aret/free_recording');
@@ -40,14 +47,51 @@ final _withBreak = [
 ];
 
 /// A local recording's summary as the native side lists it.
-Map<String, Object?> _local(String id, String title, DateTime started, {bool completed = true}) => {
+Map<String, Object?> _local(
+  String id,
+  String title,
+  DateTime started, {
+  bool completed = true,
+  Map<String, String>? route,
+}) => {
   'id': id,
   'title': title,
   'started': started.millisecondsSinceEpoch / 1000,
   'seconds': 1500.0,
   'points': 4,
   'completed': completed,
+  'route': ?route,
 };
+
+/// [summary] following [route].
+Map<String, Object?> _following(Map<String, Object?> track, String kind, String ref) => {
+  ...track,
+  'route': {'kind': kind, 'ref': ref},
+};
+
+/// An account-only track with the [_withBreak] points.
+TrackDetail _detail(Map<String, Object?> track) => TrackDetail.fromJson({
+  ...track,
+  'points': [
+    for (final f in _withBreak)
+      {
+        'lat': f['lat'],
+        'lon': f['lon'],
+        'ele': f['elevation'],
+        'speed': f['speed'],
+        'time': DateTime.fromMillisecondsSinceEpoch(
+          ((f['time']! as num) * 1000).round(),
+          isUtc: true,
+        ).toIso8601String(),
+      },
+  ],
+  'breaks': <Object>[],
+});
+
+/// A trace from [points] of metres (north, east) from 44 N 10 E.
+List<LatLng> _trace(List<(double, double)> points) => [
+  for (final (north, east) in points) LatLng(44 + north / 111195, 10 + east / (111195 * 0.7193398)),
+];
 
 /// The account's tracks, already loaded.
 class _Remote extends Tracks {
@@ -62,23 +106,27 @@ class _Remote extends Tracks {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  void recorder({
+  List<MethodCall> recorder({
     List<Map<String, Object?>> local = const [],
     Map<String, Object?> status = const {'recording': false, 'points': 0},
+    List<Map<String, Object?>>? points,
   }) {
+    final calls = <MethodCall>[];
     final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(_channel, (call) async {
+      calls.add(call);
       switch (call.method) {
         case 'status':
           return status;
         case 'list':
           return local;
         case 'points':
-          return _withBreak.skip((call.arguments as Map)['from'] as int).toList();
+          return (points ?? _withBreak).skip((call.arguments as Map)['from'] as int).toList();
       }
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(_channel, null));
+    return calls;
   }
 
   Future<void> pump(
@@ -87,12 +135,16 @@ void main() {
     List<Map<String, Object?>> remote = const [],
     bool canRecord = true,
     List<Override> overrides = const [],
+    Map<String, Object> saved = const {'recording.sync': false},
+    FakeApi? api,
+    GoRouter? router,
   }) async {
-    SharedPreferences.setMockInitialValues({'recording.sync': false});
+    SharedPreferences.setMockInitialValues(saved);
     final preferences = await SharedPreferences.getInstance();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          if (api != null) aretApiProvider.overrideWithValue(AretApi(api.dio())),
           sharedPreferencesProvider.overrideWithValue(preferences),
           freeRecordingSupportedProvider.overrideWithValue(canRecord),
           tracksProvider.overrideWith(
@@ -100,7 +152,9 @@ void main() {
           ),
           ...overrides,
         ],
-        child: MaterialApp(home: Scaffold(body: child)),
+        child: router != null
+            ? MaterialApp.router(routerConfig: router)
+            : MaterialApp(home: Scaffold(body: child)),
       ),
     );
     await tester.pumpAndSettle();
@@ -180,7 +234,7 @@ void main() {
   testWidgets('the list: running first, then by date, each with its numbers', (tester) async {
     recorder(
       local: [
-        _local('b', 'Sentiero 42', _t0, completed: false),
+        _local('b', 'Sentiero 42', _t0, completed: false, route: {'kind': 'route', 'ref': '42'}),
         _local('a', 'Escursione del 20 dic', DateTime.utc(2026, 12, 20)),
       ],
       status: {'recording': true, 'points': 4, 'id': 'r', 'title': 'Hike now'},
@@ -188,7 +242,10 @@ void main() {
     await pump(
       tester,
       const TracksScreen(),
-      remote: [summary('c', 'Pania', '07-01'), summary('b', 'Sentiero 42', '12-10')],
+      remote: [
+        _following(summary('c', 'Pania', '07-01'), 'tour', 'node/1~way/2'),
+        summary('b', 'Sentiero 42', '12-10'),
+      ],
     );
     final titles = ['Hike now', 'Escursione del 20 dic', 'Sentiero 42', 'Pania'];
     for (final title in titles) {
@@ -198,11 +255,51 @@ void main() {
     expect(tops, orderedEquals([...tops]..sort()));
     expect(find.text('In progress'), findsOneWidget);
     expect(find.text('To complete'), findsOneWidget);
-    // On the phone: from its fixes; only on the account: the account's summary
-    expect(find.text('2.0 km · 25 min · ↗ 100 m'), findsNWidgets(3));
-    expect(find.text('8.1 km · 3 h 30 · ↗ 841 m'), findsOneWidget);
+    // On the phone: from its fixes, with the moving time; only on the account: its summary
+    expect(find.text('2.0 km'), findsNWidgets(3));
+    expect(find.text('20 min'), findsNWidgets(3));
+    expect(find.text('Moving time'), findsNWidgets(3));
+    expect(find.text('↗ 100 m'), findsNWidgets(3));
+    expect(find.text('8.1 km'), findsOneWidget);
+    expect(find.text('3 h 30'), findsOneWidget);
+    expect(find.text('Time'), findsOneWidget);
+    expect(find.text('↗ 841 m'), findsOneWidget);
+    // What each followed: a free recording, nothing
+    expect(find.text('Trail'), findsOneWidget);
+    expect(find.text('Tour'), findsOneWidget);
+    expect(find.text('Plan'), findsNothing);
+    // The trace's shape for those on the phone; none without points
+    expect(find.byType(TraceShape), findsNWidgets(3));
     // Sync is silent
     expect(find.textContaining('sync'), findsNothing);
+  });
+
+  testWidgets('a card is one button, at least 48 px, that opens the hike', (tester) async {
+    final semantics = tester.ensureSemantics();
+    recorder(local: [_local('a', 'Escursione del 20 dic', _t0)]);
+    final router = GoRouter(
+      initialLocation: '/tracks',
+      routes: [
+        GoRoute(
+          path: '/tracks',
+          builder: (_, _) => const Scaffold(body: TracksScreen()),
+          routes: [
+            GoRoute(path: ':id', builder: (_, state) => Text('hike ${state.pathParameters['id']}')),
+          ],
+        ),
+      ],
+    );
+    await pump(tester, const SizedBox(), router: router);
+    final card = find.byType(ActivityCard);
+    expect(tester.getSize(card).height, greaterThanOrEqualTo(48));
+    final node = tester.getSemantics(find.descendant(of: card, matching: find.byType(InkWell)));
+    expect(node, isSemantics(isButton: true, hasTapAction: true));
+    expect(node.label, contains('Escursione del 20 dic'));
+    expect(node.label, contains('2.0 km'));
+    await tester.tap(find.byType(TraceShape));
+    await tester.pumpAndSettle();
+    expect(find.text('hike a'), findsOneWidget, reason: 'the whole card opens it');
+    semantics.dispose();
   });
 
   testWidgets('no hikes: a hint to Record or Start', (tester) async {
@@ -279,4 +376,217 @@ void main() {
     expect(freeRecordingTitle(DateTime(2026, 12, 20), italian: true), 'Escursione del 20 dic');
     expect(freeRecordingTitle(DateTime(2026, 12, 20), italian: false), 'Hike on 20 Dec');
   });
+
+  group('renaming from the detail', () {
+    Future<void> rename(WidgetTester tester, String from, String to) async {
+      await tester.tap(find.byTooltip('Rename'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextField, from), findsOneWidget, reason: 'the current name');
+      await tester.enterText(find.byType(TextField), to);
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      // The upload's or the account's round trip
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+    }
+
+    const panel = SingleChildScrollView(child: _panel);
+
+    testWidgets('on the phone only while sync is off', (tester) async {
+      final calls = recorder(local: [_local('d', 'Sentiero 42', _t0, completed: false)]);
+      final api = FakeApi({});
+      await pump(tester, panel, api: api);
+      await rename(tester, 'Sentiero 42', 'Pania');
+      expect(calls.where((c) => c.method == 'rename').single.arguments, {
+        'id': 'd',
+        'title': 'Pania',
+      });
+      expect(api.requests, isEmpty);
+    });
+
+    testWidgets('and on the account, silently, while sync is on', (tester) async {
+      final calls = recorder(local: [_local('d', 'Sentiero 42', _t0, completed: false)]);
+      final api = FakeApi({
+        '/api/tracks/v1/tracks/d': (_) => (status: 200, body: summary('d', 'Pania', '12-10')),
+      });
+      await pump(
+        tester,
+        panel,
+        api: api,
+        // All its points already up, its flag too
+        saved: {'recording.sync': true, 'recording.uploaded.d': 4, 'recording.closed.d': false},
+      );
+      await rename(tester, 'Sentiero 42', 'Pania');
+      expect(calls.where((c) => c.method == 'rename'), hasLength(1));
+      final patch = api.requests.where((r) => r.method == 'PATCH').single;
+      expect(jsonBody(patch), {'completed': false, 'title': 'Pania'});
+      expect(find.textContaining('sync'), findsNothing);
+    });
+
+    testWidgets('only on the account: the server\'s refusal is shown', (tester) async {
+      final api = FakeApi({
+        '/api/tracks/v1/tracks/d': (_) => (
+          status: 400,
+          body: {'title': 'Bad Request', 'status': 400, 'detail': 'refused by the server'},
+        ),
+      });
+      await pump(
+        tester,
+        panel,
+        canRecord: false,
+        api: api,
+        overrides: [
+          trackDetailProvider.overrideWith(
+            (ref, id) async => _detail(summary('d', 'Pania', '12-10')),
+          ),
+        ],
+      );
+      // Too long for the account: not even sent
+      await tester.tap(find.byTooltip('Rename'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'x' * 201);
+      await tester.pump();
+      expect(find.text('200 characters at most.'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await rename(tester, 'Pania', 'Pania della Croce');
+      expect(jsonBody(api.requests.single), {'completed': true, 'title': 'Pania della Croce'});
+      expect(find.text('refused by the server'), findsOneWidget);
+    });
+  });
+
+  group('Ripeti', () {
+    GoRouter router() => GoRouter(
+      initialLocation: '/tracks/d',
+      routes: [
+        GoRoute(
+          path: '/tracks/:id',
+          builder: (_, _) => const Scaffold(body: SingleChildScrollView(child: _panel)),
+        ),
+        GoRoute(path: '/map', builder: (_, _) => const Text('Map section')),
+        GoRoute(path: '/plan', builder: (_, _) => const Text('Plan section')),
+      ],
+    );
+
+    ProviderContainer container(WidgetTester tester) =>
+        ProviderScope.containerOf(tester.element(find.byType(Text).first));
+
+    testWidgets('a hike that followed a tour opens that tour on the Map', (tester) async {
+      const tour = 'node/3140315349~way/299132725';
+      final api = FakeApi({
+        '/api/places/v1/tours/detail': (_) => (status: 200, body: fixture('tour_detail_answer')),
+      });
+      await pump(
+        tester,
+        const SizedBox(),
+        canRecord: false,
+        api: api,
+        router: router(),
+        overrides: [
+          trackDetailProvider.overrideWith(
+            (ref, id) async => _detail(_following(summary('d', 'Pania', '12-10'), 'tour', tour)),
+          ),
+        ],
+      );
+      await tester.ensureVisible(find.text('Repeat'));
+      await tester.tap(find.text('Repeat'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('Map section'), findsOneWidget);
+      expect(api.requests.single.uri.queryParameters, {
+        'to': 'node/3140315349',
+        'from': 'way/299132725',
+      });
+      final explore = container(tester).read(exploreProvider);
+      expect(explore.tour?.value?.tour.id, tour);
+      expect(explore.place?.name, 'Pania della Croce');
+    });
+
+    testWidgets('a free loop is planned again along its walked trace, not as a round trip', (
+      tester,
+    ) async {
+      // A 1 km square walked anticlockwise (east first), a fix every 5 m, ending 20 m from the start
+      final square = _trace([(0, 0), (0, 1000), (1000, 1000), (1000, 0), (20, 0)]);
+      final walked = [
+        for (final (i, p) in _densify(square, 5).indexed)
+          {
+            'lat': p.latitude,
+            'lon': p.longitude,
+            'time': _t0.add(Duration(seconds: 4 * i)).millisecondsSinceEpoch / 1000,
+          },
+      ];
+      recorder(local: [_local('d', 'Anello', _t0)], points: walked);
+      final api = FakeApi({
+        '/api/places/v1/plan/trace': (_) => (status: 200, body: fixture('plan_answer')),
+      });
+      await pump(tester, const SizedBox(), api: api, router: router());
+      await tester.ensureVisible(find.text('Repeat'));
+      await tester.tap(find.text('Repeat'));
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('Plan section'), findsOneWidget);
+      // One request: the walked trace, thinned, in the direction walked; no round trip
+      final request = api.requests.single;
+      expect(request.path, '/api/places/v1/plan/trace');
+      final body = jsonBody(request);
+      expect(body.keys, ['trace']);
+      final sent = [
+        for (final p in body['trace']! as List)
+          LatLng(((p as List)[1] as num).toDouble(), (p[0] as num).toDouble()),
+      ];
+      // 3.98 km: a point every 25 m
+      expect(sent.length, inInclusiveRange(155, 165));
+      expect(sent.first.latitude, closeTo(walked.first['lat']!, 1e-6));
+      expect(sent.last.latitude, closeTo(walked.last['lat']!, 1e-6));
+      expect(sent[2].longitude, greaterThan(10), reason: 'the way it was walked: east');
+      expect(sent[2].latitude, closeTo(44, 1e-6));
+      final plan = container(tester).read(plannerProvider);
+      expect(plan.trace, hasLength(sent.length));
+      expect(plan.points, hasLength(2), reason: 'its start and end');
+      expect(plan.roundTrip, isFalse);
+      expect(plan.route?.value, isNotNull);
+    });
+  });
+
+  group('a trace thinned for the planner', () {
+    test('a point about every 25 m, the first and last kept', () {
+      // 1 km north with a fix every metre, then 10 m more
+      final line = _densify(_trace([(0, 0), (1010, 0)]), 1);
+      final thinned = simplifyTrace(line);
+      expect(thinned.first, line.first);
+      expect(thinned.last, line.last);
+      expect(thinned, hasLength(42), reason: '40 every 25 m, the start, the end 10 m after');
+      for (final (a, b) in [
+        for (var i = 1; i < thinned.length - 1; i++) (thinned[i - 1], thinned[i]),
+      ]) {
+        expect(metresBetween(a, b), closeTo(25, 1));
+      }
+      expect(simplifyTrace(line.take(2).toList()), line.take(2));
+    });
+
+    test('at most the planner\'s points, however long', () {
+      // 150 km with a fix every 10 m
+      final long = _densify(_trace([(0, 0), (150000, 0)]), 10);
+      final thinned = simplifyTrace(long);
+      expect(thinned.length, lessThanOrEqualTo(maxTracePoints));
+      expect(thinned.length, greaterThan(maxTracePoints - 10));
+      expect(thinned.first, long.first);
+      expect(thinned.last, long.last);
+    });
+  });
 }
+
+/// [line] with a point every [stepM] metres or so along each of its segments.
+List<LatLng> _densify(List<LatLng> line, double stepM) => [
+  line.first,
+  for (var i = 1; i < line.length; i++)
+    for (var j = 1, n = (metresBetween(line[i - 1], line[i]) / stepM).ceil(); j <= n; j++)
+      LatLng(
+        line[i - 1].latitude + (line[i].latitude - line[i - 1].latitude) * j / n,
+        line[i - 1].longitude + (line[i].longitude - line[i - 1].longitude) * j / n,
+      ),
+];
+
+void _noMark(LatLng? _) {}
+
+const _panel = TrackDetailPanel(id: 'd', onMark: _noMark);

@@ -63,6 +63,26 @@ class PrebuiltRoute {
     },
   );
 
+  /// The route from `/v1/routes/{osm_id}` (a hike that followed it, repeated).
+  factory PrebuiltRoute.fromDetail(RouteDetail route) => PrebuiltRoute(
+    osmId: route.osmId,
+    name: route.name,
+    ref: route.ref,
+    network: route.network,
+    difficulty: route.difficulty,
+    complete: route.complete,
+    lengthM: route.lengthM.round(),
+    ascentM: route.ascentM?.round(),
+    descentM: route.descentM?.round(),
+    eleMax: route.eleMax?.round(),
+    durationMin: route.durationMin,
+    durationReverseMin: route.durationReverseMin,
+    start: switch (route.start) {
+      [final lon, final lat, ...] => (lon: lon.toDouble(), lat: lat.toDouble()),
+      _ => null,
+    },
+  );
+
   /// The OpenStreetMap relation.
   final int osmId;
   final String? name;

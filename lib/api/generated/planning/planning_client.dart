@@ -6,6 +6,7 @@ import 'package:dio/dio.dart' show Dio, Options, ResponseType, ResponseBody, Can
 
 import 'models/plan_answer.dart' as models show PlanAnswer;
 import 'models/plan_request.dart' as models show PlanRequest;
+import 'models/trace_request.dart' as models show TraceRequest;
 
 class PlanningClient {
   PlanningClient(this._transport);
@@ -94,6 +95,95 @@ class PlanningClient {
     );
     final response = await _transport.request<dynamic>(
       "/api/places/v1/plan/gpx",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return await (response.data as ResponseBody).stream.expand((chunk) => chunk).toList();
+  }
+
+  /// `POST /v1/plan/trace`: a route along a line the hiker walked, on the paths and roads it was
+  /// walked on, with the same detail as a tour. 422 when the trace matches no path or road.
+  ///
+  /// Plans a route along a walked line (e.g. a recorded hike, to repeat it): the trace is matched to the paths, tracks and roads it was walked on, in the same direction and loops included, with no difficulty limit. The answer is the same as `POST /v1/plan`'s; its `points` are the start and end of the trace.
+  Future<models.PlanAnswer> planTraceRoute({
+    Map<String, Object?> extra = const {
+      "openapi.servers": [
+        {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
+      ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.TraceRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/places/v1/plan/trace",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.PlanAnswer.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// `POST /v1/plan/trace/gpx`: the same route along a trace as a GPX 1.1 download.
+  Future<List<int>> planTraceGpx({
+    Map<String, Object?> extra = const {
+      "openapi.servers": [
+        {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
+      ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.TraceRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.stream,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/gpx+xml",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/places/v1/plan/trace/gpx",
       options: _options,
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,

@@ -145,6 +145,7 @@ void main() {
       200,
       scrollable: find.descendant(of: find.byType(TracksScreen), matching: find.byType(Scrollable)),
     );
+    expect(find.byType(ActivityCard), findsWidgets);
   });
 
   atEverySize('a hike\'s numbers in the panel', (tester) async {
@@ -170,6 +171,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Resume'), findsOneWidget);
+    expect(find.text('Repeat'), findsOneWidget);
+    expect(find.byTooltip('Rename'), findsOneWidget);
   });
 
   atEverySize('the stop dialog', (tester) async {
@@ -188,6 +191,31 @@ void main() {
     await tester.tap(find.text('Stop'));
     await tester.pumpAndSettle();
     expect(find.text('Hike completed?'), findsOneWidget);
+  });
+
+  atEverySize('the name dialog after a completed hike', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme(),
+        darkTheme: darkTheme(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => askHikeName(
+              context,
+              'Pania della Croce da Col di Favilla per il Sentiero 7 e la Foce di Mosceta',
+            ),
+            child: const Text('Name'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Name'));
+    await tester.pumpAndSettle();
+    expect(find.text('Name this hike'), findsOneWidget);
+    // With its error too
+    await tester.enterText(find.byType(TextField), '');
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a name.'), findsOneWidget);
   });
 
   atEverySize('a tour card in the panel', (tester) async {

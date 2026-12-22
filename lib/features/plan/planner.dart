@@ -1,5 +1,6 @@
 /// The planner's state: points, round trip, difficulty limit, and the route (places-svc
-/// `POST /v1/plan`, ADR-0006). Plans again after every change once there are two points.
+/// `POST /v1/plan`, ADR-0006). Plans again after every change once there are two points. Ripeti
+/// plans along a walked trace instead (`POST /v1/plan/trace`) until the hiker changes the plan.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,9 +30,19 @@ class PlanPoint {
 /// `plan.rs`, `MAX_POINTS`).
 const maxPlanPoints = 8;
 
+/// Most points in a walked trace to plan along, as the backend accepts (aret-backend `plan.rs`,
+/// `MAX_TRACE_POINTS`).
+const maxTracePoints = 5000;
+
 /// What the planner holds.
 class PlannerState {
-  const PlannerState({this.points = const [], this.roundTrip = false, this.maxSac, this.route});
+  const PlannerState({
+    this.points = const [],
+    this.roundTrip = false,
+    this.maxSac,
+    this.route,
+    this.trace,
+  });
 
   /// In walking order: the start, then the others; the last is the destination (or the turning
   /// point of a round trip).
@@ -45,6 +56,10 @@ class PlannerState {
 
   /// The planned route, once there are two points.
   final AsyncValue<PlanAnswer>? route;
+
+  /// A walked line the route follows instead of going through the points (Ripeti), in walking
+  /// order; the points are then its start and end.
+  final List<LatLng>? trace;
 
   /// Ready to plan.
   bool get canPlan => points.length >= 2;
@@ -61,6 +76,16 @@ class PlannerState {
     roundTrip: roundTrip,
     maxSac: maxSac,
   );
+
+  /// The request to plan along [trace], if there is one.
+  TraceRequest? traceRequest() => switch (trace) {
+    final trace? => TraceRequest(
+      trace: [
+        for (final p in trace) [_round6(p.longitude), _round6(p.latitude)],
+      ],
+    ),
+    null => null,
+  };
 
   /// `First → Last`, and `and back` for a round trip.
   String get title => displayTitle();
@@ -82,6 +107,7 @@ class PlannerState {
     roundTrip: roundTrip ?? this.roundTrip,
     maxSac: maxSac != null ? maxSac() : this.maxSac,
     route: route != null ? route() : this.route,
+    trace: trace,
   );
 }
 
@@ -97,28 +123,45 @@ class Planner extends Notifier<PlannerState> {
   @override
   PlannerState build() => const PlannerState();
 
+  /// The state to change: a change plans through the points again, no longer along a trace.
+  PlannerState get _edited => PlannerState(
+    points: state.points,
+    roundTrip: state.roundTrip,
+    maxSac: state.maxSac,
+    route: state.route,
+  );
+
   /// Adds a point at the end, unless the plan is [PlannerState.full].
   Future<void> add(PlanPoint point) async {
     if (state.full) return;
-    await _change(state._with(points: [...state.points, point]));
+    await _change(_edited._with(points: [...state.points, point]));
   }
 
   /// Removes the point at [index].
   Future<void> remove(int index) =>
-      _change(state._with(points: [...state.points]..removeAt(index)));
+      _change(_edited._with(points: [...state.points]..removeAt(index)));
 
   /// Moves the point at [from] so it ends up at [to].
   Future<void> move(int from, int to) {
     final points = [...state.points];
     points.insert(to, points.removeAt(from));
-    return _change(state._with(points: points));
+    return _change(_edited._with(points: points));
   }
 
+  /// Replaces the plan with one along [trace] (a walked line in walking order, at least two
+  /// points, at most [maxTracePoints]) and plans it; its start and end become the points.
+  Future<void> loadTrace(List<LatLng> trace) => _change(
+    PlannerState(
+      points: [PlanPoint.picked(trace.first), PlanPoint.picked(trace.last)],
+      trace: trace,
+    ),
+  );
+
   /// Back to the start, or not.
-  Future<void> setRoundTrip(bool roundTrip) => _change(state._with(roundTrip: roundTrip));
+  Future<void> setRoundTrip(bool roundTrip) => _change(_edited._with(roundTrip: roundTrip));
 
   /// The hardest grade allowed, or null for any.
-  Future<void> setMaxSac(int? maxSac) => _change(state._with(maxSac: () => maxSac));
+  Future<void> setMaxSac(int? maxSac) => _change(_edited._with(maxSac: () => maxSac));
 
   /// Starts again.
   void clear() {
@@ -133,13 +176,23 @@ class Planner extends Notifier<PlannerState> {
       return;
     }
     state = next._with(route: () => const AsyncLoading());
+    final planning = ref.read(aretApiProvider).planning;
     final answer = await AsyncValue.guard(
-      () => ref.read(aretApiProvider).planning.planRoute(body: next.request()),
+      () => switch (next.traceRequest()) {
+        final trace? => planning.planTraceRoute(body: trace),
+        null => planning.planRoute(body: next.request()),
+      },
     );
     if (request != _latest) return;
     state = state._with(route: () => answer);
   }
 
   /// The route as GPX 1.1.
-  Future<List<int>> gpx() => ref.read(aretApiProvider).planning.planGpx(body: state.request());
+  Future<List<int>> gpx() {
+    final planning = ref.read(aretApiProvider).planning;
+    return switch (state.traceRequest()) {
+      final trace? => planning.planTraceGpx(body: trace),
+      null => planning.planGpx(body: state.request()),
+    };
+  }
 }

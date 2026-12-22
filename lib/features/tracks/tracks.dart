@@ -86,6 +86,16 @@ class Tracks extends Notifier<TracksState> {
       state = state.copyWith(list: () => AsyncError(error, stack));
     }
   }
+
+  /// Renames track [id] on the account to [title]; the PATCH needs its [completed] flag too, sent
+  /// as it is. Throws when the server refuses or can't be reached.
+  Future<void> rename(String id, String title, {required bool completed}) async {
+    final renamed = await _api.tracks.updateTrack(
+      id: id,
+      body: TrackUpdate(completed: completed, title: title),
+    );
+    state = state.copyWith(items: [for (final t in state.items) t.id == renamed.id ? renamed : t]);
+  }
 }
 
 /// One track on the account with all its points.
@@ -119,7 +129,14 @@ class Activity {
 
   /// Stopped to resume later (the phone's answer first).
   bool get toComplete => !(local?.completed ?? remote?.completed ?? true);
+
+  /// What the hike followed (the phone's record first); null for a free recording.
+  RecordingRoute? get route => local?.route ?? followed(remote?.route);
 }
+
+/// The account's record of what a track followed, as the phone keeps it.
+RecordingRoute? followed(RouteRef? route) =>
+    route == null ? null : (kind: route.kind.toJson(), ref: route.ref);
 
 /// [local] and [remote] hikes in one list, newest first, each once (the phone's copy and the
 /// account's share their id), without the [running] recording, which the list shows apart.

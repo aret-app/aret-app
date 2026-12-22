@@ -20,6 +20,7 @@ void main() {
 
   setUp(() {
     api = FakeApi({
+      '/api/places/v1/plan/trace': (_) => (status: 200, body: fixture('plan_answer')),
       '/api/places/v1/plan': (request) {
         final body = jsonBody(request);
         if ((body['points'] as List).length > 3) {
@@ -111,5 +112,27 @@ void main() {
     expect(state().points, hasLength(maxPlanPoints));
     expect(state().full, isTrue);
     expect(state().points.last.name, 'Point ${maxPlanPoints - 1}');
+  });
+
+  test('along a walked trace until the hiker changes the plan', () async {
+    final trace = [piglionico.position, rossi.position, pania.position];
+    await planner().loadTrace(trace);
+    expect(api.requests.single.path, '/api/places/v1/plan/trace');
+    expect(lastBody(), {
+      'trace': [
+        [10.342544, 44.052598],
+        [10.3324, 44.0388],
+        [10.324105, 44.034456],
+      ],
+    });
+    expect(state().trace, trace);
+    expect([for (final p in state().points) p.position], [piglionico.position, pania.position]);
+    expect(state().route?.value, isNotNull);
+
+    // Any change plans through the points again: here, start and end
+    await planner().setMaxSac(3);
+    expect(api.requests.last.path, '/api/places/v1/plan');
+    expect(lastBody()['points'], hasLength(2));
+    expect(state().trace, isNull);
   });
 }

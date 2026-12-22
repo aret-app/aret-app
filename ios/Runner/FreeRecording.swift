@@ -22,7 +22,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     }
 
     let route: Route?
-    let title: String?
+    var title: String?
     /// `[lon, lat]` where the hike ends; for a loop or an out-and-back, its start.
     let end: [Double]?
     let loop: Bool
@@ -76,6 +76,12 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         }
       case "gpx":
         self.read(reply) { try self.gpx(id: call.arguments as? String) }
+      case "rename":
+        let args = call.arguments as? [String: Any]
+        self.read(reply) {
+          try self.rename(id: args?["id"] as? String, title: args?["title"] as? String)
+          return NSNull()
+        }
       case "delete":
         self.read(reply) {
           let file = try self.savedFile(id: call.arguments as? String)
@@ -318,6 +324,27 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   private func recordingFile(id: String?) throws -> URL {
     guard let id, let uuid = UUID(uuidString: id) else { throw CocoaError(.fileReadInvalidFileName) }
     return try directory().appendingPathComponent(uuid.uuidString + ".jsonl")
+  }
+
+  /// Names recording [id] (the running one too) [title]; the hiker chose it, Flutter checked it.
+  private func rename(id: String?, title: String?) throws {
+    let file = try recordingFile(id: id)
+    guard let title, files.fileExists(atPath: file.path) else {
+      throw CocoaError(.fileNoSuchFile)
+    }
+    if file == currentFile, var meta = currentMeta {
+      meta.title = title
+      try writeMeta(meta, for: file)
+      currentMeta = meta
+      channel.invokeMethod("changed", arguments: status)
+      return
+    }
+    // Recordings from before route metadata have no sidecar: they get one, still not resumable.
+    var meta = (try? readMeta(file)) ?? Meta(
+      route: nil, title: nil, end: nil, loop: false, completed: true, created: Date()
+    )
+    meta.title = title
+    try writeMeta(meta, for: file)
   }
 
   /// A finished (not running) recording's file.

@@ -27,7 +27,7 @@ class PlannedRoute {
     this.highest,
     this.lowest,
 
-    /// The points asked for.
+    /// The points asked for; along a trace, its start and end.
     required this.points,
 
     /// Back to the start.
@@ -120,7 +120,7 @@ class PlannedRoute {
 
   final PointOnTrack? lowest;
 
-  /// The points asked for.
+  /// The points asked for; along a trace, its start and end.
   final List<List<num>> points;
 
   /// Back to the start.
