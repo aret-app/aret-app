@@ -54,12 +54,20 @@ class Radar extends Notifier<RadarState> {
     return const RadarState();
   }
 
+  Future<RadarAnswer> _fetch() async {
+    final answer = await ref.read(aretApiProvider).weather.radar();
+    if (!ref.read(appConfigProvider).isDev && answer.data.attribution.startsWith('DEMO')) {
+      throw StateError('Radar unavailable');
+    }
+    return answer;
+  }
+
   /// Turns the radar on: loads the frames and shows the newest.
   Future<void> load() async {
     _stop();
     _pausedAt = null;
     state = const RadarState(answer: AsyncLoading());
-    final answer = await AsyncValue.guard(() => ref.read(aretApiProvider).weather.radar());
+    final answer = await AsyncValue.guard(_fetch);
     if (state.answer == null) return; // turned off meanwhile
     state = RadarState(answer: answer, index: (answer.value?.frames.length ?? 1) - 1);
     _refresh?.cancel();
@@ -68,7 +76,7 @@ class Radar extends Notifier<RadarState> {
 
   /// Follow the newest frame until the user picks a time or pauses playback.
   Future<void> _update() async {
-    final answer = await AsyncValue.guard(() => ref.read(aretApiProvider).weather.radar());
+    final answer = await AsyncValue.guard(_fetch);
     final count = answer.value?.frames.length ?? 0;
     // Turned off meanwhile, or no answer: keep the frames already shown
     if (state.answer == null || count == 0) return;

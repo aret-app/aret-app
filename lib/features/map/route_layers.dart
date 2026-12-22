@@ -5,12 +5,27 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/scheduler.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
-import 'package:material_ui/material_ui.dart' show Offset, Rect, ValueChanged;
+import 'package:material_ui/material_ui.dart' show Offset, Rect, ValueChanged, Size, EdgeInsets;
 
 import 'base_colors.dart';
 import 'peak_tap.dart';
 import 'prebuilt_route.dart';
+
+/// Logical pixels left between the search field, layer buttons and credit.
+Rect markerViewport(Size size, EdgeInsets padding) {
+  final free = math.max(0.0, size.height - padding.bottom - padding.top);
+  final top = padding.top + math.min(88.0, free * .52);
+  final bottom = size.height - padding.bottom - math.min(60.0, free * .32);
+  return Rect.fromLTRB(24 + padding.left, top, size.width - padding.right - 80, bottom);
+}
+
+/// Smallest pan that puts the cursor in the unobstructed part of the map.
+Offset markerPan(Rect rect, Offset point) => Offset(
+  point.dx - point.dx.clamp(rect.left, rect.right),
+  point.dy - point.dy.clamp(rect.top, rect.bottom),
+);
 
 /// One colour per tour in a list (as in the backend's test console); a selected route has one colour.
 const tourColors = [
@@ -33,7 +48,12 @@ const _empty = <String, dynamic>{'type': 'FeatureCollection', 'features': <Objec
 
 /// Draws on one map; call [install] from the map's `onStyleLoadedCallback`.
 class RouteLayers {
-  RouteLayers(this.map);
+  RouteLayers(this.map, {this.viewport});
+  final Rect? Function()? viewport;
+  double bottomInset = 0;
+  int _revision = 0;
+  LatLng? _pendingSpot;
+  bool _following = false;
 
   final MapLibreMapController map;
   bool _installed = false;
@@ -236,6 +256,7 @@ class RouteLayers {
 
   /// Repaint the active route only. Keep the comparison lines in their list colours.
   Future<void> accent(String color, bool dark) async {
+    await map.setLayerProperties(_mark, ColorPatch({'circle-color': color}));
     await map.setLayerProperties(
       _lines,
       ColorPatch({
@@ -407,8 +428,13 @@ class RouteLayers {
   }
 
   /// Marks one spot (e.g. under the chart's cursor), or clears it.
-  Future<void> mark(LatLng? spot) async {
+  Future<void> mark(LatLng? spot, {bool follow = false}) async {
     if (!_installed) return;
+    if (!follow || spot == null) {
+      _revision++;
+      _pendingSpot = null;
+    }
+    final revision = _revision;
     await map.setGeoJsonSource(_mark, {
       'type': 'FeatureCollection',
       'features': [
@@ -423,6 +449,28 @@ class RouteLayers {
           },
       ],
     });
+    if (spot == null || !follow || viewport == null || revision != _revision) return;
+    _pendingSpot = spot;
+    if (_following) return;
+    _following = true;
+    try {
+      // Coalesce drag updates while a projection is in flight. Discarding
+      // every projection overtaken by a pointer event would starve the pan.
+      while (_pendingSpot != null) {
+        await SchedulerBinding.instance.endOfFrame;
+        final target = _pendingSpot;
+        _pendingSpot = null;
+        if (target == null || viewport!() == null) break;
+        final generation = _revision;
+        final point = await map.toScreenLocation(target);
+        final rect = viewport!();
+        if (rect == null || rect.isEmpty || generation != _revision) continue;
+        final pan = markerPan(rect, Offset(point.x.toDouble(), point.y.toDouble()));
+        if (pan.distance > .5) await map.moveCamera(CameraUpdate.scrollBy(pan.dx, pan.dy));
+      }
+    } finally {
+      _following = false;
+    }
   }
 
   /// The base style's layers, by what they show (assets/map/style.json).
@@ -535,6 +583,8 @@ class RouteLayers {
 
   /// Clears everything Aret drew.
   Future<void> clear() async {
+    _revision++;
+    _pendingSpot = null;
     for (final source in [_lines, _flow, _places, _points, _weather, _target, _mark]) {
       if (_installed) await map.setGeoJsonSource(source, _empty);
     }
@@ -551,13 +601,16 @@ class RouteLayers {
       west = math.min(west, p.longitude);
       east = math.max(east, p.longitude);
     }
+    final rect = viewport?.call();
+    // In a short window the requested padding may leave no area to fit.
+    if (rect != null && rect.height < 48) return;
     await map.animateCamera(
       CameraUpdate.newLatLngBounds(
         LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
         left: 40,
-        top: 80,
+        top: rect?.top ?? 80,
         right: 40,
-        bottom: bottom,
+        bottom: math.max(bottom, bottomInset),
       ),
     );
   }

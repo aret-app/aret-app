@@ -11,6 +11,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
@@ -21,6 +22,7 @@ import '../recording/free_recording.dart';
 import '../recording/position.dart';
 import '../route/format.dart';
 import '../route/route_view.dart';
+import 'exposure.dart';
 import 'route_rain.dart';
 import 'time_format.dart';
 
@@ -178,6 +180,8 @@ class RainAlongTheWay extends ConsumerStatefulWidget {
 }
 
 class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
+  ExposureSession? _session;
+  List<RouteAlert> _additionalAlerts = const [];
   final _revision = ValueNotifier(0);
   AsyncValue<RouteRainAnswer> _answer = const AsyncLoading();
 
@@ -204,6 +208,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
   @override
   void dispose() {
     _timer?.cancel();
+    _session?.cancel();
     _revision.dispose();
     super.dispose();
   }
@@ -219,6 +224,34 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
       () => ref.read(aretApiProvider).weather.routeRain(body: rainRequest(widget.route, now)),
     );
     if (!mounted) return;
+    _session?.cancel();
+    _session = null;
+    final result = answer.value;
+    if (result != null &&
+        (isDemo(result.data) || isDemo(result.alertsData)) &&
+        !ref.read(appConfigProvider).isDev) {
+      _show(
+        AsyncError(StateError('Forecast unavailable'), StackTrace.current),
+        from: 0,
+        at: now,
+        local: false,
+      );
+      return;
+    }
+    if (result != null &&
+        !result.stale &&
+        !isDemo(result.data) &&
+        !isDemo(result.alertsData) &&
+        result.alertsChecked &&
+        result.alerts.isEmpty &&
+        !result.beyondForecast) {
+      final weather = ref.read(aretApiProvider).weather;
+      _session = ExposureSession(
+        widget.route,
+        result.fetchedAt,
+        (request, token) => weather.routeRain(body: request, cancelToken: token),
+      );
+    }
     _show(answer, from: 0, at: now, local: false);
     _first = answer.value;
   }
@@ -226,6 +259,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
   /// Updates every [refreshEvery] while [walking], and once now; stops otherwise.
   void _follow(bool walking) {
     _timer?.cancel();
+    if (walking) _session?.dismiss();
     _timer = walking ? Timer.periodic(refreshEvery, (_) => _update()) : null;
     if (walking) unawaited(_update());
   }
@@ -254,6 +288,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
       cells: cells,
       first: first,
     );
+    if (cells.any((cell) => isDemo(cell.data)) && !ref.read(appConfigProvider).isDev) return;
     _show(AsyncData(answer), from: from, at: now, local: true);
   }
 
@@ -291,7 +326,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (value != null) ...[
-          for (final alert in value.alerts) _Alert(alert: alert),
+          for (final alert in [...value.alerts, ..._additionalAlerts]) _Alert(alert: alert),
           if (!value.alertsChecked)
             Text(
               context.words('Incomplete alert coverage', 'Copertura allerte incompleta'),
@@ -308,7 +343,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                       ? Icons.thunderstorm_outlined
                       : value.rainLikelyFrom != null
                       ? Icons.umbrella_outlined
-                      : Icons.cloud_outlined,
+                      : Icons.water_drop_outlined,
                   size: 20,
                   color: warning ? theme.colorScheme.error : null,
                 ),
@@ -333,11 +368,30 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
               ? context.words('Loading…', 'Caricamento…')
               : context.words('Unavailable', 'Non disponibile'),
           onTap: () async {
+            final session = _session;
+            final walking = _walkingHere(ref.read(recordingProvider));
+            final comparison = walking ? null : session?.compare();
+            unawaited(
+              comparison?.then((result) {
+                if (!mounted || session != _session || result.alerts.isEmpty) return;
+                setState(
+                  () => _additionalAlerts = result.alerts
+                      .where(
+                        (a) =>
+                            !(_answer.value?.alerts ?? []).any((b) => alertLine(a) == alertLine(b)),
+                      )
+                      .toList(),
+                );
+              }),
+            );
             final radar = await Navigator.of(context).push<bool>(
               MaterialPageRoute(
                 builder: (_) => ValueListenableBuilder(
                   valueListenable: _revision,
                   builder: (context, _, _) => _WeatherPage(
+                    route: widget.route,
+                    comparison: comparison,
+                    walking: walking,
                     title: widget.route.title,
                     answer: _answer,
                     updated: _updated,
@@ -347,6 +401,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                 ),
               ),
             );
+            session?.dismiss();
             if (mounted && radar == true) widget.onRadar?.call();
           },
         ),
@@ -366,7 +421,7 @@ class _Link extends StatelessWidget {
     child: InkWell(
       onTap: onTap,
       child: Container(
-        constraints: const BoxConstraints(minHeight: 46),
+        constraints: const BoxConstraints(minHeight: 48),
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
@@ -434,7 +489,13 @@ class _Alert extends StatelessWidget {
 }
 
 class _WeatherPage extends StatelessWidget {
+  final RouteView route;
+  final Future<Comparison>? comparison;
+  final bool walking;
   const _WeatherPage({
+    required this.route,
+    required this.comparison,
+    required this.walking,
     required this.title,
     required this.answer,
     required this.updated,
@@ -462,7 +523,7 @@ class _WeatherPage extends StatelessWidget {
             onTap: () => Navigator.pop(context),
             child: Container(
               alignment: Alignment.centerLeft,
-              constraints: const BoxConstraints(minHeight: 44),
+              constraints: const BoxConstraints(minHeight: 48),
               child: Text(
                 context.words('↙  Route', '↙  Percorso'),
                 style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold),
@@ -470,9 +531,14 @@ class _WeatherPage extends StatelessWidget {
             ),
           ),
         ),
-        Text(title, style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold)),
+
         const SizedBox(height: 8),
         Text(context.words('Weather', 'Meteo'), style: Minimal.title),
+        const SizedBox(height: 8),
+        Text(
+          '$title · ${km(route.lengthM, italian: it)} · ${hoursMinutes(route.durationMin)}',
+          style: Minimal.note(context, 14),
+        ),
         const SizedBox(height: 6),
         if (value != null) ...[
           Text(
@@ -502,27 +568,70 @@ class _WeatherPage extends StatelessWidget {
               ),
             ),
           for (final alert in value.alerts) _Alert(alert: alert),
+          if (!walking && !remaining)
+            _ExposureCard(route: route, answer: value, comparison: comparison),
           const SizedBox(height: 10),
           Text(context.words('Weather on route', 'Meteo sul percorso'), style: Minimal.heading),
           const SizedBox(height: 8),
-          if (points != null)
-            MetricStrip(
-              items: [
-                for (final p in points)
-                  (
-                    p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
-                    '${clock(p.arrival)} · ${km(p.distanceM, italian: it)}',
-                  ),
-              ],
+          if (points != null) ...[
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: _panel(context),
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final stacked = box.maxWidth < MediaQuery.textScalerOf(context).scale(295);
+                  final cells = [
+                    for (final p in points)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        child: Column(
+                          children: [
+                            Text(
+                              '${clock(p.arrival)} · ${km(p.distanceM, italian: it)}',
+                              style: Minimal.note(context),
+                            ),
+                            const SizedBox(height: 5),
+                            Icon(
+                              Icons.water_drop_outlined,
+                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                            ),
+                            Text(
+                              p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
+                              style: Minimal.number,
+                            ),
+                            if (p.precipitationMm case final mm?)
+                              Text(
+                                '${mm.toStringAsFixed(1).replaceAll('.', it ? ',' : '.')} mm',
+                                style: Minimal.note(context),
+                              ),
+                            if (p.storm)
+                              Text(
+                                context.words('Storm risk', 'Rischio temporali'),
+                                style: Minimal.label,
+                                textAlign: TextAlign.center,
+                              ),
+                          ],
+                        ),
+                      ),
+                  ];
+                  return stacked
+                      ? Column(children: cells)
+                      : Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [for (final cell in cells) Expanded(child: cell)],
+                        );
+                },
+              ),
             ),
-          if (points != null)
+            const SizedBox(height: 6),
             Text(
               context.words(
-                'Chance of rain at estimated arrival',
-                'Probabilità di pioggia all’arrivo stimato',
+                'Rain at estimated passage, setting off now. Even 0% does not rule out rain.',
+                'Pioggia al passaggio stimato, partendo ora. Anche lo 0% non esclude pioggia.',
               ),
-              style: Minimal.note(context, 11),
+              style: Minimal.note(context),
             ),
+          ],
           Container(
             margin: const EdgeInsets.symmetric(vertical: 14),
             padding: const EdgeInsets.only(left: 9),
@@ -544,9 +653,13 @@ class _WeatherPage extends StatelessWidget {
               ],
             ),
           ),
-        ] else if (answer.hasError)
-          Text(describeApiError(answer.error!, italian: it))
-        else
+        ] else if (answer.hasError) ...[
+          Text(
+            context.words('Comparison unavailable', 'Confronto non disponibile'),
+            style: Minimal.heading,
+          ),
+          Text(describeApiError(answer.error!, italian: it)),
+        ] else
           const LinearProgressIndicator(),
         Minimal.rule,
         if (hasRadar)
@@ -557,7 +670,7 @@ class _WeatherPage extends StatelessWidget {
           ),
         if (value != null)
           Disclosure(
-            title: context.words('Data and limits', 'Dati e limiti'),
+            title: context.words('Data, sources and limits', 'Dati, fonti e limiti'),
             child: RainDetails(answer: value, updated: updated!, remaining: remaining),
           ),
       ],
@@ -651,9 +764,176 @@ class RainDetails extends StatelessWidget {
           ),
         ],
         const SizedBox(height: 12),
-        Text('${answer.data.attribution} (${answer.data.license})', style: small),
-        Text('${answer.alertsData.attribution} (${answer.alertsData.license})', style: small),
+        for (final source in [answer.data, answer.alertsData])
+          TextButton.icon(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: EdgeInsets.zero),
+            onPressed: () async {
+              final uri = Uri.tryParse(source.url);
+              if (uri != null && uri.scheme == 'https') {
+                await launchUrl(uri, webOnlyWindowName: '_blank');
+              }
+            },
+            icon: const Icon(Icons.open_in_new, size: 16),
+            label: Text('${source.attribution} (${source.license})', style: small),
+          ),
       ],
+    );
+  }
+}
+
+BoxDecoration _panel(BuildContext context) {
+  final scheme = Theme.of(context).colorScheme;
+  return BoxDecoration(
+    color: scheme.surfaceContainerLow,
+    borderRadius: BorderRadius.circular(18),
+    border: Border.all(color: scheme.outlineVariant),
+  );
+}
+
+class _ExposureCard extends StatefulWidget {
+  const _ExposureCard({required this.route, required this.answer, required this.comparison});
+  final RouteView route;
+  final RouteRainAnswer answer;
+  final Future<Comparison>? comparison;
+  @override
+  State<_ExposureCard> createState() => _ExposureCardState();
+}
+
+class _ExposureCardState extends State<_ExposureCard> {
+  late final Timer _expiry;
+  @override
+  void initState() {
+    super.initState();
+    _expiry = Timer.periodic(const Duration(seconds: 30), (_) => setState(() {}));
+  }
+
+  @override
+  void dispose() {
+    _expiry.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final route = widget.route;
+    final answer = widget.answer;
+    return FutureBuilder(
+      future: widget.comparison,
+      builder: (context, snapshot) {
+        final result = snapshot.data ?? const Comparison(Outlook.incomplete);
+        final best = result.best;
+        final now = DateTime.now();
+        final tooLate = probes(now, route.durationMin).length < 2;
+        final blocked = answer.alerts.isNotEmpty || result.alerts.isNotEmpty;
+        final state = tooLate
+            ? Outlook.tooLate
+            : best != null &&
+                  (!best.start.isAfter(now) ||
+                      blocked ||
+                      now.difference(answer.fetchedAt) > const Duration(hours: 12))
+            ? Outlook.incomplete
+            : result.outlook;
+        final extra = result.alerts.where(
+          (a) => !answer.alerts.any((b) => alertLine(a) == alertLine(b)),
+        );
+        final reasons = [
+          if (blocked) context.words('official alerts', 'allerte ufficiali'),
+          if (result.storms) context.words('storm risk', 'rischio temporali'),
+          if (result.rain) context.words('likely rain', 'pioggia probabile'),
+        ];
+        final finish = route.shape == 'one way'
+            ? context.words('arrival', 'arrivo')
+            : context.words('return', 'rientro');
+        return Container(
+          margin: const EdgeInsets.only(top: 12, bottom: 8),
+          padding: const EdgeInsets.all(14),
+          decoration: _panel(context),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              for (final alert in extra) _Alert(alert: alert),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.water_drop_outlined, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      context.words(
+                        'Least exposure to rain and thunderstorms',
+                        'Fascia meno esposta alla pioggia e ai temporali',
+                      ),
+                      style: Minimal.heading,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              if (snapshot.connectionState == ConnectionState.waiting)
+                Text(context.words('Comparing departures…', 'Confronto degli orari…'))
+              else ...[
+                Text(switch (state) {
+                  Outlook.tooLate => context.words(
+                    'No departure can be assessed today',
+                    'Nessuna fascia valutabile oggi',
+                  ),
+                  Outlook.incomplete => context.words(
+                    'Insufficient data for comparison',
+                    'Dati insufficienti per il confronto',
+                  ),
+                  Outlook.adverse => context.words(
+                    'No favourable window',
+                    'Nessuna fascia favorevole',
+                  ),
+                  Outlook.compared =>
+                    '${context.words("Start", "Partenza")} ${clock(best!.start)} · $finish ${clock(best.start.add(Duration(minutes: route.durationMin)))}',
+                }, style: Minimal.label.copyWith(fontSize: 15)),
+                if (state == Outlook.compared)
+                  Text(
+                    context.words(
+                      'Lowest exposure among ${result.count} departures. Peak ${best!.probability.round()}% · ${best.mm.toStringAsFixed(1)} mm.',
+                      'Minore esposizione tra ${result.count} partenze. Massimi ${best.probability.round()}% · ${best.mm.toStringAsFixed(1).replaceAll(".", ",")} mm.',
+                    ),
+                    style: Minimal.note(context),
+                  ),
+                if (reasons.isNotEmpty && state != Outlook.compared)
+                  Text(reasons.join(' · '), style: Minimal.label),
+                if (state == Outlook.incomplete)
+                  Text(
+                    context.words(
+                      'Need two complete departures, current forecasts and verified alerts.',
+                      'Servono due orari completi, previsioni aggiornate e allerte verificate.',
+                    ),
+                    style: Minimal.note(context),
+                  ),
+                if (state == Outlook.adverse || state == Outlook.compared)
+                  Text(
+                    context.words(
+                      'Full sample coverage · forecast ${dayAndClock(answer.fetchedAt)}',
+                      'Campioni completi · previsione del ${dayAndClock(answer.fetchedAt, italian: true)}',
+                    ),
+                    style: Minimal.note(context),
+                  ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                context.words(
+                  'Selected route only · ${hoursMinutes(route.durationMin)} at CAI pace · 30 min delay margin.',
+                  'Solo itinerario selezionato · ${hoursMinutes(route.durationMin)} al passo CAI · margine di ritardo 30 min.',
+                ),
+                style: Minimal.note(context),
+              ),
+              Text(
+                context.words(
+                  'Excludes wind, snow/ice, visibility, terrain and other hazards. Check official bulletins and conditions on site. You or your guide decide.',
+                  'Vento, neve/ghiaccio, visibilità, terreno e altri rischi esclusi. Consulta i bollettini ufficiali e verifica sul posto. La decisione spetta a te o alla guida.',
+                ),
+                style: Minimal.note(context),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

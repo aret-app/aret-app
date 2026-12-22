@@ -147,10 +147,18 @@ class _DisclosureState extends State<Disclosure> {
 
 /// Equal columns at reference size, labelled rows when type no longer fits.
 class MetricStrip extends StatelessWidget {
-  const MetricStrip({super.key, required this.items, this.compact = false});
+  const MetricStrip({
+    super.key,
+    required this.items,
+    this.compact = false,
+    this.icons,
+    this.center = false,
+  });
 
   /// Each cell: its value and its label.
   final List<(String, String)> items;
+  final List<IconData>? icons;
+  final bool center;
 
   /// Smaller figures and padding (tour rows in a list).
   final bool compact;
@@ -179,14 +187,25 @@ class MetricStrip extends StatelessWidget {
                   compact ? 6 : 11,
                 ),
                 child: Wrap(
+                  alignment: center && !stacked ? WrapAlignment.center : WrapAlignment.start,
                   direction: Axis.horizontal,
                   spacing: 10,
                   runSpacing: 3,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
+                    if (icons case final symbols?)
+                      Icon(
+                        symbols[i],
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     SizedBox(
                       width: stacked ? null : double.infinity,
-                      child: Text(value, style: compact ? Minimal.label : Minimal.number),
+                      child: Text(
+                        value,
+                        textAlign: center && !stacked ? TextAlign.center : TextAlign.start,
+                        style: compact ? Minimal.label : Minimal.number,
+                      ),
                     ),
                     Text(label, style: Minimal.note(context, 10)),
                   ],

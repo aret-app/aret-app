@@ -9,6 +9,7 @@ import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
+import '../../app/minimal.dart';
 import '../map/aret_map.dart' show mapControlsBottom;
 import '../map/map_layers.dart';
 import 'radar.dart';
@@ -189,6 +190,8 @@ class _RadarFooter extends StatelessWidget {
           onPressed: () => showModalBottomSheet<void>(
             context: context,
             showDragHandle: true,
+            useSafeArea: true,
+            isScrollControlled: true,
             builder: (_) => _RadarInfo(answer: answer),
           ),
           child: Text(
@@ -262,16 +265,38 @@ class _RadarInfo extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(answer.product, style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    context.words('Weather radar', 'Radar meteo'),
+                    style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1),
+                  ),
+                ),
+                const CloseButton(),
+              ],
+            ),
             Text(
-              context.words(
-                '${answer.frames.length} pictures, one every 5 minutes, over the last 2 hours. '
-                    'Times are when Aret fetched them; the radar runs a few minutes behind.',
-                '${answer.frames.length} immagini, una ogni 5 minuti, nelle ultime 2 ore. '
-                    'Gli orari indicano quando ARET le ha ricevute; il radar ha alcuni minuti di '
-                    'ritardo.',
-              ),
+              context.words('Observed rain, not a forecast.', 'Pioggia osservata, non prevista.'),
+              style: Minimal.note(context, 14),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 16,
+              runSpacing: 6,
+              children: [
+                Text(
+                  context.words('Every 5 min', 'Ogni 5 min'),
+                  style: Minimal.label.copyWith(color: theme.colorScheme.primary),
+                ),
+                Text(
+                  context.words(
+                    'Last 2 hours · ${answer.frames.length} pictures',
+                    'Ultime 2 ore · ${answer.frames.length} immagini',
+                  ),
+                  style: Minimal.note(context),
+                ),
+              ],
             ),
             if (answer.stale) ...[
               const SizedBox(height: 8),
@@ -284,7 +309,41 @@ class _RadarInfo extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 12),
-            RainLegend(steps: answer.legend),
+            Container(
+              decoration: BoxDecoration(
+                border: Border.all(color: theme.colorScheme.outlineVariant),
+                borderRadius: BorderRadius.circular(16),
+                color: theme.colorScheme.surfaceContainerLow,
+              ),
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    context.words('Rain intensity', 'Intensità della pioggia'),
+                    style: Minimal.heading,
+                  ),
+                  const SizedBox(height: 10),
+                  RainLegend(steps: answer.legend),
+                  const SizedBox(height: 8),
+                  Text(
+                    context.words('Light → Very heavy', 'Debole → Molto intensa'),
+                    style: Minimal.note(context),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              context.words(
+                'Times show receipt. Images arrive a few minutes late.',
+                'Orari di ricezione. Le immagini arrivano con alcuni minuti di ritardo.',
+              ),
+              style: Minimal.note(context),
+            ),
+            const SizedBox(height: 12),
+            Text('Radar-DPC · Protezione Civile', style: Minimal.label),
+            Text(answer.product, style: Minimal.note(context)),
             const SizedBox(height: 12),
             Text(
               '${answer.data.attribution} (${answer.data.license})',
@@ -368,8 +427,7 @@ class RainLegend extends StatelessWidget {
 /// the same everywhere. Switching it on folds a phone's sheet down ([MakeRoom]): the radar is for
 /// looking at the map.
 ///
-/// [centre] (the Map's Registra) sits centred along the bottom, on the line of the map's credit
-/// button ([mapControlsBottom]), or above the radar's card.
+/// [centre] (Registra) sits above the map credit or the radar card.
 class RadarBottomBar extends ConsumerWidget {
   const RadarBottomBar({super.key, this.centre});
 

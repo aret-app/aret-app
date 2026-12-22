@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
@@ -32,6 +33,7 @@ import 'compass_button.dart';
 import 'explore.dart';
 import 'layer_toggles.dart';
 import 'map_layers.dart';
+import 'map_sources.dart';
 import 'peak_tap.dart';
 import 'place_icons.dart';
 import 'place_search_field.dart';
@@ -190,7 +192,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ExploreState(place: null) => null,
             ExploreState(tour: final tour?) => _TourPanel(
               tour: tour,
-              onMark: (spot) => _layers?.mark(spot),
+              onMark: (spot) => _layers?.mark(spot, follow: true),
               onWeather: (marks) => _layers?.showWeather(marks),
             ),
             ExploreState(:final tours?) => ToursPanel(place: state.place!, tours: tours),
@@ -211,6 +213,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         }
       },
       child: MapWithPanel(
+        credit: const MapSources(),
         map: AretMap(
           bearing: _bearing,
           // Which way the open tour goes
@@ -241,6 +244,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           },
           onTap: (point, _) => _tapped(point),
         ),
+        profile: state.tour?.value != null,
         compact: state.place != null && state.tours == null,
         // Registra only over the bare map: a panel has its own Inizia
         bottom: _editing
@@ -254,20 +258,48 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
-                Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 560),
-                    child: PlaceSearchField(
-                      // Typing keeps the place or tour open: only choosing a result replaces it
-                      onEditing: (active) {
-                        if (mounted) setState(() => _editing = active);
-                      },
-                      floating: true,
-                      hint: context.words('Search for a destination', 'Cerca una meta'),
-                      onSelected: explore.select,
+                if (detail != null)
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Glass(
+                          child: TextButton.icon(
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(48, 48),
+                              foregroundColor: Theme.of(context).colorScheme.onSurface,
+                            ),
+                            onPressed: explore.closeTour,
+                            icon: const Icon(Icons.arrow_back, size: 18),
+                            label: Text(context.words('Hike', 'Escursione'), style: Minimal.label),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Glass(
+                        child: IconButton(
+                          tooltip: context.words('Close', 'Chiudi'),
+                          onPressed: explore.clear,
+                          icon: const Icon(Icons.close),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 560),
+                      child: PlaceSearchField(
+                        // Typing keeps the place or tour open: only choosing a result replaces it
+                        onEditing: (active) {
+                          if (mounted) setState(() => _editing = active);
+                        },
+                        floating: true,
+                        hint: context.words('Search for a destination', 'Cerca una meta'),
+                        onSelected: explore.select,
+                      ),
                     ),
                   ),
-                ),
                 if (!_editing) ...[
                   const SizedBox(height: 12),
                   const LayerToggles(),
@@ -601,39 +633,9 @@ class _TourPanel extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final explore = ref.read(exploreProvider.notifier);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Semantics(
-                button: true,
-                child: InkWell(
-                  onTap: explore.closeTour,
-                  child: Container(
-                    alignment: Alignment.centerLeft,
-                    constraints: const BoxConstraints(minHeight: 44),
-                    child: Text(
-                      context.words('↙  Hike', '↙  Escursione'),
-                      style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            IconButton(
-              tooltip: context.words('Close', 'Chiudi'),
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                fixedSize: const Size.square(44),
-              ),
-              icon: const Icon(Icons.close, size: 17),
-              onPressed: explore.clear,
-            ),
-          ],
-        ),
         switch (tour) {
           AsyncData(:final value) => RouteCard(
             route: RouteView.fromTour(
@@ -661,6 +663,8 @@ class _TourPanel extends ConsumerWidget {
             onMark: onMark,
             onGpx: () => _gpx(context, ref, value),
             action: StartRecordingButton(
+              plannedM: value.tour.lengthM,
+              minutes: value.tour.durationMin,
               lines: RouteView.fromTour(value.tour).lines,
               route: (kind: 'tour', ref: value.tour.id),
               title: _tourTitle(value, italian: context.italian),
@@ -787,6 +791,8 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             AsyncData(:final value) => Padding(
               padding: const EdgeInsets.only(top: 12),
               child: StartRecordingButton(
+                plannedM: route.lengthM,
+                minutes: route.durationMin,
                 lines: [
                   for (final line in value.route.geometry.coordinates)
                     [for (final c in line) LatLng(c[1].toDouble(), c[0].toDouble())],

@@ -64,14 +64,6 @@ void main() {
     }
   });
 
-  test("on iOS the (i)'s margins leave out the safe area MapLibre already counts", () {
-    const padding = EdgeInsets.only(left: 0, bottom: 100);
-    final android = attributionMargins(padding);
-    final ios = attributionMargins(padding, safeArea: const EdgeInsets.only(bottom: 34));
-    expect(android.y - ios.y, 34);
-    expect(ios.x, android.x);
-  });
-
   test('base paint patches touch only existing colour properties', () async {
     final style =
         jsonDecode(await rootBundle.loadString('assets/map/style.json')) as Map<String, dynamic>;
@@ -155,17 +147,8 @@ void main() {
         for (final other in toggles) {
           expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
         }
-        // The credit (i) at the map's bottom left, on Registra's line: the same bottom inset
-        final mapLibre = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
-        final padding = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap)));
-        expect(mapLibre.attributionButtonPosition, AttributionButtonPosition.bottomLeft);
-        expect(mapLibre.attributionButtonMargins, attributionMargins(padding));
-        expect(record.bottom, closeTo(size.height - padding.bottom - mapControlsBottom, 1));
-        if (scale == 1) {
-          // At its designed 52 px, Registra's centre is the (i)'s (about 22 px tall)
-          final credit = size.height - mapLibre.attributionButtonMargins!.y.toDouble() - 11;
-          expect(credit, closeTo(record.center.dy, 1), reason: 'the (i) on Registra, $size');
-        }
+        expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).attributionEnabled, isFalse);
+        expect(find.textContaining('© OpenMapTiles'), findsOneWidget);
         if (size.width < wideLayout) {
           expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
         }
@@ -189,8 +172,17 @@ void main() {
     MapLibrePlatform.createInstance = _MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
     final kratos = FakeKratos();
-    kratos.api.routes['/api/weather/v1/radar'] = (_) =>
-        (status: 200, body: fixture('radar_answer'));
+    kratos.api.routes['/api/weather/v1/radar'] = (_) => (
+      status: 200,
+      body: {
+        ...fixture('radar_answer'),
+        'data': {
+          'attribution': 'Radar-DPC',
+          'license': 'CC BY-SA',
+          'url': 'https://radar.protezionecivile.it/',
+        },
+      },
+    );
     await pumpApp(
       tester,
       location: '/map',
@@ -357,10 +349,10 @@ void main() {
       await tester.runAsync(() => explore.openTour(first));
       await settle();
       expect(find.byType(MinimalPage), findsNothing);
-      fullMap(find.text('Profilo e tappe'), 'tour');
+      fullMap(find.text('Dettagli del percorso'), 'tour');
       // The back link is a button for screen readers
       expect(
-        tester.getSemantics(find.textContaining('↙  Escursione')),
+        tester.getSemantics(find.text('Escursione')),
         isSemantics(isButton: true, hasTapAction: true),
       );
 
@@ -384,8 +376,17 @@ void main() {
     MapLibrePlatform.createInstance = _MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
     final kratos = FakeKratos();
-    kratos.api.routes['/api/weather/v1/radar'] = (_) =>
-        (status: 200, body: fixture('radar_answer'));
+    kratos.api.routes['/api/weather/v1/radar'] = (_) => (
+      status: 200,
+      body: {
+        ...fixture('radar_answer'),
+        'data': {
+          'attribution': 'Radar-DPC',
+          'license': 'CC BY-SA',
+          'url': 'https://radar.protezionecivile.it/',
+        },
+      },
+    );
     await pumpApp(
       tester,
       location: '/map',
@@ -489,7 +490,17 @@ void main() {
     api['/api/places/v1/tours'] = (_) => (status: 200, body: tours);
     api['/api/places/v1/tours/detail'] = (_) => (status: 200, body: fixture('tour_detail_answer'));
     api['/api/weather/v1/route'] = (_) => (status: 200, body: fixture('route_rain_answer'));
-    api['/api/weather/v1/radar'] = (_) => (status: 200, body: fixture('radar_answer'));
+    api['/api/weather/v1/radar'] = (_) => (
+      status: 200,
+      body: {
+        ...fixture('radar_answer'),
+        'data': {
+          'attribution': 'Radar-DPC',
+          'license': 'CC BY-SA',
+          'url': 'https://radar.protezionecivile.it/',
+        },
+      },
+    );
     await pumpApp(
       tester,
       location: '/map',
@@ -532,12 +543,12 @@ void main() {
     await tester.tap(find.textContaining('Foce del Piglionico').first);
     await settle();
     await settle();
-    // The tour opens in the sheet over the whole map, the search still on top
+    // The tour opens under its back and close controls.
     expect(find.byType(DraggableScrollableSheet), findsOneWidget);
-    expect(find.byType(TextField), findsOneWidget);
+    expect(find.text('Escursione').hitTestable(), findsOneWidget);
     expect(tester.getRect(find.byType(AretMap)), Offset.zero & const Size(332, 662));
     await waitFor(find.text('Inizia'));
-    expect(find.text('Profilo e tappe'), findsOneWidget);
+    expect(find.text('Dettagli del percorso'), findsOneWidget);
     final sheet = find.descendant(
       of: find.byType(DraggableScrollableSheet),
       matching: find.byType(Scrollable),
@@ -554,9 +565,9 @@ void main() {
     // Back on the map, the radar's card folded the sheet down (and the search did not take the
     // focus back: no keyboard, the radar shows)
     expect(find.byType(Slider), findsOneWidget);
-    await tester.dragUntilVisible(find.textContaining('↙  Escursione'), sheet, const Offset(0, 80));
+
     await settle();
-    await tester.tap(find.textContaining('↙  Escursione'));
+    await tester.tap(find.text('Escursione'));
     await settle();
     expect(find.textContaining('Foce del Piglionico'), findsWidgets);
     await tester.tap(find.byTooltip('Chiudi'));
@@ -585,7 +596,17 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(recorder, null));
     final kratos = FakeKratos();
     kratos.api.routes.addAll({
-      '/api/weather/v1/radar': (_) => (status: 200, body: fixture('radar_answer')),
+      '/api/weather/v1/radar': (_) => (
+        status: 200,
+        body: {
+          ...fixture('radar_answer'),
+          'data': {
+            'attribution': 'Radar-DPC',
+            'license': 'CC BY-SA',
+            'url': 'https://radar.protezionecivile.it/',
+          },
+        },
+      ),
       '/api/tracks/v1/tracks': (_) => (
         status: 200,
         body: {

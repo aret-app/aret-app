@@ -16,6 +16,7 @@ import '../../app/minimal.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layer_toggles.dart';
+import '../map/map_sources.dart';
 import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
 import '../recording/hike_stats.dart';
@@ -382,6 +383,7 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     if (fixes case AsyncData(:final value)) _draw(value);
     final line = [for (final fix in fixes.value ?? const <RecordedFix>[]) fix.position];
     return MapWithPanel(
+      credit: const MapSources(includeRadar: false),
       map: AretMap(
         bearing: _bearing,
         // Past hikes: no weather
@@ -674,10 +676,7 @@ class _Numbers extends StatelessWidget {
                 onMark(distance == null ? null : fixes[nearestSample(profile, distance)].position),
           ),
           Text(
-            context.words(
-              'Elevation as recorded, coloured by steepness over ~250 m.',
-              'Quota registrata, con colori per classe di pendenza su circa 250 m.',
-            ),
+            context.words('Elevation as recorded.', 'Quota registrata.'),
             style: theme.textTheme.bodySmall,
           ),
         ],

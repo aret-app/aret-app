@@ -16,6 +16,12 @@ class MakeRoom extends Notification {
   const MakeRoom();
 }
 
+/// Keep a chart mounted while revealing the corresponding map position.
+class InspectProfile extends Notification {
+  const InspectProfile(this.chart);
+  final BuildContext chart;
+}
+
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
 ///
 /// On phones the map and the sheet run to the window's bottom edge, under the floating navigation
@@ -28,12 +34,15 @@ class MapWithPanel extends StatefulWidget {
     this.panel,
     this.overlay,
     this.bottom,
+    this.credit,
     this.compact = false,
+    this.profile = false,
   });
 
   /// On phones, the panel sits at its natural height (up to 70 % of the map) instead of in a
   /// draggable sheet: for a short panel such as a found place.
   final bool compact;
+  final bool profile;
 
   final Widget map;
 
@@ -47,6 +56,7 @@ class MapWithPanel extends StatefulWidget {
   /// navigation bar, or on a phone with a sheet open, riding on the sheet's top edge (hidden while
   /// the sheet leaves them no room; [MakeRoom] folds it down).
   final Widget? bottom;
+  final Widget? credit;
 
   @override
   State<MapWithPanel> createState() => _MapWithPanelState();
@@ -54,6 +64,16 @@ class MapWithPanel extends StatefulWidget {
 
 class _MapWithPanelState extends State<MapWithPanel> {
   final _sheet = DraggableScrollableController();
+
+  @override
+  void didUpdateWidget(MapWithPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.profile != widget.profile) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _sheet.isAttached) _sheet.reset();
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -67,7 +87,29 @@ class _MapWithPanelState extends State<MapWithPanel> {
     final panel = widget.panel;
     // The map keeps its place in the tree (first child) whether or not there is a panel, so
     // showing or hiding the panel never recreates the map
-    final bottom = widget.bottom;
+    final bottom = widget.credit == null
+        ? widget.bottom
+        : SafeArea(
+            top: false,
+            child: LayoutBuilder(
+              builder: (context, box) => box.maxHeight < 120
+                  ? Row(
+                      children: [
+                        Expanded(child: widget.credit!),
+                        Expanded(child: widget.bottom ?? const SizedBox.shrink()),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        Expanded(child: widget.bottom ?? const SizedBox.shrink()),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 56),
+                          child: widget.credit!,
+                        ),
+                      ],
+                    ),
+            ),
+          );
     final width = MediaQuery.sizeOf(context).width;
     final underSheet = width < wideLayout && panel != null;
     // [covered]: how much of the map's bottom the navigation bar and a folded sheet hide, given to
@@ -113,7 +155,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
         final bar = min(insets.bottom, height / 2);
         // A fraction of the map above the navigation bar, as a fraction of the whole height
         double aboveBar(double fraction) => (bar + fraction * (height - bar)) / height;
-        final initial = aboveBar(.42);
+        final middle = aboveBar(.56);
+        final initial = widget.profile ? middle : aboveBar(.42);
         // Folded down, the sheet still shows its handle and title (short windows)
         final folded = aboveBar((72 / (height - bar)).clamp(.14, .42));
         if (widget.compact && panel != null) {
@@ -122,7 +165,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
           return Stack(
             children: [
               // The place's sheet has no fixed height: the credit sits above the bar, under it
-              mapArea(bar),
+              ListenableBuilder(listenable: _sheet, builder: (_, _) => mapArea(bar)),
               Column(
                 children: [
                   Expanded(
@@ -156,13 +199,25 @@ class _MapWithPanelState extends State<MapWithPanel> {
         }
         return Stack(
           children: [
-            mapArea(panel == null ? bar : folded * height),
+            ListenableBuilder(
+              listenable: _sheet,
+              builder: (context, _) => mapArea(
+                panel == null
+                    ? bar
+                    : _sheet.isAttached
+                    ? _sheet.pixels
+                    : initial * height,
+              ),
+            ),
             if (panel != null) ...[
               DraggableScrollableSheet(
                 controller: _sheet,
                 initialChildSize: initial,
                 minChildSize: folded,
-                maxChildSize: aboveBar(.92),
+                // Keep the attribution tappable even with the sheet fully extended.
+                maxChildSize: widget.credit == null
+                    ? aboveBar(.92)
+                    : max(middle, min(aboveBar(.92), 1 - (insets.top + 64) / height)),
                 builder: (context, scroll) => Material(
                   elevation: 6,
                   color: theme.colorScheme.surface,
@@ -182,7 +237,30 @@ class _MapWithPanelState extends State<MapWithPanel> {
                           ),
                         ),
                       ),
-                      panel,
+                      NotificationListener<InspectProfile>(
+                        onNotification: (notification) {
+                          if (_sheet.isAttached && _sheet.size > middle) {
+                            _sheet.jumpTo(middle);
+                            final chart = notification.chart;
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (!chart.mounted || !_sheet.isAttached) return;
+                              final render = chart.findRenderObject();
+                              if (render == null || !render.attached) return;
+                              // Already visible profiles stay under the finger. Only scroll
+                              // when enlarged text would put the chart behind the dock.
+                              final frame = this.context.findRenderObject();
+                              if (render is! RenderBox || frame is! RenderBox) return;
+                              final y = render.localToGlobal(Offset.zero, ancestor: frame).dy;
+                              if (y < height - _sheet.pixels ||
+                                  y + render.size.height > height - bar) {
+                                scroll.position.ensureVisible(render, alignment: .45);
+                              }
+                            });
+                          }
+                          return true;
+                        },
+                        child: panel,
+                      ),
                     ],
                   ),
                 ),
@@ -200,7 +278,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       // Kept mounted, so it can still ask for room (and hear the radar go on)
                       child: Offstage(
                         // Less than the radar's card or Registra needs: the panel has the user's attention
-                        offstage: height - sheet < 64,
+                        offstage: height - sheet < 56,
                         child: NotificationListener<MakeRoom>(
                           onNotification: (_) {
                             _sheet.animateTo(

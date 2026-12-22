@@ -16,6 +16,7 @@ import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layer_toggles.dart';
 import '../map/map_layers.dart';
+import '../map/map_sources.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
@@ -136,6 +137,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         if (!didPop) _setPicking(false);
       },
       child: MapWithPanel(
+        profile: planned.route?.value != null,
+        credit: const MapSources(),
         map: AretMap(
           bearing: _bearing,
           // Which way the planned route goes
@@ -412,9 +415,11 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       : state.roundTrip
                       ? context.words('Round trip', 'Andata e ritorno')
                       : context.words('One way', 'Sola andata'),
-                  onMark: (spot) => _layers?.mark(spot),
+                  onMark: (spot) => _layers?.mark(spot, follow: true),
                   onGpx: () => _gpx(context, ref, title),
                   action: StartRecordingButton(
+                    plannedM: value.route.lengthM,
+                    minutes: value.route.durationMin,
                     lines: RouteView.fromPlan(value.route, title: title).lines,
                     route: planRecording(value.route, trace: state.trace),
                     title: title,
@@ -426,6 +431,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       Object.hash(
                         Object.hashAll(value.route.points.expand((p) => p)),
                         value.route.lengthM,
+                        value.route.durationMin,
+                        Object.hashAll(value.route.profile.samples.expand((p) => p)),
                       ),
                     ),
                     route: RouteView.fromPlan(value.route, title: title),

@@ -38,18 +38,18 @@ void main() {
     for (final value in ['5 h 30', '8.0 km', '+841 m', 'Distance', 'Ascent', 'Est. time']) {
       expect(find.text(value), findsWidgets);
     }
-    expect(find.byType(ElevationChart), findsNothing);
+    expect(find.byType(ElevationChart), findsOneWidget);
     // Folded, the card still shows the hardest grade and the data's credit
     expect(route.difficulty, isNotNull);
     expect(find.textContaining(routeGradeLabel(route.difficulty, italian: false)), findsOneWidget);
     expect(find.text('© OpenStreetMap contributors (ODbL-1.0)'), findsOneWidget);
-    await tester.tap(find.text('Profile and stops'));
+    await tester.tap(find.text('Route details'));
     await tester.pumpAndSettle();
     expect(find.text('Difficulty along the way'), findsOneWidget);
     expect(find.byType(ElevationChart), findsOneWidget);
     final weatherTop = tester.getTopLeft(find.text('Rain along the way')).dy;
     expect(weatherTop, greaterThan(tester.getBottomLeft(find.text('Est. time')).dy));
-    expect(weatherTop, lessThan(tester.getTopLeft(find.byType(ElevationChart)).dy));
+    expect(weatherTop, greaterThan(tester.getTopLeft(find.byType(ElevationChart)).dy));
     expect(find.text('Climbs and descents'), findsOneWidget);
     expect(find.text('Rifugio Enrico Rossi'), findsOneWidget);
     expect(find.text('© OpenStreetMap contributors (ODbL-1.0)'), findsOneWidget);
@@ -57,13 +57,13 @@ void main() {
     await tester.tap(find.text('Rifugio Enrico Rossi'));
     expect(marked.last, isNotNull);
 
-    // Touching the chart marks the spot, letting go clears it
+    // Touching the chart marks the spot, letting go retains it
     final chart = tester.getRect(find.byType(ElevationChart));
     final gesture = await tester.startGesture(chart.center);
     await gesture.moveBy(const Offset(40, 0));
     expect(marked.last, isNotNull);
     await gesture.up();
-    expect(marked.last, isNull);
+    expect(marked.last, isNotNull);
 
     await tester.ensureVisible(find.text('Download GPX'));
     await tester.tap(find.text('Download GPX'));
@@ -93,8 +93,8 @@ void main() {
           ),
         ),
       );
-      await tester.ensureVisible(find.text('Profilo e tappe'));
-      await tester.tap(find.text('Profilo e tappe'));
+      await tester.ensureVisible(find.text('Dettagli del percorso'));
+      await tester.tap(find.text('Dettagli del percorso'));
       await tester.pumpAndSettle();
       final chart = find.byType(ElevationChart);
       await tester.ensureVisible(chart);

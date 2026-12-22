@@ -5,6 +5,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/language.dart';
+import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
 import '../map/place_icons.dart';
 import 'backend_labels.dart';
@@ -14,7 +15,7 @@ import 'grades.dart';
 import 'route_view.dart';
 import 'steepness.dart';
 
-/// Stats, difficulty along the way, the steepness chart, climbs and descents, places passed.
+/// Stats, difficulty along the way, the elevation chart, climbs and descents, places passed.
 class RouteCard extends StatelessWidget {
   const RouteCard({
     super.key,
@@ -72,8 +73,11 @@ class RouteCard extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(header: true, child: Text(route.title, style: Minimal.title)),
-        // The hardest grade is safety data: always in sight, not behind "Profile and stops"
+        Semantics(
+          header: true,
+          child: Text(route.title, style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1)),
+        ),
+        // The hardest grade is safety data: always in sight, above the details
         Padding(
           padding: const EdgeInsets.only(top: 5),
           child: Text(
@@ -83,17 +87,59 @@ class RouteCard extends StatelessWidget {
         ),
         const SizedBox(height: 13),
         MetricStrip(
+          center: true,
           items: [
             (km(route.lengthM, italian: context.italian), context.words('Distance', 'Distanza')),
             ('+${metresText(route.ascentM)}', context.words('Ascent', 'Dislivello')),
             (hoursMinutes(route.durationMin), context.words('Est. time', 'Tempo stimato')),
           ],
         ),
+        if (route.samples.length >= 2 && route.samples.last.distance > 0) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  context.words('Elevation profile', 'Profilo altimetrico'),
+                  style: Minimal.heading,
+                ),
+                Text(context.words('Tap or drag', 'Tocca o scorri'), style: Minimal.note(context)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: theme.colorScheme.outlineVariant),
+            ),
+            padding: const EdgeInsets.all(6),
+            child: Builder(
+              builder: (chart) => ElevationChart(
+                key: ValueKey(
+                  Object.hash(route.title, route.lengthM, Object.hashAll(route.positions)),
+                ),
+                height: 126,
+                samples: route.samples,
+                returns: route.shape != 'one way',
+                onCursor: (distance) {
+                  if (distance != null) InspectProfile(chart).dispatch(chart);
+                  onMark?.call(distance == null ? null : route.positionAt(distance));
+                },
+              ),
+            ),
+          ),
+        ],
         if (weather case final panel?) ...[const SizedBox(height: 10), panel],
         if (action case final button?) ...[const SizedBox(height: 8), button],
         const SizedBox(height: 10),
         Disclosure(
-          title: context.words('Profile and stops', 'Profilo e tappe'),
+          title: context.words('Route details', 'Dettagli del percorso'),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -142,13 +188,7 @@ class RouteCard extends StatelessWidget {
               ],
               if (route.samples.length >= 2) ...[
                 const SizedBox(height: 12),
-                ElevationChart(
-                  samples: route.samples,
-                  marks: [for (final p in route.placesPassed) p.distanceM.toDouble()],
-                  onCursor: (distance) =>
-                      onMark?.call(distance == null ? null : route.positionAt(distance)),
-                ),
-                const SizedBox(height: 4),
+                Text(context.words('Gradients', 'Pendenze'), style: Minimal.label),
                 Wrap(
                   spacing: 12,
                   runSpacing: 4,
@@ -157,7 +197,6 @@ class RouteCard extends StatelessWidget {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Container(width: 14, height: 4, color: steep.color),
                           const SizedBox(width: 4),
                           Flexible(
                             child: Text(
@@ -171,7 +210,7 @@ class RouteCard extends StatelessWidget {
                 ),
                 Text(
                   context.words(
-                    'Coloured by steepness: the absolute gradient over ~250 m.',
+                    'Absolute gradient over about 250 m.',
                     'La pendenza è calcolata in valore assoluto su circa 250 m.',
                   ),
                   style: theme.textTheme.bodySmall,
