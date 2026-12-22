@@ -9,6 +9,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 void main() {
+  test('says where a place is with what is known', () {
+    expect(
+      placeAreaLabel(
+        const PlaceArea(
+          comune: 'Stazzema',
+          province: 'Lucca',
+          provinceCode: 'LU',
+          region: 'Toscana',
+        ),
+      ),
+      'Stazzema (LU) · Toscana',
+    );
+    expect(placeAreaLabel(const PlaceArea(region: 'Toscana')), 'Toscana');
+    // Valle d'Aosta has no province
+    expect(
+      placeAreaLabel(const PlaceArea(comune: 'Courmayeur', region: "Valle d'Aosta")),
+      "Courmayeur · Valle d'Aosta",
+    );
+    expect(
+      placeAreaLabel(const PlaceArea(province: 'Lucca', provinceCode: 'LU', region: 'Toscana')),
+      'Lucca (LU) · Toscana',
+    );
+    expect(placeAreaLabel(const PlaceArea()), isNull);
+    expect(placeAreaLabel(null), isNull);
+  });
+
   test('localizes a generated backend tour in list and detail from the same fields', () {
     final list = ToursAnswer.fromJson(
       jsonDecode(File('test/fixtures/tours_answer.json').readAsStringSync())

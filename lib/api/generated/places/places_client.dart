@@ -85,7 +85,7 @@ class PlacesClient {
 
   /// `GET /v1/places?q=`.
   ///
-  /// Places by name: typo-, case- and accent-tolerant; exact and prefix matches first; peaks, passes and huts before villages. No water points.
+  /// Places by name: typo-, case- and accent-tolerant; exact and prefix matches first; peaks, passes and huts before villages; a comune, province, province code or region among the words ("Monte Croce LU") ranks the places there higher. No water points.
   Future<models.PlacesAnswer> searchPlaces({
     Map<String, Object?> extra = const {
       "openapi.servers": [

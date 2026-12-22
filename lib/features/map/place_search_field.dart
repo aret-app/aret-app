@@ -280,6 +280,8 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                       [
                         placeKindLabel(place.kind, italian: context.italian),
                         if (place.ele != null) '${place.ele!.round()} m',
+                        // Tells same-named places apart
+                        ?placeAreaLabel(place.area),
                       ].join(' · '),
                     ),
                     onTap: () => _select(place),

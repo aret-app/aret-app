@@ -211,10 +211,18 @@ void main() {
             type: 'peak',
             name: 'Pania della Croce',
             position: [10.32, 44.03],
+            area: PlaceArea(
+              comune: 'Stazzema',
+              province: 'Lucca',
+              provinceCode: 'LU',
+              region: 'Toscana',
+            ),
             score: 1,
           ),
         );
     await tester.pumpAndSettle();
+    // The sheet's subtitle says where the place is
+    expect(find.text('Vetta · Stazzema (LU) · Toscana'), findsOneWidget);
     Rect sheet() => find.byKey(const ValueKey('place-sheet')).evaluate().isNotEmpty
         ? tester.getRect(find.byKey(const ValueKey('place-sheet')))
         : tester.getRect(

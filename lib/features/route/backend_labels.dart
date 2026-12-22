@@ -1,6 +1,7 @@
 /// User-facing labels for structured places and routes from ARET and its map tiles.
 library;
 
+import '../../api/generated/aret_api.dart';
 import 'format.dart';
 
 /// The code is used for icons and logic; only its display label is translated.
@@ -18,6 +19,16 @@ String placeKindLabel(String kind, {required bool italian}) {
     _ => ('Place', 'Luogo'),
   };
   return italian ? it : en;
+}
+
+/// Where a place is, to tell same-named places apart: "Stazzema (LU) · Toscana"; "Toscana" with
+/// only the region; null when nothing is known (abroad, or an older catalogue). Names as
+/// OpenStreetMap has them; the province stands in for a missing comune.
+String? placeAreaLabel(PlaceArea? area) {
+  final local = area?.comune ?? area?.province;
+  final code = area?.provinceCode;
+  final parts = [if (local != null) code == null ? local : '$local ($code)', ?area?.region];
+  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 /// How close a tour that doesn't reach a place comes to it: "passes 650 m from the summit",
