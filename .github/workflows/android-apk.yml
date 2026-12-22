@@ -2,8 +2,8 @@ name: android-apk
 
 # A signed APK of the production app for testers, built by hand (Actions → android-apk → Run workflow)
 # and kept 30 days as the run's artifact: `gh run download <run> -n aret-apk`. Signed with the release
-# key from the secrets ANDROID_KEYSTORE (the PKCS12 file, base64) and ANDROID_KEYSTORE_PASSWORD
-# (README, "Android testers"), so each new APK installs over the previous one.
+# key from the `android-release` environment's secrets ANDROID_KEYSTORE (the PKCS12 file, base64) and
+# ANDROID_KEYSTORE_PASSWORD (README, "Android testers"), so each new APK installs over the previous one.
 on:
   workflow_dispatch:
 
@@ -13,6 +13,9 @@ permissions:
 jobs:
   apk:
     runs-on: ubuntu-24.04
+    # The signing key lives in this environment's secrets, which GitHub gives only to runs on main:
+    # a pushed branch can't read it by changing this file (main changes only through pull requests)
+    environment: android-release
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
