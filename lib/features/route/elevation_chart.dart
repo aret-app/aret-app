@@ -1,5 +1,4 @@
-/// The elevation profile, coloured by steepness. Moving over it (mouse) or along it (finger)
-/// reports the distance, so the map can mark the spot.
+/// Interactive profile of the recorded or planned samples.
 library;
 
 import 'dart:math' as math;
@@ -10,25 +9,23 @@ import '../../app/language.dart';
 import 'format.dart';
 import 'steepness.dart';
 
-/// Elevation over distance, each step filled in its steepness class's colour.
+/// Elevation over distance, using a single accent.
 class ElevationChart extends StatefulWidget {
   const ElevationChart({
     super.key,
     required this.samples,
-    this.marks = const [],
     this.onCursor,
     this.height = 180,
+    this.returns = false,
   });
 
   /// The profile, at least two samples.
   final List<Sample> samples;
 
-  /// Distances to mark with a numbered tick (the places passed).
-  final List<double> marks;
-
-  /// The distance under the pointer, or null when it leaves.
+  /// Distance of the selected sample. Selection persists after release.
   final ValueChanged<double?>? onCursor;
   final double height;
+  final bool returns;
 
   @override
   State<ElevationChart> createState() => _ElevationChartState();
@@ -42,14 +39,15 @@ class _ElevationChartState extends State<ElevationChart> {
     if (length <= 0) return; // fewer than two samples, or a track that never moved
     final plot = width - _ChartPainter.left - _ChartPainter.right;
     if (plot <= 0) return;
-    final distance = ((local.dx - _ChartPainter.left) / plot * length).clamp(0.0, length);
-    setState(() => _cursor = distance);
-    widget.onCursor?.call(distance);
+    final raw = ((local.dx - _ChartPainter.left) / plot * length).clamp(0.0, length);
+    _select(nearestSample(widget.samples, raw));
   }
 
-  void _leave() {
-    setState(() => _cursor = null);
-    widget.onCursor?.call(null);
+  void _select(int index) {
+    final distance = widget.samples[index.clamp(0, widget.samples.length - 1)].distance;
+
+    setState(() => _cursor = distance);
+    widget.onCursor?.call(distance);
   }
 
   @override
@@ -60,7 +58,13 @@ class _ElevationChartState extends State<ElevationChart> {
         final width = constraints.maxWidth;
         final elevations = widget.samples.map((sample) => sample.ele);
         return Semantics(
-          image: true,
+          slider: true,
+          onIncrease: elevations.isEmpty
+              ? null
+              : () => _select(nearestSample(widget.samples, _cursor ?? 0) + 1),
+          onDecrease: elevations.isEmpty
+              ? null
+              : () => _select(nearestSample(widget.samples, _cursor ?? 0) - 1),
           label: elevations.isEmpty
               ? context.words(
                   'Elevation profile unavailable',
@@ -72,10 +76,10 @@ class _ElevationChartState extends State<ElevationChart> {
                     'from ${metresText(elevations.reduce(math.min))} to ${metresText(elevations.reduce(math.max))}.',
           child: MouseRegion(
             onHover: (event) => _point(event.localPosition, width),
-            onExit: (_) => _leave(),
+
             child: GestureDetector(
               onHorizontalDragUpdate: (details) => _point(details.localPosition, width),
-              onHorizontalDragEnd: (_) => _leave(),
+              onHorizontalDragStart: (d) => _point(d.localPosition, width),
               onTapDown: (details) => _point(details.localPosition, width),
               child: Stack(
                 alignment: Alignment.topCenter,
@@ -85,10 +89,10 @@ class _ElevationChartState extends State<ElevationChart> {
                     painter: _ChartPainter(
                       italian: context.italian,
                       samples: widget.samples,
-                      marks: widget.marks,
                       cursor: _cursor,
-                      axis: theme.colorScheme.outline,
-                      cursorColor: theme.colorScheme.onSurface,
+                      axis: theme.colorScheme.onSurfaceVariant,
+                      returns: widget.returns,
+                      cursorColor: theme.colorScheme.primary,
                       text: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
                     ),
                   ),
@@ -101,18 +105,19 @@ class _ElevationChartState extends State<ElevationChart> {
                         return Container(
                           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.surface,
+                            color: theme.colorScheme.primaryContainer,
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Semantics(
                             liveRegion: true,
                             child: Text(
                               '${km(distance, italian: context.italian)} · '
-                              '${widget.samples[i].ele.round()} m · '
-                              '${gradientAt(widget.samples, i).round()}%',
+                              '${widget.samples[i].ele.round()} m',
                               key: const ValueKey('elevation-readout'),
                               textAlign: TextAlign.center,
-                              style: theme.textTheme.labelMedium,
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.onPrimaryContainer,
+                              ),
                             ),
                           ),
                         );
@@ -132,22 +137,21 @@ class _ChartPainter extends CustomPainter {
   _ChartPainter({
     required this.italian,
     required this.samples,
-    required this.marks,
     required this.cursor,
     required this.axis,
+    required this.returns,
     required this.cursorColor,
     required this.text,
   });
 
   static const left = 44.0;
   static const right = 8.0;
-  static const top = 8.0;
+  static const top = 29.0;
   static const bottom = 20.0;
 
   final List<Sample> samples;
-  final List<double> marks;
   final double? cursor;
-  final bool italian;
+  final bool italian, returns;
   final Color axis;
   final Color cursorColor;
   final TextStyle text;
@@ -199,44 +203,60 @@ class _ChartPainter extends CustomPainter {
       canvas.drawLine(Offset(left, y(ele)), Offset(size.width - right, y(ele)), grid);
       _label(canvas, '${ele.round()} m', Offset(left - 4, y(ele) - 7), alignRight: true);
     }
-    final xStep = niceStep(length / 1000, 5) * 1000;
-    for (var d = 0.0; d <= length + 1; d += xStep) {
+    _label(canvas, italian ? 'Partenza' : 'Start', Offset(left, size.height - bottom + 3));
+    final end = returns ? (italian ? 'Rientro' : 'Return') : (italian ? 'Arrivo' : 'End');
+    _label(
+      canvas,
+      '${km(length, italian: italian)} · $end',
+      Offset(size.width - right, size.height - bottom + 3),
+      alignRight: true,
+    );
+    if (plotWidth > 220) {
       _label(
         canvas,
-        km(d, italian: italian).replaceAll(italian ? ',0 km' : '.0 km', ' km'),
-        Offset(x(d) - 10, size.height - bottom + 4),
+        km(length / 2, italian: italian),
+        Offset(x(length / 2) - 20, size.height - bottom + 3),
       );
     }
-
-    // Each step as a trapezoid down to the base, in its steepness colour
-    for (var i = 0; i + 1 < samples.length; i++) {
-      final a = samples[i];
-      final b = samples[i + 1];
-      final path = Path()
-        ..moveTo(x(a.distance), y(a.ele))
-        ..lineTo(x(b.distance), y(b.ele))
-        ..lineTo(x(b.distance), y(low))
-        ..lineTo(x(a.distance), y(low))
-        ..close();
-      canvas.drawPath(path, Paint()..color = steepnessOf(gradientAt(samples, i)).color);
-    }
-
-    final markPaint = Paint()
-      ..color = axis
-      ..strokeWidth = 1;
-    for (var n = 0; n < marks.length; n++) {
-      final at = x(marks[n]);
-      canvas.drawLine(Offset(at, top), Offset(at, top + 6), markPaint);
-      _label(canvas, '${n + 1}', Offset(at - 3, top + 6));
-    }
-
-    final at = cursor;
-    if (at != null) {
-      final cursorPaint = Paint()
+    Offset point(Sample s) => Offset(x(s.distance), y(s.ele));
+    final path = Path()..addPolygon(samples.map(point).toList(), false);
+    canvas.drawPath(
+      Path.from(path)
+        ..lineTo(x(length), y(low))
+        ..lineTo(left, y(low))
+        ..close(),
+      Paint()..color = cursorColor.withValues(alpha: .16),
+    );
+    canvas.drawPath(
+      path,
+      Paint()
         ..color = cursorColor
-        ..strokeWidth = 1.5;
-      canvas.drawLine(Offset(x(at), top), Offset(x(at), size.height - bottom), cursorPaint);
+        ..strokeJoin = StrokeJoin.round
+        ..strokeWidth = 2.6
+        ..style = PaintingStyle.stroke,
+    );
+    final at = cursor;
+    final sample = at == null
+        ? samples.reduce((a, b) => a.ele >= b.ele ? a : b)
+        : samples[nearestSample(samples, at)];
+    final dot = point(sample);
+    if (at == null) {
+      _label(
+        canvas,
+        '${italian ? 'Punto alto' : 'High point'} · ${sample.ele.round()} m',
+        Offset(dot.dx - 48, 3),
+      );
+    } else {
+      canvas.drawLine(
+        dot,
+        Offset(dot.dx, y(low)),
+        Paint()
+          ..color = cursorColor
+          ..strokeWidth = 1.5,
+      );
+      canvas.drawCircle(dot, 6, Paint()..color = const Color(0xffffffff));
     }
+    canvas.drawCircle(dot, 4, Paint()..color = cursorColor);
   }
 
   @override
@@ -244,6 +264,7 @@ class _ChartPainter extends CustomPainter {
       old.italian != italian ||
       old.samples != samples ||
       old.cursor != cursor ||
-      old.marks != marks ||
-      old.axis != axis;
+      old.axis != axis ||
+      old.cursorColor != cursorColor ||
+      old.returns != returns;
 }

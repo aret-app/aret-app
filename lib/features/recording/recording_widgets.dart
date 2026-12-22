@@ -271,7 +271,8 @@ String _stopLabel(BuildContext context, RecordingState status) => status.points 
 
 /// Stops the running recording, after asking whether the hike is completed.
 class StopRecordingButton extends ConsumerStatefulWidget {
-  const StopRecordingButton({super.key});
+  const StopRecordingButton({super.key, this.dashboard = false});
+  final bool dashboard;
 
   @override
   ConsumerState<StopRecordingButton> createState() => _StopRecordingButtonState();
@@ -292,14 +293,18 @@ class _StopRecordingButtonState extends ConsumerState<StopRecordingButton> {
               if (mounted) setState(() => _busy = false);
             },
       icon: const Icon(Icons.stop),
-      label: Text(_stopLabel(context, ref.watch(recordingProvider))),
+      label: Text(
+        widget.dashboard
+            ? context.words('Finish recording', 'Termina registrazione')
+            : _stopLabel(context, ref.watch(recordingProvider)),
+      ),
     ),
   );
 }
 
 /// In a route's panel: starts recording once the hiker is within [startReachM] of the route's
 /// [lines], anywhere along it, or resumes the route's recording the hiker stopped to finish later;
-/// until then it shows how far the route is. While recording it stops it.
+/// until then it shows how far the route is. While recording it opens the dashboard.
 class StartRecordingButton extends ConsumerStatefulWidget {
   const StartRecordingButton({
     super.key,
@@ -307,6 +312,8 @@ class StartRecordingButton extends ConsumerStatefulWidget {
     required this.route,
     required this.title,
     this.loop = false,
+    this.plannedM,
+    this.minutes,
   });
 
   /// The route's lines, in walking order.
@@ -320,6 +327,8 @@ class StartRecordingButton extends ConsumerStatefulWidget {
 
   /// Whether the hike ends where it started (a loop or an out-and-back): else at the last point.
   final bool loop;
+  final num? plannedM;
+  final int? minutes;
 
   @override
   ConsumerState<StartRecordingButton> createState() => _StartRecordingButtonState();
@@ -344,6 +353,10 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
                 loop: widget.loop,
               ),
       );
+      if (mounted && ref.read(recordingProvider).recording) {
+        ref.read(_planProvider.notifier).remember(widget.route, widget.plannedM, widget.minutes);
+        _dashboard(context);
+      }
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -352,7 +365,11 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
   Widget build(BuildContext context) {
     if (!ref.watch(freeRecordingSupportedProvider)) return const SizedBox.shrink();
     if (ref.watch(recordingProvider.select((status) => status.recording))) {
-      return const StopRecordingButton();
+      return FilledButton.icon(
+        onPressed: () => _dashboard(context),
+        icon: const Icon(Icons.fiber_manual_record),
+        label: Text(context.words('Recording', 'Registrazione')),
+      );
     }
     final resume = ref.watch(resumableRecordingProvider(widget.route));
     final here = ref.watch(userPositionProvider);
@@ -364,24 +381,28 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
         FilledButton(
           style: Minimal.action(context, solid: true),
           onPressed: atRoute && !_busy ? () => _begin(resume) : null,
-          child: Text(
-            resume == null ? context.words('Start', 'Inizia') : context.words('Resume', 'Riprendi'),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                resume == null
+                    ? context.words('Start', 'Inizia')
+                    : context.words('Resume', 'Riprendi'),
+              ),
+              if (!atRoute)
+                Text(
+                  away == null
+                      ? context.words('Waiting for position', 'In attesa della posizione')
+                      : context.words(
+                          'Go to the route · ${km(away)}',
+                          'Avvicinati al percorso · ${km(away, italian: true)}',
+                        ),
+                  textAlign: TextAlign.center,
+                  style: Minimal.note(context, 11),
+                ),
+            ],
           ),
         ),
-        if (!atRoute)
-          Padding(
-            padding: const EdgeInsets.only(top: 9),
-            child: Text(
-              away == null
-                  ? context.words('Waiting for position', 'In attesa della posizione')
-                  : context.words(
-                      'Go to the route · ${km(away)}',
-                      'Avvicinati al percorso · ${km(away, italian: true)}',
-                    ),
-              textAlign: TextAlign.center,
-              style: Minimal.note(context, 11),
-            ),
-          ),
       ],
     );
   }
@@ -481,18 +502,10 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     if (await _askSyncOnce(context, ref) && mounted) {
       final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
       await _start(context, ref, (recorder) => recorder.start(title: title));
+      if (mounted && ref.read(recordingProvider).recording) _dashboard(context);
     }
     if (mounted) setState(() => _busy = false);
   }
-
-  void _open() => showModalBottomSheet<void>(
-    context: context,
-    // Above the floating navigation bar
-    useRootNavigator: true,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (_) => const _RecordingSheet(),
-  );
 
   @override
   Widget build(BuildContext context) {
@@ -504,7 +517,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
         style: FilledButton.styleFrom(
           shape: const StadiumBorder(),
           minimumSize: const Size(132, 52),
-          padding: const EdgeInsets.symmetric(horizontal: 24),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           elevation: 6,
           shadowColor: const Color(0x660e1620),
           textStyle: Minimal.label.copyWith(fontFamily: 'Inter', fontSize: 16),
@@ -519,29 +532,33 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
       null => const <RecordedFix>[],
     };
     final elapsed = fixes.isEmpty ? Duration.zero : DateTime.now().difference(fixes.first.time);
-    final text = '${stopwatch(elapsed)} · ${km(pathLength(fixes), italian: context.italian)}';
+    final text = fixes.isEmpty
+        ? context.words('Waiting for GPS', 'In attesa del GPS')
+        : '${stopwatch(elapsed)} · ${km(pathLength(fixes), italian: context.italian)}';
     return Glass(
       radius: 30,
       child: Semantics(
         button: true,
         label: context.words('Recording', 'Registrazione in corso'),
         child: InkWell(
-          onTap: _open,
+          onTap: () => _dashboard(context),
           child: Container(
-            constraints: const BoxConstraints(minHeight: 44),
+            constraints: const BoxConstraints(minHeight: 48),
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.circle, size: 10, color: scheme.error),
                 const SizedBox(width: 8),
-                Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 0,
-                    fontFeatures: [FontFeature.tabularFigures()],
+                Flexible(
+                  child: Text(
+                    text,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
                   ),
                 ),
               ],
@@ -549,6 +566,119 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+typedef _Plan = ({RecordingRoute route, num? length, int? minutes});
+final _planProvider = NotifierProvider<_PlanState, _Plan?>(_PlanState.new);
+
+class _PlanState extends Notifier<_Plan?> {
+  @override
+  _Plan? build() => null;
+  void remember(RecordingRoute route, num? length, int? minutes) =>
+      state = (route: route, length: length, minutes: minutes);
+}
+
+void _dashboard(BuildContext context) => showModalBottomSheet<void>(
+  context: context,
+  useRootNavigator: true,
+  useSafeArea: true,
+  showDragHandle: true,
+  isScrollControlled: true,
+  builder: (_) => const _RecordingSheet(),
+);
+
+/// Live metrics from the same saved fixes as Activities. Only the clock ticks.
+class RecordingMetrics extends StatelessWidget {
+  const RecordingMetrics({super.key, required this.fixes});
+  final List<RecordedFix> fixes;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final stats = HikeStats.of(fixes);
+    final waiting = fixes.isEmpty;
+    final altitude = fixes.lastOrNull?.elevation;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Icon(Icons.gps_fixed, size: 18, color: scheme.primary),
+            Text(
+              waiting
+                  ? context.words('WAITING FOR GPS', 'IN ATTESA DEL GPS')
+                  : context.words('GPS · RECORDING', 'GPS · IN REGISTRAZIONE'),
+              style: Minimal.label.copyWith(color: scheme.primary),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          context.words('Recording', 'Registrazione'),
+          style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1),
+        ),
+        if (waiting)
+          Text(
+            context.words('Looking for your position.', 'Stiamo cercando la tua posizione.'),
+            style: Minimal.note(context, 14),
+          ),
+        Container(
+          margin: const EdgeInsets.symmetric(vertical: 14),
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          decoration: BoxDecoration(
+            border: Border.all(color: scheme.outlineVariant),
+            borderRadius: BorderRadius.circular(20),
+            color: scheme.surfaceContainerLow,
+          ),
+          child: Column(
+            children: [
+              Text(
+                context.words('TIME', 'TEMPO'),
+                style: Minimal.label.copyWith(letterSpacing: 2, color: scheme.onSurfaceVariant),
+              ),
+              StreamBuilder(
+                stream: waiting ? null : Stream.periodic(const Duration(seconds: 1), (i) => i),
+                builder: (context, _) {
+                  final d = waiting ? Duration.zero : DateTime.now().difference(fixes.first.time);
+                  final label = [
+                    d.inHours,
+                    d.inMinutes % 60,
+                    d.inSeconds % 60,
+                  ].map((n) => n.toString().padLeft(2, '0')).join(':');
+                  return FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(label, style: Minimal.number.copyWith(fontSize: 40)),
+                  );
+                },
+              ),
+              const SizedBox(height: 10),
+              MetricStrip(
+                center: true,
+                icons: const [Icons.route_outlined, Icons.terrain, Icons.location_on_outlined],
+                items: [
+                  (
+                    waiting ? '— km' : km(stats.distanceM, italian: context.italian),
+                    context.words('Distance', 'Distanza'),
+                  ),
+                  (
+                    fixes.where((f) => f.elevation != null).take(2).length < 2
+                        ? '— m'
+                        : '+${metresText(stats.ascentM)}',
+                    context.words('Ascent', 'Dislivello'),
+                  ),
+                  (
+                    altitude == null ? '— m' : metresText(altitude),
+                    context.words('Altitude', 'Quota'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
@@ -562,10 +692,39 @@ class _RecordingSheet extends ConsumerWidget {
     ref.listen(recordingProvider.select((status) => status.recording), (_, recording) {
       if (!recording) Navigator.pop(context);
     });
-    return const SafeArea(
+    final status = ref.watch(recordingProvider);
+    final plan = ref.watch(_planProvider);
+    final id = status.id;
+    final fixes = id == null ? const <RecordedFix>[] : ref.watch(recordedFixesProvider(id));
+    return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: CurrentRecording(),
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            RecordingMetrics(fixes: fixes),
+            if (status.error case final code?)
+              Text(
+                _errorMessage(context, code),
+                style: Minimal.label.copyWith(color: Theme.of(context).colorScheme.error),
+              ),
+            if (status.title case final title?) Text(title, style: Minimal.heading),
+            if (status.route != null)
+              Text(
+                [
+                  context.words('Planned route', 'Itinerario pianificato'),
+                  if (plan != null && plan.route == status.route) ...[
+                    if (plan.length case final m?) km(m, italian: context.italian),
+                    if (plan.minutes case final t?) hoursMinutes(t),
+                  ],
+                ].join(' · '),
+                style: Minimal.note(context),
+              ),
+            if (id != null) _BreaksText(id: id),
+            const SizedBox(height: 12),
+            const StopRecordingButton(dashboard: true),
+          ],
+        ),
       ),
     );
   }

@@ -233,8 +233,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Profile and stops'));
-    await tester.tap(find.text('Profile and stops'));
+    await tester.ensureVisible(find.text('Route details'));
+    await tester.tap(find.text('Route details'));
     await tester.pumpAndSettle();
   });
 
@@ -299,8 +299,8 @@ void main() {
     await tester.ensureVisible(find.text('Weather on route'));
     await tester.tap(find.text('Weather on route'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Data and limits'));
-    await tester.tap(find.text('Data and limits'));
+    await tester.ensureVisible(find.text('Data, sources and limits'));
+    await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();
     expect(find.text('Rain along the way'), findsOneWidget);
   });

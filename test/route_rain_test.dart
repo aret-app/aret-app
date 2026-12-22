@@ -1,4 +1,5 @@
 import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/position.dart';
@@ -328,6 +329,7 @@ void main() {
   Future<FakeApi> panel(
     WidgetTester tester, {
     bool walking = false,
+    bool production = false,
     List<List<WeatherMark>>? marks,
     Map<String, Object?> change = const {},
   }) async {
@@ -349,6 +351,10 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         dioProvider.overrideWithValue(api.dio()),
+        if (production)
+          appConfigProvider.overrideWithValue(
+            const AppConfig(flavor: Flavor.prod, apiBaseUrl: AppConfig.localStack),
+          ),
         if (walking) recordingProvider.overrideWith(_Walking.new),
       ],
     );
@@ -405,13 +411,14 @@ void main() {
     await tester.tap(find.text('Weather on route'));
     await tester.pumpAndSettle();
     expect(find.text('Weather'), findsOneWidget);
-    await tester.tap(find.text('Data and limits'));
+    await tester.ensureVisible(find.text('Data, sources and limits'));
+    await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();
     // Each thing once on the page: the rain and storm lines, the alert, the arrivals
     expect(find.textContaining('Rain likely from'), findsOneWidget);
     expect(find.textContaining('Storm risk from'), findsOneWidget);
     expect(find.textContaining('Serchio-Garfagnana-Lima'), findsOneWidget);
-    expect(find.text('Chance of rain at estimated arrival'), findsOneWidget);
+    expect(find.textContaining('Rain at estimated passage'), findsOneWidget);
     expect(find.text('Arrival and chance of rain'), findsNothing);
     final answer = RouteRainAnswer.fromJson(fixture('route_rain_answer'));
     expect(find.textContaining(answer.data.attribution), findsOneWidget);
@@ -419,7 +426,34 @@ void main() {
     expect(find.textContaining('Forecast of'), findsOneWidget);
     expect(find.textContaining('standard CAI pace'), findsOneWidget);
     expect(find.textContaining('Updated at'), findsOneWidget);
-    expect(find.textContaining('does not rule out rain'), findsOneWidget);
+    expect(find.textContaining('does not rule out rain'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('production drops demo data and map marks', (tester) async {
+    final marks = <List<WeatherMark>>[];
+    await panel(tester, production: true, marks: marks);
+    expect(marks.last, isEmpty);
+    expect(find.textContaining('DEMO'), findsNothing);
+    expect(find.text('Unavailable'), findsOneWidget);
+  });
+  testWidgets('missing probabilities do not become zero in the route page', (tester) async {
+    await panel(
+      tester,
+      change: {
+        'samples': [
+          for (final s in server.samples)
+            {...s.toJson(), 'probability_pct': null, 'precipitation_mm': null},
+        ],
+        'rain_likely_from': null,
+        'storm_risk_from': null,
+      },
+    );
+    await tester.tap(find.text('Weather on route'));
+    await tester.pumpAndSettle();
+    expect(find.text('—'), findsNWidgets(3));
+    expect(find.text('0%'), findsNothing);
+    expect(find.text('Least exposure to rain and thunderstorms'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -460,7 +494,8 @@ void main() {
     await tester.tap(find.text('Weather on route'));
     await tester.pumpAndSettle();
     expect(find.text('Weather'), findsOneWidget);
-    await tester.tap(find.text('Data and limits'));
+    await tester.ensureVisible(find.text('Data, sources and limits'));
+    await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();
     expect(find.textContaining('for the rest of the route from its point nearest'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());

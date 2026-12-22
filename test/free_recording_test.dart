@@ -168,13 +168,16 @@ void main() {
       'loop': false,
     });
     // The panel's button and Activities' current recording
-    expect(find.text('Stop · 2 points'), findsNWidgets(2));
+    expect(find.text('Finish recording'), findsOneWidget);
+    expect(find.text('Planned route'), findsOneWidget);
+    Navigator.pop(tester.element(find.text('Finish recording')));
+    await tester.pumpAndSettle();
     expect(find.text('Sentiero 42'), findsOneWidget);
     expect(find.text('1 break · 5 min'), findsOneWidget);
     // Read incrementally: the second update asks only for what is new
     await _nativeEvent({...recorder.status, 'points': 3});
     await tester.pumpAndSettle();
-    expect(find.text('Stop · 3 points'), findsNWidgets(2));
+    expect(find.text('Stop · 3 points'), findsOneWidget);
     expect(recorder.named('points').map((call) => (call.arguments as Map)['from']), [0, 2]);
   });
 
@@ -248,7 +251,7 @@ void main() {
     expect(container.read(syncTracksProvider), isTrue);
     expect(container.read(sharedPreferencesProvider).getBool('recording.sync'), isTrue);
     // Asked once: the next Start goes straight on
-    await tester.tap(find.text('Stop · 2 points'));
+    await tester.tap(find.text('Finish recording'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Yes, completed'));
     await tester.pumpAndSettle();
@@ -290,13 +293,10 @@ void main() {
     // No route, no end, no distance limit
     expect(recorder.named('start').single.arguments, {'title': title, 'loop': false});
     expect(find.text('Record'), findsNothing);
-    // Two fixes 10 m apart; no one-tap stop on the map
-    expect(find.textContaining(' · 0.0 km'), findsOneWidget);
-    expect(find.textContaining('Stop'), findsNothing);
-    await tester.tap(find.textContaining(' · 0.0 km'));
-    await tester.pumpAndSettle();
+    expect(find.text('GPS · RECORDING'), findsOneWidget);
+    expect(find.text('Planned route'), findsNothing);
     expect(find.text(title), findsOneWidget);
-    await tester.tap(find.text('Stop · 2 points'));
+    await tester.tap(find.text('Finish recording'));
     await tester.pumpAndSettle();
     // A free recording has no end to reach: completed is the main action
     expect(find.widgetWithText(FilledButton, 'Yes, completed'), findsOneWidget);
