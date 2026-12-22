@@ -29,7 +29,7 @@ jobs:
           tar -xJf "$RUNNER_TEMP/flutter.tar.xz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
       - run: flutter pub get
-      # The runner's Android SDK and Java 17; the run number as version code, so each APK is newer
+      # The runner's Android SDK and Java 21 (maplibre_gl compiles for 21); the run number as version code, so each APK is newer
       - name: Signed release APK
         env:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
@@ -39,7 +39,7 @@ jobs:
           test -n "$KEYSTORE" || { echo "::error::secret ANDROID_KEYSTORE is missing"; exit 1; }
           export ARET_ANDROID_KEYSTORE="$RUNNER_TEMP/aret-release.p12"
           echo "$KEYSTORE" | base64 -d > "$ARET_ANDROID_KEYSTORE"
-          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export JAVA_HOME="$JAVA_HOME_21_X64"
           flutter build apk --release --build-number="$BUILD_NUMBER" \
             --dart-define-from-file=config/prod.json
           rm -f "$ARET_ANDROID_KEYSTORE"
