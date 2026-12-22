@@ -98,15 +98,16 @@ Android APKs are built on GitHub, never on a laptop: **Actions â†’ android-apk â
 apps" for the app they open it with. Each run's number is the version code, so a new APK installs over the
 old one. Not yet on Android: GPS recording (Registra, Inizia), which is iOS code only.
 
-Every APK is signed with the same **release key**, made once. Keep the `.p12` file and its password in the
+Every APK is signed with the same **release key**, made once. Its secrets live in the `android-release`
+environment, which only runs on `main` may use: a pushed branch can't read them. Keep the `.p12` file and its password in the
 password manager: without them testers can't update, and the key will also sign Google Play uploads.
 
 ```bash
 openssl req -x509 -newkey rsa:4096 -sha256 -days 10000 -nodes -subj "/CN=Aret" \
   -keyout aret.key -out aret.crt
 openssl pkcs12 -export -inkey aret.key -in aret.crt -name aret -out aret-release.p12   # asks a password
-base64 -i aret-release.p12 | gh secret set ANDROID_KEYSTORE -R aret-app/aret-app
-gh secret set ANDROID_KEYSTORE_PASSWORD -R aret-app/aret-app                         # the same password
+base64 -i aret-release.p12 | gh secret set ANDROID_KEYSTORE --env android-release -R aret-app/aret-app
+gh secret set ANDROID_KEYSTORE_PASSWORD --env android-release -R aret-app/aret-app  # same password
 rm aret.key aret.crt aret-release.p12                                     # after saving the .p12
 ```
 
