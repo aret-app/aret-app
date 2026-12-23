@@ -169,7 +169,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
       clipBehavior: Clip.antiAlias,
       child: ListView(
         shrinkWrap: true,
-        physics: widget.maxHeight == null && (widget.floating || widget.planner)
+        physics: widget.maxHeight == null && widget.floating
             ? const NeverScrollableScrollPhysics()
             : null,
         padding: EdgeInsets.zero,
@@ -312,7 +312,17 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
               ),
             ),
           ),
-        if (_results.isNotEmpty) widget.maxHeight == null ? results : Flexible(child: results),
+        if (_results.isNotEmpty)
+          if (widget.maxHeight != null)
+            Flexible(child: results)
+          else if (widget.planner)
+            // In the planner's panel, a few rows at a time that scroll, not 20 that stretch the panel
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.4),
+              child: results,
+            )
+          else
+            results,
       ],
     );
     final maxHeight = widget.maxHeight;

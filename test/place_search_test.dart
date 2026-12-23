@@ -97,6 +97,7 @@ Future<FakeApi> pumpSearch(
   Map<String, Object?> answer, {
   LatLng? Function()? near,
   LatLng? here,
+  bool planner = false,
 }) async {
   final api = FakeApi({'/api/places/v1/places': (_) => (status: 200, body: answer)});
   await tester.pumpWidget(
@@ -107,7 +108,7 @@ Future<FakeApi> pumpSearch(
         darkTheme: darkTheme(),
         home: Scaffold(
           body: SingleChildScrollView(
-            child: PlaceSearchField(near: near, onSelected: (_) {}),
+            child: PlaceSearchField(near: near, planner: planner, onSelected: (_) {}),
           ),
         ),
       ),
@@ -212,6 +213,28 @@ void main() {
     await pumpMapSearch(tester);
     expect(find.textContaining('Comune 1 (LU)').hitTestable(), findsOneWidget);
     await scrollToTheLastResult(tester);
+  });
+
+  testWidgets('in the planner, 20 results scroll in a box, not stretching the panel', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpSearch(tester, twentyMonteCroce(), planner: true);
+    final list = find.descendant(
+      of: find.byType(PlaceSearchField),
+      matching: find.byType(ListView),
+    );
+    expect(tester.getSize(list).height, lessThanOrEqualTo(568 * 0.4));
+    await tester.scrollUntilVisible(
+      find.textContaining('Comune 20 (LU)'),
+      400,
+      scrollable: find.descendant(of: list, matching: find.byType(Scrollable)),
+    );
+    expect(find.textContaining('Comune 20 (LU)').hitTestable(), findsOneWidget);
   });
 
   test('a tapped peak is looked up near where it is', () async {
