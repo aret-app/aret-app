@@ -302,6 +302,28 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('swipe reveals local deletion only, with scope, cancel and confirm', (tester) async {
+    final calls = recorder(local: [_local('a', 'Local hike', _t0)]);
+    await pump(tester, const TracksScreen(), remote: [summary('c', 'Remote hike', '07-01')]);
+    Future<void> swipe(String name) async {
+      await tester.drag(find.text(name), const Offset(-140, 0));
+      await tester.pumpAndSettle();
+    }
+
+    await swipe('Remote hike');
+    expect(find.text('Delete'), findsNothing);
+    for (final choice in ['Cancel', 'Delete']) {
+      await swipe('Local hike');
+      expect(calls.where((c) => c.method == 'delete'), isEmpty);
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Any account copy will remain'), findsOneWidget);
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+    expect(calls.where((c) => c.method == 'delete').single.arguments, 'a');
+  });
+
   testWidgets('no hikes: a hint to Record or Start', (tester) async {
     recorder();
     await pump(tester, const TracksScreen());
@@ -379,7 +401,9 @@ void main() {
 
   group('renaming from the detail', () {
     Future<void> rename(WidgetTester tester, String from, String to) async {
-      await tester.tap(find.byTooltip('Rename'));
+      await tester.tap(find.byTooltip('Manage activity'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextField, from), findsOneWidget, reason: 'the current name');
       await tester.enterText(find.byType(TextField), to);
@@ -442,7 +466,9 @@ void main() {
         ],
       );
       // Too long for the account: not even sent
-      await tester.tap(find.byTooltip('Rename'));
+      await tester.tap(find.byTooltip('Manage activity'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'x' * 201);
       await tester.pump();

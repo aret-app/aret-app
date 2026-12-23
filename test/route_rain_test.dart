@@ -410,7 +410,7 @@ void main() {
 
     await tester.tap(find.text('Weather on route'));
     await tester.pumpAndSettle();
-    expect(find.text('Weather'), findsOneWidget);
+    expect(find.text('Weather on route'), findsOneWidget);
     await tester.ensureVisible(find.text('Data, sources and limits'));
     await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();
@@ -493,7 +493,7 @@ void main() {
 
     await tester.tap(find.text('Weather on route'));
     await tester.pumpAndSettle();
-    expect(find.text('Weather'), findsOneWidget);
+    expect(find.text('Weather on route'), findsOneWidget);
     await tester.ensureVisible(find.text('Data, sources and limits'));
     await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();

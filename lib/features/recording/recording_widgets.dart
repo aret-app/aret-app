@@ -729,13 +729,26 @@ Future<void> exportRecordingGpx(BuildContext context, String id) async {
 }
 
 /// Deletes recording [id] from the phone once the hiker confirms; true when it is gone.
-Future<bool> deleteRecordingAfterAsking(BuildContext context, WidgetRef ref, String id) async {
+Future<bool> deleteRecordingAfterAsking(
+  BuildContext context,
+  WidgetRef ref,
+  String id, {
+  String? name,
+}) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) => AlertDialog(
       scrollable: true,
       title: Text(context.words('Delete this recording?', 'Eliminare questa registrazione?')),
-      content: Text(context.words('This cannot be undone.', 'Non potrai recuperarla.')),
+      content: Text(
+        [
+          ?name,
+          context.words(
+            'Only the copy on this phone will be deleted. This cannot be undone. Any account copy will remain.',
+            'Eliminerai definitivamente solo la copia su questo telefono. L’eventuale copia nell’account resterà disponibile.',
+          ),
+        ].join('\n\n'),
+      ),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context, false),
@@ -749,6 +762,8 @@ Future<bool> deleteRecordingAfterAsking(BuildContext context, WidgetRef ref, Str
     ),
   );
   if (confirmed != true || !context.mounted) return false;
+  final current = ref.read(recordingProvider);
+  if (current.recording && current.id == id) return false;
   try {
     await deleteRecording(id);
     if (context.mounted) ref.invalidate(localRecordingsProvider);

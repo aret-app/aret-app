@@ -359,51 +359,56 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
           ),
           for (final line in lines.skip(1)) Text(line, style: Minimal.note(context)),
         ],
-        Minimal.rule,
-        _Link(
-          title: context.words('Weather on route', 'Meteo sul percorso'),
-          trailing: value != null
-              ? null
-              : _answer.isLoading
-              ? context.words('Loading…', 'Caricamento…')
-              : context.words('Unavailable', 'Non disponibile'),
-          onTap: () async {
-            final session = _session;
-            final walking = _walkingHere(ref.read(recordingProvider));
-            final comparison = walking ? null : session?.compare();
-            unawaited(
-              comparison?.then((result) {
-                if (!mounted || session != _session || result.alerts.isEmpty) return;
-                setState(
-                  () => _additionalAlerts = result.alerts
-                      .where(
-                        (a) =>
-                            !(_answer.value?.alerts ?? []).any((b) => alertLine(a) == alertLine(b)),
-                      )
-                      .toList(),
-                );
-              }),
-            );
-            final radar = await Navigator.of(context).push<bool>(
-              MaterialPageRoute(
-                builder: (_) => ValueListenableBuilder(
-                  valueListenable: _revision,
-                  builder: (context, _, _) => _WeatherPage(
-                    route: widget.route,
-                    comparison: comparison,
-                    walking: walking,
-                    title: widget.route.title,
-                    answer: _answer,
-                    updated: _updated,
-                    remaining: _local,
-                    hasRadar: widget.onRadar != null,
+        Container(
+          decoration: _panel(context),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: _Link(
+            icon: Icons.water_drop_outlined,
+            title: context.words('Weather on route', 'Meteo sul percorso'),
+            trailing: value != null
+                ? null
+                : _answer.isLoading
+                ? context.words('Loading…', 'Caricamento…')
+                : context.words('Unavailable', 'Non disponibile'),
+            onTap: () async {
+              final session = _session;
+              final walking = _walkingHere(ref.read(recordingProvider));
+              final comparison = walking ? null : session?.compare();
+              unawaited(
+                comparison?.then((result) {
+                  if (!mounted || session != _session || result.alerts.isEmpty) return;
+                  setState(
+                    () => _additionalAlerts = result.alerts
+                        .where(
+                          (a) => !(_answer.value?.alerts ?? []).any(
+                            (b) => alertLine(a) == alertLine(b),
+                          ),
+                        )
+                        .toList(),
+                  );
+                }),
+              );
+              final radar = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(
+                  builder: (_) => ValueListenableBuilder(
+                    valueListenable: _revision,
+                    builder: (context, _, _) => _WeatherPage(
+                      route: widget.route,
+                      comparison: comparison,
+                      walking: walking,
+                      title: widget.route.title,
+                      answer: _answer,
+                      updated: _updated,
+                      remaining: _local,
+                      hasRadar: widget.onRadar != null,
+                    ),
                   ),
                 ),
-              ),
-            );
-            session?.dismiss();
-            if (mounted && radar == true) widget.onRadar?.call();
-          },
+              );
+              session?.dismiss();
+              if (mounted && radar == true) widget.onRadar?.call();
+            },
+          ),
         ),
       ],
     );
@@ -411,7 +416,8 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
 }
 
 class _Link extends StatelessWidget {
-  const _Link({required this.title, required this.onTap, this.trailing});
+  const _Link({required this.title, required this.onTap, this.trailing, this.icon});
+  final IconData? icon;
   final String title;
   final String? trailing;
   final VoidCallback onTap;
@@ -425,6 +431,10 @@ class _Link extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(
           children: [
+            if (icon != null) ...[
+              Icon(icon, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 10),
+            ],
             Expanded(flex: 3, child: Text(title, style: Minimal.label)),
             if (trailing case final text?)
               Expanded(
@@ -524,16 +534,22 @@ class _WeatherPage extends StatelessWidget {
             child: Container(
               alignment: Alignment.centerLeft,
               constraints: const BoxConstraints(minHeight: 48),
-              child: Text(
-                context.words('↙  Route', '↙  Percorso'),
-                style: Minimal.note(context).copyWith(fontWeight: FontWeight.bold),
+              child: Row(
+                children: [
+                  Icon(Icons.arrow_back, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Flexible(child: Text(context.words('Hike', 'Escursione'), style: Minimal.label)),
+                ],
               ),
             ),
           ),
         ),
 
         const SizedBox(height: 8),
-        Text(context.words('Weather', 'Meteo'), style: Minimal.title),
+        Text(
+          context.words('Weather on route', 'Meteo sul percorso'),
+          style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1),
+        ),
         const SizedBox(height: 8),
         Text(
           '$title · ${km(route.lengthM, italian: it)} · ${hoursMinutes(route.durationMin)}',
@@ -541,14 +557,61 @@ class _WeatherPage extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         if (value != null) ...[
-          Text(
-            context.words(
-              'Forecast of ${dayAndClock(value.fetchedAt)}',
-              'Previsione del ${dayAndClock(value.fetchedAt, italian: true)}',
+          Container(
+            margin: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.all(14),
+            decoration: _panel(context),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      value.stormRiskFrom != null
+                          ? Icons.thunderstorm_outlined
+                          : Icons.water_drop_outlined,
+                      size: 34,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (final (i, line) in rainSummary(
+                            value,
+                            italian: it,
+                            includeAlerts: false,
+                            includeDemo: false,
+                          ).indexed)
+                            Text(line, style: i == 0 ? Minimal.heading : Minimal.label),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const Divider(),
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 10,
+                  children: [
+                    Text(
+                      context.words(
+                        'Forecast of ${dayAndClock(value.fetchedAt)}',
+                        'Previsione del ${dayAndClock(value.fetchedAt, italian: true)}',
+                      ),
+                      style: Minimal.note(context, 11),
+                    ),
+                    if (updated != null)
+                      Text(
+                        context.words('Data at ${clock(updated!)}', 'Dati alle ${clock(updated!)}'),
+                        style: Minimal.note(context, 11),
+                      ),
+                  ],
+                ),
+              ],
             ),
-            style: Minimal.note(context),
           ),
-          const SizedBox(height: 12),
           if (isDemo(value.data))
             Text(
               context.words('DEMO DATA, not real weather', 'DEMO: dati meteo simulati'),
@@ -568,10 +631,8 @@ class _WeatherPage extends StatelessWidget {
               ),
             ),
           for (final alert in value.alerts) _Alert(alert: alert),
-          if (!walking && !remaining)
-            _ExposureCard(route: route, answer: value, comparison: comparison),
           const SizedBox(height: 10),
-          Text(context.words('Weather on route', 'Meteo sul percorso'), style: Minimal.heading),
+          Text(context.words('Along the route', 'Lungo l’itinerario'), style: Minimal.heading),
           const SizedBox(height: 8),
           if (points != null) ...[
             Container(
@@ -587,13 +648,25 @@ class _WeatherPage extends StatelessWidget {
                         child: Column(
                           children: [
                             Text(
+                              p == points.first
+                                  ? (remaining
+                                        ? context.words('Now', 'Adesso')
+                                        : context.words('Start', 'Partenza'))
+                                  : p == points.last
+                                  ? (route.shape == 'one way'
+                                        ? context.words('Finish', 'Arrivo')
+                                        : context.words('Return', 'Rientro'))
+                                  : context.words('On route', 'In cammino'),
+                              style: Minimal.label,
+                            ),
+                            Text(
                               '${clock(p.arrival)} · ${km(p.distanceM, italian: it)}',
                               style: Minimal.note(context),
                             ),
                             const SizedBox(height: 5),
                             Icon(
-                              Icons.water_drop_outlined,
-                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              p.storm ? Icons.thunderstorm_outlined : Icons.water_drop_outlined,
+                              color: Theme.of(context).colorScheme.primary,
                             ),
                             Text(
                               p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
@@ -632,27 +705,38 @@ class _WeatherPage extends StatelessWidget {
               style: Minimal.note(context),
             ),
           ],
-          Container(
-            margin: const EdgeInsets.symmetric(vertical: 14),
-            padding: const EdgeInsets.only(left: 9),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(width: 2, color: Theme.of(context).colorScheme.primary),
+          if (value.alertsChecked && value.alerts.isEmpty)
+            Container(
+              margin: const EdgeInsets.symmetric(vertical: 10),
+              padding: const EdgeInsets.all(12),
+              decoration: _panel(context),
+              child: Row(
+                children: [
+                  Icon(Icons.warning_amber_outlined, color: Theme.of(context).colorScheme.primary),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          context.words('Civil Protection alerts', 'Allerte Protezione Civile'),
+                          style: Minimal.label,
+                        ),
+                        Text(
+                          context.words(
+                            'No yellow or higher alert reported. This does not guarantee safety.',
+                            'Nessuna allerta gialla o superiore rilevata. Non è una garanzia di sicurezza.',
+                          ),
+                          style: Minimal.note(context),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final line in rainSummary(
-                  value,
-                  italian: it,
-                  includeAlerts: false,
-                  includeDemo: false,
-                ))
-                  Text(line, style: Minimal.note(context)),
-              ],
-            ),
-          ),
+          if (!walking && !remaining)
+            _ExposureCard(route: route, answer: value, comparison: comparison),
         ] else if (answer.hasError) ...[
           Text(
             context.words('Comparison unavailable', 'Confronto non disponibile'),
@@ -664,6 +748,7 @@ class _WeatherPage extends StatelessWidget {
         Minimal.rule,
         if (hasRadar)
           _Link(
+            icon: Icons.radar,
             title: context.words('Observed radar', 'Radar osservato'),
             trailing: context.words('Open map', 'Apri mappa'),
             onTap: () => Navigator.pop(context, true),
@@ -855,7 +940,7 @@ class _ExposureCardState extends State<_ExposureCard> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.water_drop_outlined, color: Theme.of(context).colorScheme.primary),
+                  Icon(Icons.schedule, color: Theme.of(context).colorScheme.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -916,12 +1001,15 @@ class _ExposureCardState extends State<_ExposureCard> {
                   ),
               ],
               const SizedBox(height: 8),
-              Text(
-                context.words(
-                  'Selected route only · ${hoursMinutes(route.durationMin)} at CAI pace · 30 min delay margin.',
-                  'Solo itinerario selezionato · ${hoursMinutes(route.durationMin)} al passo CAI · margine di ritardo 30 min.',
+              Disclosure(
+                title: context.words('Comparison method', 'Metodo di confronto'),
+                child: Text(
+                  context.words(
+                    'Selected route only · ${hoursMinutes(route.durationMin)} at CAI pace · 30 min delay margin.',
+                    'Solo itinerario selezionato · ${hoursMinutes(route.durationMin)} al passo CAI · margine di ritardo 30 min.',
+                  ),
+                  style: Minimal.note(context),
                 ),
-                style: Minimal.note(context),
               ),
               Text(
                 context.words(

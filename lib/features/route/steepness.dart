@@ -13,14 +13,14 @@ class SteepnessClass {
   final Color color;
 }
 
-/// Green (flat) to purple (very steep).
+/// Green (flat) to muted red (very steep).
 const steepnessClasses = <SteepnessClass>[
-  SteepnessClass(5, '< 5%', Color(0xFF2E9D4B)),
-  SteepnessClass(10, '5–10%', Color(0xFF8CB82B)),
-  SteepnessClass(15, '10–15%', Color(0xFFD4B106)),
-  SteepnessClass(25, '15–25%', Color(0xFFE8590C)),
-  SteepnessClass(35, '25–35%', Color(0xFFC92A2A)),
-  SteepnessClass(double.infinity, '≥ 35%', Color(0xFF8E44AD)),
+  SteepnessClass(5, '< 5%', Color(0xFF7D9F94)),
+  SteepnessClass(10, '5–10%', Color(0xFF91AE86)),
+  SteepnessClass(15, '10–15%', Color(0xFFD2B675)),
+  SteepnessClass(25, '15–25%', Color(0xFFE4A46C)),
+  SteepnessClass(35, '25–35%', Color(0xFFD98260)),
+  SteepnessClass(double.infinity, '≥ 35%', Color(0xFFC86C68)),
 ];
 
 /// The class of a gradient in percent.

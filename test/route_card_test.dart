@@ -70,6 +70,44 @@ void main() {
     expect(gpx, 1);
   });
 
+  testWidgets('a nearby summit is distinct from the sampled maximum', (tester) async {
+    final tour = TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour;
+    final route = RouteView.fromTour(tour);
+    final peak = route.placesPassed.singleWhere((p) => p.kind == 'peak');
+    final highest = route.highest!;
+    final marks = <LatLng?>[];
+    expect(highest.ele, lessThan(peak.ele!));
+    expect(route.samples.map((p) => p.ele).reduce((a, b) => a > b ? a : b).round(), highest.ele);
+    expect(
+      route.positionAt(highest.distanceM.toDouble()),
+      LatLng(highest.position.last.toDouble(), highest.position.first.toDouble()),
+    );
+    expect(route.samples.last.distance, closeTo(route.lengthM, 2));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: RouteCard(route: route, credit: 'OSM', onMark: marks.add),
+          ),
+        ),
+      ),
+    );
+    await tester.ensureVisible(find.text('Route details'));
+    await tester.tap(find.text('Route details'));
+    await tester.pumpAndSettle();
+    expect(find.text('Track elevations'), findsOneWidget);
+    expect(find.text('${highest.ele.round()} m'), findsOneWidget);
+    final more = find.text('See all').last;
+    await tester.ensureVisible(more);
+    await tester.tap(more);
+    await tester.pumpAndSettle();
+    final target = find.textContaining('${peak.ele!.round()} m · catalogue');
+    await tester.ensureVisible(target);
+    await tester.tap(target);
+    expect(marks.single, LatLng(peak.position.last.toDouble(), peak.position.first.toDouble()));
+    expect(marks.single, isNot(route.positionAt(peak.distanceM.toDouble())));
+  });
+
   for (final scale in [1.0, 2.0]) {
     testWidgets('readout stays in bounds and slopes reflow at text x$scale', (tester) async {
       tester.view.physicalSize = const Size(320, 568);
@@ -107,6 +145,10 @@ void main() {
         expect(tip.left, greaterThanOrEqualTo(bounds.left));
         expect(tip.right, lessThanOrEqualTo(bounds.right));
       }
+      final slope = find.textContaining('↗ salita').first;
+      await tester.ensureVisible(slope);
+      await tester.tap(slope);
+      await tester.pumpAndSettle();
       for (final label in ['Lunghezza', 'Dislivello', 'Media', 'Massima']) {
         for (final rect in tester.renderObjectList<RenderBox>(find.text(label))) {
           expect(rect.localToGlobal(Offset.zero).dx + rect.size.width, lessThanOrEqualTo(304));

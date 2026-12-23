@@ -368,7 +368,7 @@
     "line-join": "round"
    },
    "paint": {
-    "line-color": "#d7301f",
+    "line-color": "#b65e49",
     "line-width": [
      "interpolate",
      [
@@ -384,7 +384,7 @@
      15,
      4
     ],
-    "line-opacity": 0.85
+    "line-opacity": 0.76
    }
   },
   {
@@ -400,7 +400,7 @@
     ]
    ],
    "paint": {
-    "line-color": "#d7301f",
+    "line-color": "#b65e49",
     "line-width": [
      "interpolate",
      [
@@ -416,7 +416,7 @@
      15,
      4
     ],
-    "line-opacity": 0.85,
+    "line-opacity": 0.76,
     "line-dasharray": [
      1.5,
      1.5

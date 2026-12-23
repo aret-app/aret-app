@@ -4,6 +4,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -21,6 +22,8 @@ import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
 import '../recording/hike_stats.dart';
 import '../recording/recording_widgets.dart';
+import '../recording/sync_consent.dart';
+import '../recording/track_sync.dart';
 import '../route/elevation_chart.dart';
 import '../route/format.dart';
 import '../route/steepness.dart';
@@ -58,10 +61,42 @@ class TracksScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(16),
               children: [
                 Text(context.words('Tracks', 'Attività'), style: Minimal.title),
-                const SizedBox(height: 8),
+                Text(
+                  context.words('Your hikes', 'Le tue escursioni'),
+                  style: Minimal.note(context),
+                ),
+                const SizedBox(height: 14),
                 if (running != null)
                   ActivityCard.running(id: running, title: status.title, route: status.route),
-                for (final activity in activities) ActivityCard(activity),
+                for (final (i, activity) in activities.indexed) ...[
+                  if (i == 0 ||
+                      !DateUtils.isSameMonth(
+                        activities[i - 1].started.toLocal(),
+                        activity.started.toLocal(),
+                      ))
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Text(
+                        MaterialLocalizations.of(context)
+                            .formatMonthYear(activity.started.toLocal())
+                            .toUpperCase(),
+                        style: Minimal.note(context)
+                            .copyWith(letterSpacing: 1, fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                  if (activity.local != null)
+                    _ManageRow(key: ValueKey(activity.id), activity: activity)
+                  else
+                    ActivityCard(activity, key: ValueKey(activity.id)),
+                ],
+                if (activities.any((a) => a.local != null))
+                  Text(
+                    context.words(
+                      'Swipe left to manage a recording.',
+                      'Scorri a sinistra per gestire un’attività.',
+                    ),
+                    style: Minimal.note(context),
+                  ),
                 if (running == null && activities.isEmpty && !loading)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 12),
@@ -116,6 +151,74 @@ class TracksScreen extends ConsumerWidget {
   }
 }
 
+class _ManageRow extends ConsumerStatefulWidget {
+  const _ManageRow({super.key, required this.activity});
+  final Activity activity;
+  @override
+  ConsumerState<_ManageRow> createState() => _ManageRowState();
+}
+
+class _ManageRowState extends ConsumerState<_ManageRow> {
+  bool open = false;
+  double drag = 0;
+  @override
+  Widget build(BuildContext context) {
+    final activity = widget.activity;
+    final scheme = Theme.of(context).colorScheme;
+    final label = context.words('Delete', 'Elimina');
+    Future<void> remove() async {
+      setState(() => open = false);
+      await deleteRecordingAfterAsking(
+        context,
+        ref,
+        activity.id,
+        name: _title(context, activity.title, activity.started),
+      );
+    }
+
+    return Semantics(
+      customSemanticsActions: {CustomSemanticsAction(label: label): remove},
+      child: GestureDetector(
+        onHorizontalDragStart: (_) => drag = 0,
+        onHorizontalDragUpdate: (d) => drag += d.delta.dx,
+        onHorizontalDragEnd: (_) {
+          if (drag.abs() > 18) setState(() => open = drag < 0);
+        },
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: ActivityCard(activity)),
+              if (open)
+                Padding(
+                  padding: const EdgeInsets.only(left: 4, bottom: 10),
+                  child: SizedBox(
+                    width: 80,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        foregroundColor: scheme.error,
+                        backgroundColor: scheme.error.withValues(alpha: .13),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                      ),
+                      onPressed: remove,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.delete_outline),
+                          Text(label, textAlign: TextAlign.center),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// What a hike followed, as a tag on its card: none for a free recording.
 String? _followedLabel(BuildContext context, RecordingRoute? route) => switch (route?.kind) {
   'tour' => context.words('Tour', 'Escursione'),
@@ -152,7 +255,7 @@ class ActivityCard extends ConsumerWidget {
         ? ref.watch(recordedFixesProvider(id))
         : const <RecordedFix>[];
     final remote = activity?.remote;
-    final started = fixes.firstOrNull?.time ?? activity?.started ?? DateTime.now();
+    final started = activity?.started ?? fixes.firstOrNull?.time;
     final ({double distance, Duration time, bool moving, double ascent})? numbers = fixes.isNotEmpty
         ? switch (HikeStats.of(fixes)) {
             final s => (distance: s.distanceM, time: s.moving, moving: true, ascent: s.ascentM),
@@ -173,6 +276,24 @@ class ActivityCard extends ConsumerWidget {
     final followed = _followedLabel(context, activity?.route ?? route);
     final line = [for (final fix in fixes) fix.position];
     final scheme = Theme.of(context).colorScheme;
+    final saved = activity?.local;
+    String? syncLabel;
+    if (saved != null &&
+        saved.completed &&
+        saved.points > 0 &&
+        ref.watch(syncTracksProvider) == true) {
+      ref.watch(trackSyncProvider);
+      final sync = ref.read(trackSyncProvider.notifier).savedStatus(saved.id, saved.points);
+      syncLabel = sync.error != null
+          ? context.words('Sync failed', 'Sincronizzazione non riuscita')
+          : sync.synced && remote != null
+          ? context.words('Synced', 'Sincronizzata')
+          : !sync.synced
+          ? context.words('Sync pending', 'Sincronizzazione in attesa')
+          : null;
+    }
+    final drawable = line.length >= 2 && line.any((p) => p != line.first);
+    final brief = numbers != null && (numbers.distance == 0 || numbers.time.inMinutes == 0);
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       // One button for screen readers: its texts and numbers make the label
@@ -180,7 +301,7 @@ class ActivityCard extends ConsumerWidget {
         child: Semantics(
           button: true,
           child: Material(
-            color: scheme.surface,
+            color: scheme.surfaceContainerLow,
             clipBehavior: Clip.antiAlias,
             shape: RoundedRectangleBorder(
               side: BorderSide(color: scheme.outlineVariant),
@@ -196,9 +317,9 @@ class ActivityCard extends ConsumerWidget {
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (line.length >= 2) ...[
+                        if (drawable) ...[
                           // A picture of the numbers below: nothing for a screen reader to read
-                          ExcludeSemantics(child: TraceShape(line)),
+                          ExcludeSemantics(child: TraceShape(line, size: 68)),
                           const SizedBox(width: 12),
                         ],
                         Expanded(
@@ -206,55 +327,78 @@ class ActivityCard extends ConsumerWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                _title(context, activity?.title ?? title, started),
+                                started == null
+                                    ? title ?? context.words('Recording', 'Registrazione')
+                                    : _title(context, activity?.title ?? title, started),
                                 style: Minimal.heading,
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                dayAndClock(started, italian: italian),
-                                style: Minimal.note(context),
-                              ),
-                              if (mark != null || followed != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Wrap(
-                                    spacing: 10,
-                                    runSpacing: 2,
-                                    children: [
-                                      if (mark != null)
-                                        Text(
-                                          mark,
-                                          style: Minimal.label.copyWith(color: scheme.primary),
-                                        ),
-                                      if (followed != null)
-                                        Text(followed, style: Minimal.note(context)),
-                                    ],
+                              if (started != null)
+                                Text(
+                                  dayAndClock(started, italian: italian),
+                                  style: Minimal.note(context),
+                                ),
+                              if (saved?.points == 0)
+                                Text(
+                                  context.words(
+                                    'No GPS points saved.',
+                                    'Nessun punto GPS salvato.',
                                   ),
+                                  style: Minimal.note(context),
+                                )
+                              else if (brief && activity != null)
+                                Text(
+                                  context.words('Short recording', 'Registrazione breve'),
+                                  style: Minimal.note(context),
+                                ),
+                              if (mark != null)
+                                Text(mark, style: Minimal.label.copyWith(color: scheme.primary)),
+                              if (followed != null) Text(followed, style: Minimal.note(context)),
+                              if (numbers != null) ...[
+                                const SizedBox(height: 5),
+                                Wrap(
+                                  spacing: 10,
+                                  children: [
+                                    Text(
+                                      km(numbers.distance, italian: italian),
+                                      style: Minimal.label,
+                                    ),
+                                    Text('↗ ${metresText(numbers.ascent)}', style: Minimal.label),
+                                  ],
+                                ),
+                                Wrap(
+                                  spacing: 6,
+                                  children: [
+                                    Text(
+                                      numbers.time.inMinutes == 0
+                                          ? context.words('Less than 1 min', 'Meno di 1 min')
+                                          : hoursMinutes(numbers.time.inMinutes),
+                                      style: Minimal.note(context),
+                                    ),
+                                    Text(
+                                      numbers.moving
+                                          ? context.words('Moving time', 'In movimento')
+                                          : context.words('Time', 'Tempo'),
+                                      style: Minimal.note(context, 10),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                              if (syncLabel != null)
+                                Text(syncLabel, style: Minimal.note(context, 11))
+                              else if (activity?.local != null && remote != null)
+                                Text(
+                                  context.words(
+                                    'On phone and account',
+                                    'Sul telefono e nell’account',
+                                  ),
+                                  style: Minimal.note(context, 11),
                                 ),
                             ],
                           ),
                         ),
                       ],
                     ),
-                    if (numbers != null) ...[
-                      const SizedBox(height: 10),
-                      MetricStrip(
-                        compact: true,
-                        items: [
-                          (
-                            km(numbers.distance, italian: italian),
-                            context.words('Distance', 'Distanza'),
-                          ),
-                          (
-                            hoursMinutes(numbers.time.inMinutes),
-                            numbers.moving
-                                ? context.words('Moving time', 'In movimento')
-                                : context.words('Time', 'Tempo'),
-                          ),
-                          ('↗ ${metresText(numbers.ascent)}', context.words('Ascent', 'Salita')),
-                        ],
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -283,7 +427,11 @@ class TraceShape extends StatelessWidget {
     return RepaintBoundary(
       child: CustomPaint(
         size: Size.square(size),
-        painter: _TracePainter(line, scheme.primary, scheme.surfaceContainerHighest),
+        painter: _TracePainter(
+          line,
+          scheme.primary,
+          Color.alphaBlend(scheme.secondary.withValues(alpha: .12), scheme.surface),
+        ),
       ),
     );
   }
@@ -380,7 +528,8 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     final fixes = ref.watch(hikeFixesProvider(widget.id));
     if (fixes case AsyncData(:final value)) _draw(value);
     final line = [for (final fix in fixes.value ?? const <RecordedFix>[]) fix.position];
-    return MapWithPanel(
+    final phone = MediaQuery.sizeOf(context).width < wideLayout;
+    final preview = MapWithPanel(
       credit: const MapSources(includeRadar: false),
       map: AretMap(
         bearing: _bearing,
@@ -390,7 +539,9 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
         flow: line.length < 2 ? null : [line],
         onReady: (layers) {
           _layers = layers;
-          if (fixes.value case final value?) _draw(value);
+          _drawn = null;
+          _fitted = false;
+          if (ref.read(hikeFixesProvider(widget.id)).value case final value?) _draw(value);
         },
       ),
       // The layers on the map's right edge, as on the other maps: no radar over past hikes
@@ -412,7 +563,22 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
           ),
         ),
       ),
-      panel: TrackDetailPanel(id: widget.id, onMark: (spot) => _layers?.mark(spot)),
+      panel: phone
+          ? null
+          : TrackDetailPanel(id: widget.id, onMark: (spot) => _layers?.mark(spot, follow: true)),
+    );
+    if (!phone) return preview;
+    return MinimalPage(
+      children: [
+        TrackDetailPanel(
+          id: widget.id,
+          onMark: (spot) => _layers?.mark(spot, follow: true),
+          preview: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: SizedBox(height: 218, child: preview),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -427,7 +593,12 @@ final hikeFixesProvider = Provider.autoDispose.family<AsyncValue<List<RecordedFi
   final local = ref.watch(freeRecordingSupportedProvider)
       ? ref.watch(localRecordingsProvider)
       : const AsyncData(<LocalRecording>[]);
-  if ((status.recording && status.id == id) || (local.value?.any((r) => r.id == id) ?? false)) {
+  final saved = local.value?.where((r) => r.id == id).firstOrNull;
+  final running = status.recording && status.id == id;
+  if (running || saved != null) {
+    if (!running && saved?.points == 0) {
+      return const AsyncData([]);
+    }
     final fixes = ref.watch(recordedFixesProvider(id));
     return fixes.isEmpty ? const AsyncLoading() : AsyncData(fixes);
   }
@@ -440,7 +611,8 @@ final hikeFixesProvider = Provider.autoDispose.family<AsyncValue<List<RecordedFi
 /// and the elevation profile; Ripeti to walk it again. On this phone also Resume (if stopped to
 /// finish later), GPX export and delete.
 class TrackDetailPanel extends ConsumerWidget {
-  const TrackDetailPanel({super.key, required this.id, required this.onMark});
+  const TrackDetailPanel({super.key, required this.id, required this.onMark, this.preview});
+  final Widget? preview;
 
   final String id;
 
@@ -493,6 +665,8 @@ class TrackDetailPanel extends ConsumerWidget {
             context.words('No GPS points saved.', 'Nessun punto GPS salvato.'),
           ),
           AsyncData(:final value) => _Numbers(
+            preview: preview,
+            onExport: local == null || running ? null : () => exportRecordingGpx(context, id),
             fixes: value,
             title: _title(
               context,
@@ -516,11 +690,11 @@ class TrackDetailPanel extends ConsumerWidget {
           const SizedBox(height: 12),
           _RepeatButton(route: route, trace: trace),
         ],
-        if (local != null) ...[
+        if (local != null && !running) ...[
           const SizedBox(height: 12),
-          Wrap(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
-            runSpacing: 8,
             children: [
               if (!local.completed) ResumeRecordingButton(id: id),
               OutlinedButton.icon(
@@ -528,14 +702,26 @@ class TrackDetailPanel extends ConsumerWidget {
                 icon: const Icon(Icons.file_download_outlined),
                 label: Text(context.words('Export GPX', 'Esporta GPX')),
               ),
-              OutlinedButton.icon(
+              FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(48, 48),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  backgroundColor: Theme.of(context).colorScheme.error.withValues(alpha: .12),
+                  foregroundColor: Theme.of(context).colorScheme.error,
+                ),
                 onPressed: () async {
-                  if (await deleteRecordingAfterAsking(context, ref, id) && context.mounted) {
+                  if (await deleteRecordingAfterAsking(
+                        context,
+                        ref,
+                        id,
+                        name: _title(context, local.title, local.started),
+                      ) &&
+                      context.mounted) {
                     context.go('/tracks');
                   }
                 },
                 icon: const Icon(Icons.delete_outline),
-                label: Text(context.words('Delete', 'Elimina')),
+                label: Text(context.words('Delete', 'Elimina attività')),
               ),
             ],
           ),
@@ -586,8 +772,12 @@ class _Numbers extends StatelessWidget {
     required this.mark,
     required this.onMark,
     required this.onRename,
+    required this.preview,
+    required this.onExport,
   });
 
+  final Widget? preview;
+  final VoidCallback? onExport;
   final List<RecordedFix> fixes;
   final String title;
   final String? mark;
@@ -604,34 +794,59 @@ class _Numbers extends StatelessWidget {
     String speed(double kmh) =>
         '${kmh.toStringAsFixed(1).replaceAll('.', italian ? ',' : '.')} '
         'km/h';
+    final primary = [
+      (km(stats.distanceM, italian: italian), context.words('Distance', 'Distanza')),
+      ('↗ ${metresText(stats.ascentM)}', context.words('Ascent', 'Salita')),
+      (hoursMinutes(stats.total.inMinutes), context.words('Total time', 'Tempo totale')),
+    ];
+    final secondary = [
+      (hoursMinutes(stats.moving.inMinutes), context.words('Moving time', 'In movimento')),
+      ('↘ ${metresText(stats.descentM)}', context.words('Descent', 'Discesa')),
+      if (stats.highestM case final m?) (metresText(m), context.words('Highest', 'Quota massima')),
+    ];
     final rows = <(String, String)>[
-      (context.words('Distance', 'Distanza'), km(stats.distanceM, italian: italian)),
-      (context.words('Total time', 'Tempo totale'), hoursMinutes(stats.total.inMinutes)),
-      (context.words('Moving time', 'In movimento'), hoursMinutes(stats.moving.inMinutes)),
       (
         context.words('Breaks', 'Soste'),
         '${stats.breaks} · ${hoursMinutes(stats.breaksTime.inMinutes)}',
       ),
-      (context.words('Ascent', 'Salita'), '↗ ${metresText(stats.ascentM)}'),
-      (context.words('Descent', 'Discesa'), '↘ ${metresText(stats.descentM)}'),
-      if (stats.highestM case final m?) (context.words('Highest', 'Quota massima'), metresText(m)),
       if (stats.lowestM case final m?) (context.words('Lowest', 'Quota minima'), metresText(m)),
       if (stats.averageKmh case final v?)
         (context.words('Average speed', 'Velocità media'), speed(v)),
       if (stats.maxKmh case final v?) (context.words('Top speed', 'Velocità massima'), speed(v)),
     ];
-    final profile = hikeProfile(fixes);
+    final allSamples = hikeProfile(fixes);
+    final measured = [
+      for (final (i, fix) in fixes.indexed)
+        if (fix.elevation != null) i,
+    ];
+    final profile = [for (final i in measured) allSamples[i]];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(child: Text(title, style: theme.textTheme.titleLarge)),
-            IconButton(
-              tooltip: context.words('Rename', 'Rinomina'),
-              onPressed: () => onRename(title),
-              icon: const Icon(Icons.edit_outlined),
+            Expanded(
+              child: Text(title, style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1)),
+            ),
+            PopupMenuButton<String>(
+              tooltip: context.words('Manage activity', 'Gestisci attività'),
+              icon: const Icon(Icons.more_horiz),
+              onSelected: (action) {
+                if (action == 'rename') {
+                  onRename(title);
+                } else {
+                  onExport?.call();
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(value: 'rename', child: Text(context.words('Rename', 'Rinomina'))),
+                if (onExport != null)
+                  PopupMenuItem(
+                    value: 'export',
+                    child: Text(context.words('Export GPX', 'Esporta GPX')),
+                  ),
+              ],
             ),
           ],
         ),
@@ -642,42 +857,43 @@ class _Numbers extends StatelessWidget {
             style: TextStyle(color: theme.colorScheme.primary, fontWeight: FontWeight.w600),
           ),
         const SizedBox(height: 8),
-        for (final (label, value) in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(label, style: TextStyle(color: theme.colorScheme.onSurfaceVariant)),
-                ),
-                const SizedBox(width: 12),
-                Flexible(
-                  child: Text(
-                    value,
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ),
-              ],
-            ),
+        if (preview != null && fixes.any((f) => f.position != fixes.first.position)) ...[
+          preview!,
+          const SizedBox(height: 10),
+        ] else if (!fixes.any((f) => f.position != fixes.first.position))
+          Text(
+            context.words('Not enough points for a trace', 'Punti insufficienti per la traccia'),
+            style: Minimal.note(context),
           ),
+        MetricStrip(framed: true, center: true, items: primary),
         // The profile needs a measured elevation and some ground covered
-        if (stats.highestM != null && profile.last.distance > 0) ...[
+        if (profile.length >= 2 && profile.last.distance > profile.first.distance) ...[
           const SizedBox(height: 12),
+          Text(context.words('Elevation', 'Altimetria'), style: Minimal.heading),
           ElevationChart(
+            height: 126,
             samples: profile,
-            onCursor: (distance) =>
-                onMark(distance == null ? null : fixes[nearestSample(profile, distance)].position),
+            onCursor: (distance) => onMark(
+              distance == null ? null : fixes[measured[nearestSample(profile, distance)]].position,
+            ),
           ),
           Text(
             context.words('Elevation as recorded.', 'Quota registrata.'),
             style: theme.textTheme.bodySmall,
           ),
         ],
+        const SizedBox(height: 10),
+        MetricStrip(framed: true, compact: true, items: secondary),
+        for (final (label, value) in rows)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              children: [
+                Expanded(child: Text(label, style: Minimal.note(context))),
+                Flexible(child: Text(value, style: Minimal.label)),
+              ],
+            ),
+          ),
       ],
     );
   }

@@ -9,40 +9,41 @@ import '../../app/language.dart';
 import 'map_layers.dart';
 
 /// Round glass buttons in a column at the map's top right, one per layer: Rilievo, Percorsi and,
-/// with [radar], Radar meteo (product owner, 2026-12-20). A layer that is on fills its button.
+/// with [radar], Radar meteo (product owner, 2026-12-20). Active layers use a tinted surface.
 class LayerToggles extends ConsumerWidget {
-  const LayerToggles({super.key, this.radar = true});
+  const LayerToggles({super.key, this.radar = true, this.horizontal = false});
 
   /// Whether to offer the rain radar (not over past hikes).
   final bool radar;
+
+  /// Use a single row when the sheet leaves little vertical space.
+  final bool horizontal;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final layers = ref.watch(mapLayersProvider);
     final switches = ref.read(mapLayersProvider.notifier);
-    return Column(
+    return Flex(
+      direction: horizontal ? Axis.horizontal : Axis.vertical,
       mainAxisSize: MainAxisSize.min,
       spacing: 8,
       children: [
         _Toggle(
           on: layers.relief,
-          icon: Icons.terrain,
-          off: Icons.terrain_outlined,
+          symbol: Icons.terrain_outlined,
           label: context.words('Relief', 'Rilievo'),
           onChanged: switches.setRelief,
         ),
         _Toggle(
           on: layers.routes,
-          icon: Icons.route,
-          off: Icons.route_outlined,
+          symbol: Icons.route_outlined,
           label: context.words('Routes', 'Percorsi'),
           onChanged: switches.setRoutes,
         ),
         if (radar)
           _Toggle(
             on: layers.radar,
-            icon: Icons.radar,
-            off: Icons.radar_outlined,
+            symbol: Icons.radar_outlined,
             label: context.words('Weather radar', 'Radar meteo'),
             onChanged: switches.setRadar,
           ),
@@ -51,22 +52,19 @@ class LayerToggles extends ConsumerWidget {
   }
 }
 
-/// One layer's button: solid and filled while [on], clear glass while off; selected for screen
+/// One layer's button: tinted while [on], clear glass while off; selected for screen
 /// readers too.
 class _Toggle extends StatelessWidget {
   const _Toggle({
     required this.on,
-    required this.icon,
-    required this.off,
+    required this.symbol,
     required this.label,
     required this.onChanged,
   });
 
   final bool on;
-  final IconData icon;
 
-  /// The icon while off.
-  final IconData off;
+  final IconData symbol;
   final String label;
   final ValueChanged<bool> onChanged;
 
@@ -84,10 +82,10 @@ class _Toggle extends StatelessWidget {
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             minimumSize: const Size.square(44),
             fixedSize: const Size.square(44),
-            backgroundColor: on ? scheme.primary : null,
-            foregroundColor: on ? scheme.onPrimary : null,
+            backgroundColor: on ? scheme.primary.withValues(alpha: .18) : null,
+            foregroundColor: on ? scheme.primary : scheme.onSurface,
           ),
-          icon: Icon(on ? icon : off, size: 20),
+          icon: Icon(symbol, size: 20),
           onPressed: () => onChanged(!on),
         ),
       ),

@@ -185,6 +185,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     listenToRecordingErrors(context, ref);
     final explore = ref.read(exploreProvider.notifier);
     final detail = state.tour;
+    final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
     final panel = _editing
         ? null
         : switch (state) {
@@ -199,9 +200,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             _ => _PlacePanel(place: state.place!),
           };
     return PopScope(
-      canPop: state.place == null && state.route == null && !_editing,
+      canPop: !radar && state.place == null && state.route == null && !_editing,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (radar) {
+          ref.read(mapLayersProvider.notifier).setRadar(false);
+          return;
+        }
         if (_editing) {
           FocusManager.instance.primaryFocus?.unfocus();
         } else if (detail != null) {
@@ -213,6 +218,18 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         }
       },
       child: MapWithPanel(
+        focusOverlay: radar
+            ? RadarFocus(
+                title: switch (detail?.value) {
+                  final answer? => tourCardTitle(
+                    answer.place.name ?? answer.tour.title,
+                    reaches: answer.tour.approachM == null,
+                    italian: context.italian,
+                  ),
+                  null => null,
+                },
+              )
+            : null,
         action:
             !_editing &&
                 detail is AsyncData<TourDetailAnswer> &&
@@ -249,79 +266,93 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             layers.onRouteTapped = (index) {
               final state = ref.read(exploreProvider);
               final tours = state.tours?.value?.tours;
-              if (state.tour == null && tours != null && index < tours.length) {
+              if (!ref.read(mapLayersProvider).radar &&
+                  state.tour == null &&
+                  tours != null &&
+                  index < tours.length) {
                 ref.read(exploreProvider.notifier).openTour(tours[index]);
               }
             };
             await _draw(ref.read(exploreProvider));
           },
-          onTap: (point, _) => _tapped(point),
+          onTap: radar ? null : (point, _) => _tapped(point),
         ),
         profile: state.tour?.value != null,
-        compact: state.place != null && state.tours == null,
+        compact: state.place != null && state.tours == null && detail == null,
         // Registra only over the bare map: a panel has its own Inizia
-        bottom: _editing
-            ? null
-            : RadarBottomBar(centre: panel == null ? const RecordButton() : null),
+        bottom: !_editing && panel == null
+            ? const Align(
+                alignment: Alignment.bottomCenter,
+                child: Padding(
+                  padding: EdgeInsets.only(bottom: mapControlsBottom),
+                  child: RecordButton(),
+                ),
+              )
+            : null,
         // The search bar centred at the top; under it, on the map's right edge, the layers
         overlay: SafeArea(
-          child: SingleChildScrollView(
-            hitTestBehavior: HitTestBehavior.deferToChild,
-            padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                if (detail != null)
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Flexible(
-                        child: Glass(
-                          child: TextButton.icon(
-                            style: TextButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              foregroundColor: Theme.of(context).colorScheme.onSurface,
+          child: LayoutBuilder(
+            builder: (context, bounds) => SingleChildScrollView(
+              hitTestBehavior: HitTestBehavior.deferToChild,
+              padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  if (detail != null)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Glass(
+                            child: TextButton.icon(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(48, 48),
+                                foregroundColor: Theme.of(context).colorScheme.onSurface,
+                              ),
+                              onPressed: explore.closeTour,
+                              icon: const Icon(Icons.arrow_back, size: 18),
+                              label: Text(
+                                context.words('Hike', 'Escursione'),
+                                style: Minimal.label,
+                              ),
                             ),
-                            onPressed: explore.closeTour,
-                            icon: const Icon(Icons.arrow_back, size: 18),
-                            label: Text(context.words('Hike', 'Escursione'), style: Minimal.label),
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Glass(
-                        child: IconButton(
-                          tooltip: context.words('Close', 'Chiudi'),
-                          onPressed: explore.clear,
-                          icon: const Icon(Icons.close),
+                        const SizedBox(width: 8),
+                        Glass(
+                          child: IconButton(
+                            tooltip: context.words('Close', 'Chiudi'),
+                            onPressed: explore.clear,
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                      ],
+                    )
+                  else
+                    Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 560),
+                        child: PlaceSearchField(
+                          // Typing keeps the place or tour open: only choosing a result replaces it
+                          onEditing: (active) {
+                            if (mounted) setState(() => _editing = active);
+                          },
+                          floating: true,
+                          hint: context.words('Search for a destination', 'Cerca una meta'),
+                          onSelected: explore.select,
                         ),
                       ),
-                    ],
-                  )
-                else
-                  Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 560),
-                      child: PlaceSearchField(
-                        // Typing keeps the place or tour open: only choosing a result replaces it
-                        onEditing: (active) {
-                          if (mounted) setState(() => _editing = active);
-                        },
-                        floating: true,
-                        hint: context.words('Search for a destination', 'Cerca una meta'),
-                        onSelected: explore.select,
-                      ),
                     ),
-                  ),
-                if (!_editing) ...[
-                  const SizedBox(height: 12),
-                  const LayerToggles(),
-                  CompassButton(
-                    bearing: _bearing,
-                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                  ),
+                  if (!_editing) ...[
+                    const SizedBox(height: 12),
+                    LayerToggles(horizontal: detail != null && bounds.maxHeight < 232),
+                    CompassButton(
+                      bearing: _bearing,
+                      onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                    ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -669,7 +700,7 @@ class _TourPanel extends ConsumerWidget {
               ),
               value.tour.shape == TourShape.loop
                   ? context.words('loop', 'anello')
-                  : context.words('out & back', 'andata e ritorno'),
+                  : context.words('out & back', 'A/R'),
               if (value.tour.approachM case final metres?)
                 approachLabel(metres, value.place.kind, italian: context.italian),
             ].join(' · '),
@@ -688,7 +719,7 @@ class _TourPanel extends ConsumerWidget {
               ),
               recordingRoute: (kind: 'tour', ref: value.tour.id),
               onMarks: onWeather,
-              // The map is right there: the radar's card folds the sheet down (MakeRoom)
+              // Keep the selected tour mounted while inspecting observations.
               onRadar: () {
                 if (!ref.read(mapLayersProvider).radar) {
                   ref.read(mapLayersProvider.notifier).setRadar(true);

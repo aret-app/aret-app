@@ -101,7 +101,7 @@ void main() {
           home: Scaffold(
             body: MapWithPanel(
               map: const SizedBox.expand(),
-              bottom: const RadarBottomBar(),
+              focusOverlay: const RadarFocus(),
               panel: panel ? const Text('Panel') : null,
             ),
           ),
@@ -133,7 +133,7 @@ void main() {
       await drag.up();
       await tester.pump(Radar.step * 2);
       expect(state().index, selected);
-      await tester.tap(find.byIcon(Icons.play_arrow));
+      await tester.tap(find.byIcon(Icons.play_arrow_outlined));
       await tester.pump(const Duration(milliseconds: 999));
       expect(state().index, selected);
       await tester.pump(const Duration(milliseconds: 1));
@@ -141,7 +141,7 @@ void main() {
       await tester.tap(find.byIcon(Icons.pause));
       await tester.pump(Radar.step * 2);
       expect(state().index, selected + 1);
-      await tester.tap(find.byIcon(Icons.play_arrow));
+      await tester.tap(find.byIcon(Icons.play_arrow_outlined));
       await tester.pump();
       await tester.drag(find.byType(Slider), Offset(track.width / 3, 0));
       await tester.pump();
@@ -179,30 +179,27 @@ void main() {
     });
   }
 
-  testWidgets('with a sheet on a small phone, the card rides above it, never under', (
-    tester,
-  ) async {
+  testWidgets('radar owns the small viewport and keeps the sheet mounted', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.devicePixelRatio = 1;
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await radarBar(tester, frames: 24, panel: true);
-    final sheet = tester.getRect(find.text('Panel'));
-    final card = find.descendant(
-      of: find.byType(RadarBottomBar),
-      matching: find.byType(SingleChildScrollView),
-    );
-    expect(tester.getRect(card).bottom, lessThanOrEqualTo(sheet.top));
+    expect(find.text('Panel'), findsNothing);
+    expect(find.text('Panel', skipOffstage: false), findsOneWidget);
+    await tester.ensureVisible(find.byType(Slider));
+    await tester.pumpAndSettle();
     expect(find.byType(Slider).hitTestable(), findsOneWidget);
-    expect(find.text('Panel').hitTestable(), findsOneWidget);
   });
 
   testWidgets('with one radar picture, play is off and says why', (tester) async {
     await radarBar(tester, frames: 1);
-    final play = tester.widget<IconButton>(find.widgetWithIcon(IconButton, Icons.play_arrow));
+    final play = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.play_arrow_outlined),
+    );
     expect(play.onPressed, isNull);
-    expect(play.tooltip, 'Only one picture so far: the next in 5 minutes.');
+    expect(play.tooltip, 'Only one observation available.');
     expect(find.byType(Slider), findsNothing);
   });
 
@@ -212,7 +209,7 @@ void main() {
     // The rates are behind "Legend ›"; the credit is on the card
     expect(find.textContaining('mm/h'), findsNothing);
     expect(find.textContaining(answer.data.attribution), findsOneWidget);
-    await tester.tap(find.widgetWithIcon(IconButton, Icons.play_arrow));
+    await tester.tap(find.widgetWithIcon(IconButton, Icons.play_arrow_outlined));
     await tester.pump();
     expect(container.read(radarProvider).playing, isTrue);
     await tester.tap(find.widgetWithIcon(IconButton, Icons.pause));
