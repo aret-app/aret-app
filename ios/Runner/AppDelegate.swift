@@ -9,6 +9,7 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    WatchBridge.shared.prepare()
     Companion.shared.start()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
@@ -18,6 +19,7 @@ import UIKit
     let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AretFreeRecording")
     if let registrar {
       freeRecording = FreeRecording(messenger: registrar.messenger())
+      WatchBridge.shared.bind(registrar.messenger())
       FlutterEventChannel(name: "aret/reduceTransparency", binaryMessenger: registrar.messenger())
         .setStreamHandler(TransparencyObserver())
     }

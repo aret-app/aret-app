@@ -11,6 +11,7 @@ import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
 import '../features/tracks/tracks_screen.dart';
+import '../features/watch/companion.dart';
 import 'glass.dart';
 import 'language.dart';
 import 'map_with_panel.dart';
@@ -145,13 +146,13 @@ class _Shell extends StatelessWidget {
                     child: SizedBox(width: 96, child: Glass(radius: 26, child: dock)),
                   ),
                 ),
-                Expanded(child: shell),
+                Expanded(child: WatchStrip(child: shell)),
               ],
             ),
           );
         }
         return Scaffold(
-          body: ClipRect(child: shell),
+          body: ClipRect(child: WatchStrip(child: shell)),
           bottomNavigationBar: Material(
             key: const ValueKey('navigation-footer'),
             color: Theme.of(context).scaffoldBackgroundColor,

@@ -42,10 +42,37 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   private var currentMeta: Meta?
   private var lastTime: Date?
   private var count = 0
+  private var live:Hike?
+  private func broadcast(_ state:Hike,ended:Bool=false,force:Bool=true){
+    Companion.shared.publish(state,route:state.trailID,title:state.trailTitle,ended:ended,force:force)
+  }
+  private func command(_ action:String){
+    guard var state=live,let file=currentFile else{return}
+    switch action{
+    case "pause":
+      locations.stopUpdatingLocation()
+      state.pause(Date())
+    case "resume":
+      state.resume(Date())
+      locations.startUpdatingLocation()
+    case "finish":
+      if count>0,var meta=currentMeta {
+        meta.completed=true
+        do{try writeMeta(meta,for:file)} catch {return}
+      }
+      stop()
+      return
+    default:return
+    }
+    live=state
+    broadcast(state)
+    channel.invokeMethod("changed",arguments:status)
+  }
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "app.aret/free_recording", binaryMessenger: messenger)
     super.init()
+    Companion.shared.control={ [weak self] in self?.command($0) }
     Companion.shared.onChange = { [weak self] in
       self?.channel.invokeMethod("watchImported", arguments: nil)
     }
@@ -209,6 +236,15 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         count = 0
       }
       started = Date()
+      if let file=currentFile,let id=UUID(uuidString:file.deletingPathExtension().lastPathComponent){
+        var state=Hike(start:Date(),id:id)
+        state.account=Companion.shared.scope
+        if let route=currentMeta?.route { state.trailID=route.kind+":"+route.ref }
+        state.trailTitle=currentMeta?.title
+        live=state
+        broadcast(state)
+        WatchBridge.shared.wake()
+      }
       locations.allowsBackgroundLocationUpdates = true
       Companion.shared.recording(true)
       locations.startUpdatingLocation()
@@ -228,6 +264,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         try? files.removeItem(at: metaFile(file))
       }
     }
+    if var state=live{state.pause(Date());broadcast(state,ended:true);live=nil}
     Companion.shared.recording(false)
     started = nil
     currentFile = nil
@@ -238,16 +275,17 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations fixes: [CLLocation]) {
-    guard let file = currentFile, let started else { return }
+    guard let file = currentFile, let started,live?.runningSince != nil else { return }
     // Ignore cached fixes from before Start, invalid locations and duplicates. Don't
     // invent zero elevation when the receiver has no valid vertical measurement.
     let samples = fixes.sorted { $0.timestamp < $1.timestamp }
     var batch = Data()
     var nextTime = lastTime
+    var draft=live
     var added = 0
     do {
       for location in samples {
-        guard location.timestamp >= started,
+        guard location.timestamp >= (live?.runningSince ?? started),
               nextTime.map({ location.timestamp > $0 }) ?? true,
               location.horizontalAccuracy >= 0,
               CLLocationCoordinate2DIsValid(location.coordinate) else { continue }
@@ -258,6 +296,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
           elevation: altitude, speed: location.speed >= 0 ? location.speed : nil,
           time: location.timestamp
         )
+        let distance=draft?.last.map{location.distance(from:CLLocation(latitude:$0.lat,longitude:$0.lon))} ?? 0
+        _=draft?.add(TrailPoint(lat:fix.lat,lon:fix.lon,elevation:altitude,time:fix.time),accuracy:location.horizontalAccuracy,distance:distance)
         batch.append(try encoder.encode(fix))
         batch.append(0x0A)
         nextTime = location.timestamp
@@ -271,6 +311,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       try handle.synchronize()
       lastTime = nextTime
       count += added
+      live=draft
+      if let draft {broadcast(draft,force:draft.count==1)}
       channel.invokeMethod("changed", arguments: status)
     } catch {
       stop(error: "storage")

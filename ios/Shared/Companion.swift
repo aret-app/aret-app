@@ -10,11 +10,124 @@ final class Companion: NSObject, WCSessionDelegate {
   }
   var activated: (() -> Void)?
   var onChange: () -> Void = {}
-  var peerActive: Bool {
-    guard WCSession.isSupported() else { return false }
-    let link = WCSession.default
-    return link.activationState == .activated && link.isReachable
-      && link.receivedApplicationContext["recording"] as? Bool == true
+  typealias Packet = [String: Any]
+  typealias Reply = (Packet) -> Void
+  var request: (Packet, @escaping Reply) -> Void = { _, reply in reply([:]) }
+  var remoteChanged: () -> Void = {}
+  var control: (String) -> Void = { _ in }
+  var selected: (Trail) -> Void = { _ in }
+  private let defaults = UserDefaults.standard
+  var scope: String { defaults.string(forKey: "pairScope") ?? "" }
+  var reachable: Bool {
+    WCSession.isSupported() && WCSession.default.activationState == .activated
+      && WCSession.default.isReachable
+  }
+  private(set) var remote: Live?
+  private var own: Live?
+  private var selection: Data?
+  private var token: String?
+  private var consumed: String?
+  private var lastSent = Date.distantPast
+  var peerActive: Bool { remote?.ended == false }
+  func changeScope(_ value: String) {
+    guard scope != value else { return }
+    defaults.set(value, forKey: "pairScope")
+    remote = nil
+    selection = nil
+    token = nil
+    consumed = nil
+    remoteChanged()
+    refresh()
+  }
+  func publish(
+    _ hike: Hike, route: String?, title: String?, ended: Bool = false, force: Bool = true
+  ) {
+    guard force || Date().timeIntervalSince(lastSent) >= 5 else { return }
+    lastSent = Date()
+    let version = defaults.integer(forKey: "ownerRev") + 1
+    defaults.set(version, forKey: "ownerRev")
+    own = Live(
+      hike: hike, revision: version, ended: ended, route: route, title: title,
+      scope: hike.account ?? scope, sent: lastSent)
+    refresh()
+    remoteChanged()
+  }
+  var local: Live? { own }
+  func select(_ trail: Trail) {
+    guard trail.navigable, let data = try? JSONEncoder().encode(trail), data != selection else {
+      return
+    }
+    selection = data
+    token = UUID().uuidString
+    refresh()
+  }
+  func send(_ packet: Packet, completion: @escaping Reply) {
+    guard reachable else {
+      completion([:])
+      return
+    }
+    var message = packet
+    let current = scope
+    message["scope"] = current
+    var pending = true
+    let finish: Reply = { response in
+      DispatchQueue.main.async {
+        guard pending else { return }
+        pending = false
+        completion(current == self.scope ? response : [:])
+      }
+    }
+    WCSession.default.sendMessage(message, replyHandler: finish, errorHandler: { _ in finish([:]) })
+    DispatchQueue.main.asyncAfter(deadline: .now() + 20) { finish([:]) }
+  }
+  func command(_ action: String, frame: Live, reply: @escaping Reply) {
+    let message: Packet = [
+      "cmd": action, "id": frame.hike.id.uuidString, "rev": frame.revision, "scope": scope,
+    ]
+    if frame.hike.id == own?.hike.id {
+      receive(message, reply: reply)
+    } else {
+      send(message, completion: reply)
+    }
+  }
+  private func receive(_ packet: Packet, reply: @escaping Reply) {
+    guard packet["scope"] as? String == scope else {
+      reply([:])
+      return
+    }
+    if let action = packet["cmd"] as? String {
+      guard let own, own.scope == scope,
+        own.permits(packet["id"] as? String ?? "", packet["rev"] as? Int ?? -1, action)
+      else {
+        reply([:])
+        return
+      }
+      control(action)
+      reply(["accepted": true])  // The new state is authoritative, never this transport ACK.
+    } else {
+      request(packet, reply)
+    }
+  }
+  func session(
+    _ session: WCSession, didReceiveMessage message: Packet, replyHandler: @escaping Reply
+  ) {
+    DispatchQueue.main.async { self.receive(message, reply: replyHandler) }
+  }
+  private func ingest(_ context: Packet) {
+    guard context["scope"] as? String == scope else { return }
+    if let data = context["live"] as? Data,
+      let frame = try? JSONDecoder().decode(Live.self, from: data),
+      frame.scope == scope, remote?.accepts(frame) ?? true
+    {
+      remote = frame
+      remoteChanged()
+    }
+    if let key = context["token"] as? String, key != consumed, let data = context["trail"] as? Data,
+      let route = try? JSONDecoder().decode(Trail.self, from: data), route.navigable
+    {
+      consumed = key
+      selected(route)
+    }
   }
   func start() {
     guard WCSession.isSupported() else { return }
@@ -49,6 +162,22 @@ final class Companion: NSObject, WCSessionDelegate {
         UserDefaults.standard.set(lang, forKey: "language")
       }
     #endif
+    context["scope"] = scope
+    if let own, own.scope == scope { context["live"] = try? JSONEncoder().encode(own) }
+    if let token, let selection {
+      context["token"] = token
+      if selection.count < 45000 {
+        context["trail"] = selection
+      } else if session.applicationContext["token"] as? String != token,
+        let dir = try? privateFolder("outgoing")
+      {
+        let file = dir.appendingPathComponent(token)
+        do {
+          try selection.write(to: file, options: protectedWrite)
+          session.transferFile(file, metadata: ["selection": token, "scope": scope])
+        } catch { return }
+      }
+    }
     if !NSDictionary(dictionary: session.applicationContext).isEqual(to: context) {
       try? session.updateApplicationContext(context)
     }
@@ -74,6 +203,12 @@ final class Companion: NSObject, WCSessionDelegate {
     }
   }
   private func onContext() {
+    let context = WCSession.default.receivedApplicationContext
+    #if os(watchOS)
+      if let value = context["scope"] as? String { changeScope(value) }
+    #endif
+    ingest(context)
+    remoteChanged()
     #if os(watchOS)
       onChange()
     #endif
@@ -84,13 +219,49 @@ final class Companion: NSObject, WCSessionDelegate {
       self.onContext()
     }
   }
+  func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+    if fileTransfer.file.metadata?["selection"] != nil {
+      try? FileManager.default.removeItem(at: fileTransfer.file.fileURL)
+      if error != nil {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
+          if self.token == fileTransfer.file.metadata?["selection"] as? String {
+            self.token = UUID().uuidString
+            self.refresh()
+          }
+        }
+      }
+      return
+    }
+    #if os(watchOS)
+      if error != nil { DispatchQueue.main.async { self.later() } }
+    #endif
+  }
+  func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    if let key = file.metadata?["selection"] as? String,
+      let data = try? Data(contentsOf: file.fileURL)
+    {
+      let scope = file.metadata?["scope"] as? String ?? ""
+      DispatchQueue.main.async {
+        guard session.receivedApplicationContext["token"] as? String == key else { return }
+        self.ingest(["token": key, "trail": data, "scope": scope])
+      }
+      return
+    }
+    #if os(iOS)
+      importTrack(session, file)
+    #endif
+  }
   #if os(iOS)
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
     func sessionWatchStateDidChange(_ session: WCSession) {
       DispatchQueue.main.async { self.refresh() }
     }
-    func session(_ session: WCSession, didReceive file: WCSessionFile) {
+    private func importTrack(_ session: WCSession, _ file: WCSessionFile) {
+      guard file.metadata?["scope"] as? String == scope, !scope.isEmpty else {
+        session.transferUserInfo(["retryV1": true])
+        return
+      }
       guard let key = file.metadata?["hikeV1"] as? String, let id = UUID(uuidString: key),
         let count = file.metadata?["count"] as? Int
       else { return }
@@ -117,7 +288,10 @@ final class Companion: NSObject, WCSessionDelegate {
         for file in try journal.waiting(excluding: queued) {
           let key = file.deletingPathExtension().lastPathComponent
           let count = try Data(contentsOf: file, options: .mappedIfSafe).split(separator: 10).count
-          session.transferFile(file, metadata: ["hikeV1": key, "count": count])
+          guard !scope.isEmpty, let binding = defaults.string(forKey: "owner-" + key),
+            binding == scope
+          else { continue }
+          session.transferFile(file, metadata: ["hikeV1": key, "count": count, "scope": binding])
         }
       } catch { later() }
     }
@@ -131,10 +305,6 @@ final class Companion: NSObject, WCSessionDelegate {
       DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: next)
       delay = min(3600, delay * 2)
     }
-    func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?)
-    {
-      if error != nil { DispatchQueue.main.async { self.later() } }
-    }
     func session(_ session: WCSession, didReceiveUserInfo info: [String: Any]) {
       DispatchQueue.main.async {
         if info["retryV1"] != nil {
@@ -146,6 +316,7 @@ final class Companion: NSObject, WCSessionDelegate {
         else { return }
         let file = HikeJournal(directory: dir).pending(id)
         try? FileManager.default.removeItem(at: file)
+        self.defaults.removeObject(forKey: "owner-" + key)
         self.delay = 60
         self.onChange()
       }

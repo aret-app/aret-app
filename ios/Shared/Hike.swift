@@ -19,6 +19,9 @@ struct Hike: Codable, Equatable {
   let id: UUID
   let started: Date
   var runningSince: Date?
+  var account: String?
+  var trailID: String?
+  var trailTitle: String?
   var active: TimeInterval = 0
   var last: TrailPoint?
   var anchor: Double?

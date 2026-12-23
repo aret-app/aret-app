@@ -24,10 +24,51 @@ final class Workout: NSObject, ObservableObject {
   private var journal: HikeJournal?
 
   private var sos = false
+  private var foreground = false
+  @Published var peer: Live?
+  @Published var trace = [Geo]()
+  @Published var incoming: Trail?
+  var current: Hike? { hike ?? peer?.hike }
+  func visible(_ value: Bool) {
+    foreground = value
+    updateLocation()
+  }
+  private func broadcast(_ state: Hike, ended: Bool = false, force: Bool = true) {
+    link.publish(state, route: state.trailID, title: state.trailTitle, ended: ended, force: force)
+  }
+  private func syncPeer() {
+    guard hike == nil else { return }
+    let next = link.remote
+    if next?.ended == true {
+      if peer?.hike.id == next?.hike.id { notice = text("Ended on iPhone", "Terminata su iPhone") }
+      peer = nil
+    } else {
+      if peer?.hike.id != next?.hike.id {
+        trace = []
+        if next != nil { summary = nil }
+      }
+      peer = next
+      if let p = next?.hike.last { append(Geo(p.lon, p.lat)) }
+    }
+    updateLocation()
+  }
+  private func append(_ point: Geo) {
+    if trace.last != point { trace.append(point) }
+    if trace.count > 3000 { trace = stride(from: 0, to: trace.count, by: 2).map { trace[$0] } }
+  }
+  func remote(_ action: String) {
+    guard let peer else { return }
+    link.command(action, frame: peer) { [weak self] answer in
+      guard let self else { return }
+      if answer["accepted"] as? Bool != true {
+        self.notice = self.text("Not confirmed. Check iPhone.", "Non confermato. Controlla iPhone.")
+      }
+    }
+  }
   private let link = Companion.shared
 
   func text(_ en: String, _ it: String) -> String { italian ? it : en }
-  var paused: Bool { hike?.runningSince == nil }
+  var paused: Bool { current?.runningSince == nil }
   var recoveredOnly: Bool { session == nil && hike != nil }
 
   override init() {
@@ -37,6 +78,12 @@ final class Workout: NSObject, ObservableObject {
     gps.desiredAccuracy = kCLLocationAccuracyBest
     gps.distanceFilter = 5
     link.onChange = { [weak self] in self?.refresh() }
+    link.selected = { [weak self] in self?.incoming = $0 }
+    link.remoteChanged = { [weak self] in self?.syncPeer() }
+    link.control = { [weak self] action in
+      guard let self, !self.busy else { return }
+      if action == "finish" { self.finish() } else { self.toggle() }
+    }
     link.start()
     do {
       let store = HikeJournal(directory: try privateFolder("hikes"))
@@ -79,6 +126,11 @@ final class Workout: NSObject, ObservableObject {
 
   private func recover() async {
     defer { busy = false }
+    if let journal {
+      try? await journal.forEachFix { fix in
+        self.append(Geo(fix.coordinate.longitude, fix.coordinate.latitude))
+      }
+    }
     if let workout = try? await health.recoverActiveWorkoutSession(),
       workout.state == .running || workout.state == .paused
     {
@@ -93,7 +145,7 @@ final class Workout: NSObject, ObservableObject {
     }
   }
 
-  func start() async {
+  func start(trail: Trail? = nil) async {
     guard !busy, hike == nil, let journal else { return }
     if link.peerActive {
       notice = text("Already recording on iPhone", "Registrazione attiva su iPhone")
@@ -106,7 +158,7 @@ final class Workout: NSObject, ObservableObject {
     energy = nil
     steps = nil
     oxygen = nil
-    position = nil
+    trace = []
     healthResult = ""
     let workout = HKObjectType.workoutType()
     let route = HKSeriesType.workoutRoute()
@@ -114,29 +166,50 @@ final class Workout: NSObject, ObservableObject {
       HKQuantityType(.heartRate), HKQuantityType(.activeEnergyBurned), HKQuantityType(.stepCount),
       HKQuantityType(.oxygenSaturation), HKQuantityType(.distanceWalkingRunning),
     ]
+    guard HKHealthStore.isHealthDataAvailable() else {
+      notice = text("Health unavailable on this device", "Salute non disponibile sul dispositivo")
+      return
+    }
+    var stage = text("Health permissions", "Permessi Salute")
     do {
-      guard HKHealthStore.isHealthDataAvailable() else { throw TrailError.denied }
       try await health.requestAuthorization(toShare: [workout, route], read: reads)
       try RecordingAccess.check(
         workoutAllowed: health.authorizationStatus(for: workout) == .sharingAuthorized,
         peerActive: link.peerActive)
+      stage = text("Health workout", "Allenamento Salute")
       let config = HKWorkoutConfiguration()
       config.activityType = .hiking
       config.locationType = .outdoor
       let live = try HKWorkoutSession(healthStore: health, configuration: config)
       attach(live)
-      let state = Hike(start: Date())
+      var state = Hike(start: Date())
+      state.account = link.scope
+      state.trailID = trail?.id
+      state.trailTitle = trail?.title
       guard let builder else { throw TrailError.busy }
+      stage = text("Local storage. Check free space", "Archivio locale. Controlla lo spazio")
       try journal.write(state)
+      stage = text("Health data collection", "Raccolta dati Salute")
       hike = state
       link.recording(true)
       live.startActivity(with: state.started)
       try await builder.beginCollection(at: state.started)
-      try await builder.addMetadata([HKMetadataKeyExternalUUID: state.id.uuidString])
+      guard session === live else { return }
+      do { try await builder.addMetadata([HKMetadataKeyExternalUUID: state.id.uuidString]) } catch {
+        notice = text(
+          "Health ID unavailable. GPS active.", "ID Salute non disponibile. GPS attivo.")
+      }
+      live.startMirroringToCompanionDevice { _, _ in }
+      if let hike { broadcast(hike) }
       updateLocation()
+    } catch TrailError.denied {
+      notice = text(
+        "Allow ARET to write Workouts in Health, then retry.",
+        "Autorizza ARET a scrivere Allenamenti in Salute, poi riprova.")
     } catch TrailError.busy where session == nil {
       notice = text("Already recording on iPhone", "Registrazione attiva su iPhone")
     } catch {
+      if let hike { broadcast(hike, ended: true) }
       let old = session
       session = nil
       builder?.discardWorkout()
@@ -149,13 +222,16 @@ final class Workout: NSObject, ObservableObject {
       }
       if hike != nil { transition(running: false, date: Date()) }
       link.recording(hike != nil)
-      notice = text(
-        "Cannot start. Check Health workout permissions and storage.",
-        "Avvio impossibile. Controlla i permessi Allenamenti in Salute e lo spazio.")
+      let reason = error as NSError
+      notice = stage + " · \(reason.domain) \(reason.code)\n" + reason.localizedDescription
     }
   }
 
   func toggle() {
+    if peer != nil {
+      remote(paused ? "resume" : "pause")
+      return
+    }
     guard !busy, let session else { return }
     if paused { session.resume() } else { session.pause() }
   }
@@ -169,6 +245,7 @@ final class Workout: NSObject, ObservableObject {
       heart = nil
     }
     hike = state
+    broadcast(state)
     do { try journal?.write(state) } catch { storageError() }
     updateLocation()
   }
@@ -179,7 +256,11 @@ final class Workout: NSObject, ObservableObject {
   }
 
   func finish() {
-    guard !busy, paused, hike != nil else { return }
+    if peer != nil {
+      remote("finish")
+      return
+    }
+    guard !busy, hike != nil else { return }
     busy = true
     if let session, session.state != .ended {
       session.end()
@@ -199,7 +280,10 @@ final class Workout: NSObject, ObservableObject {
     let live = builder
     session = nil
     builder = nil
-    if let live {
+    if let live, state.count == 0 {
+      live.discardWorkout()
+      healthResult = text("No samples saved", "Nessun campione salvato")
+    } else if let live {
       do {
         try await live.endCollection(at: date)
         if let result = try await live.finishWorkout() {
@@ -225,6 +309,10 @@ final class Workout: NSObject, ObservableObject {
       if healthResult.isEmpty {
         healthResult = text("Health save unconfirmed", "Salvataggio Salute non confermato")
       }
+      if state.count > 0 {
+        UserDefaults.standard.set(state.account ?? "", forKey: "owner-" + state.id.uuidString)
+      }
+      broadcast(state, ended: true)
       summary = state
       hike = nil
       notice = nil
@@ -266,13 +354,16 @@ final class Workout: NSObject, ObservableObject {
   private func updateLocation() {
     deniedGPS = [.denied, .restricted].contains(gps.authorizationStatus)
     let allowed = !deniedGPS && gps.authorizationStatus != .notDetermined
-    if RecordingAccess.useGPS(recording: !paused, emergency: sos, authorized: allowed) {
-      gps.allowsBackgroundLocationUpdates = !paused
+    let recording = hike?.runningSince != nil
+    let browsing = foreground && peer == nil
+    if RecordingAccess.useGPS(recording: recording, emergency: sos || browsing, authorized: allowed)
+    {
+      gps.allowsBackgroundLocationUpdates = recording
       gps.startUpdatingLocation()
     } else {
       gps.stopUpdatingLocation()
       gps.allowsBackgroundLocationUpdates = false
-      if (!paused || sos) && gps.authorizationStatus == .notDetermined {
+      if (recording || sos || browsing) && gps.authorizationStatus == .notDetermined {
         gps.requestWhenInUseAuthorization()
       }
     }
@@ -306,6 +397,8 @@ extension Workout: CLLocationManagerDelegate {
         do {
           try journal.write(state, location: loc)
           hike = state
+          append(Geo(fix.lon, fix.lat))
+          broadcast(state, force: state.count == 1)
         } catch {
           storageError()
           break
