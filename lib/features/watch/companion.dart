@@ -7,14 +7,18 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../account/account.dart';
+import '../map/aret_map.dart';
 import '../map/explore.dart';
+import '../map/map_sources.dart';
 import '../map/route_flow.dart';
+import '../map/route_layers.dart';
 import '../plan/plan_screen.dart';
 import '../plan/planner.dart';
 import '../route/route_view.dart';
@@ -196,7 +200,7 @@ class WatchStrip extends ConsumerWidget {
     final active = frame['id'] != null;
     final paused = frame['paused'] == true;
     final connected = frame['reachable'] == true;
-    if (!active && frame['route'] == null) return child;
+    final visible = active || frame['route'] != null;
     Future<void> command(String action) async {
       if (action == 'finish') {
         final ok = await showDialog<bool>(
@@ -232,46 +236,125 @@ class WatchStrip extends ConsumerWidget {
     final title = frame['route'] ?? frame['title'] ?? '';
     return Column(
       children: [
-        SafeArea(
-          bottom: false,
-          child: Row(
+        if (visible)
+          SafeArea(
+            bottom: false,
+            child: Row(
+              children: [
+                const SizedBox(width: 8),
+                IconButton(
+                  icon: const Icon(Icons.watch_outlined),
+                  tooltip: context.words('Watch map', 'Mappa Watch'),
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    useSafeArea: true,
+                    isScrollControlled: true,
+                    builder: (_) => const _WatchMap(),
+                  ),
+                ),
+                Expanded(
+                  child: Text(
+                    [
+                      remote || !active ? 'Watch' : 'iPhone',
+                      if (title != '') title,
+                      if (active) '${frame['metres']} m',
+                      if (frame['seconds'] case final int seconds)
+                        Duration(seconds: seconds).toString().split('.').first,
+                      if (paused) context.words('Paused', 'In pausa'),
+                      if (active && !remote && connected && frame['confirmed'] != true)
+                        context.words('Open ARET on Watch', 'Apri ARET sul Watch'),
+                      if (!connected) context.words('Watch offline', 'Watch scollegato'),
+                    ].join(' · '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (!active)
+                  IconButton(
+                    tooltip: MaterialLocalizations.of(context).closeButtonLabel,
+                    onPressed: () => _post('dismiss', ''),
+                    icon: const Icon(Icons.close),
+                  ),
+                if (active)
+                  IconButton(
+                    tooltip: paused
+                        ? context.words('Resume', 'Riprendi')
+                        : context.words('Pause', 'Pausa'),
+                    onPressed: remote && !connected
+                        ? null
+                        : () => command(paused ? 'resume' : 'pause'),
+                    icon: Icon(paused ? Icons.play_arrow : Icons.pause),
+                  ),
+                if (remote)
+                  IconButton(
+                    tooltip: context.words('Finish', 'Termina'),
+                    onPressed: connected ? () => command('finish') : null,
+                    icon: const Icon(Icons.stop),
+                  ),
+              ],
+            ),
+          ),
+        Expanded(child: child),
+      ],
+    );
+  }
+}
+
+/// Only displays peer data. No second native recorder or upload queue.
+class _WatchMap extends ConsumerStatefulWidget {
+  const _WatchMap();
+  @override
+  ConsumerState<_WatchMap> createState() => _WatchMapState();
+}
+
+class _WatchMapState extends ConsumerState<_WatchMap> {
+  RouteLayers? _layers;
+  Future<void> _draw(Map<Object?, Object?> value, {bool fit = false}) async {
+    final layers = _layers;
+    if (layers == null) return;
+    List<LatLng> path(List<dynamic> points) => [
+      for (final pair in points) LatLng((pair[1] as num).toDouble(), (pair[0] as num).toDouble()),
+    ];
+    final lines = [for (final line in value['lines'] as List? ?? const []) path(line as List)];
+    final fixes = path(value['track'] as List? ?? const []);
+    await layers.showLines([(lines: lines, color: '#ff985b')]);
+    if (value['watch'] == true) await layers.showRecording(fixes, const []);
+    await layers.mark(fixes.lastOrNull);
+    final all = [...lines.expand((line) => line), ...fixes];
+    if (fit && all.length > 1) await layers.fit(all);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(watchStateProvider, (_, next) => _draw(next));
+    return FractionallySizedBox(
+      heightFactor: 0.87,
+      child: Column(
+        children: [
+          Row(
             children: [
-              const SizedBox(width: 8),
-              const Icon(Icons.watch_outlined),
+              const CloseButton(),
               Expanded(
                 child: Text(
-                  [
-                    remote ? 'Watch' : 'iPhone',
-                    if (title != '') title,
-                    if (active) '${frame['metres']} m',
-                    if (paused) context.words('Paused', 'In pausa'),
-                    if (!connected) context.words('Watch offline', 'Watch scollegato'),
-                  ].join(' · '),
+                  ref.watch(watchStateProvider)['route'] as String? ?? 'ARET Watch',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
-              if (active)
-                IconButton(
-                  tooltip: paused
-                      ? context.words('Resume', 'Riprendi')
-                      : context.words('Pause', 'Pausa'),
-                  onPressed: remote && !connected
-                      ? null
-                      : () => command(paused ? 'resume' : 'pause'),
-                  icon: Icon(paused ? Icons.play_arrow : Icons.pause),
-                ),
-              if (remote)
-                IconButton(
-                  tooltip: context.words('Finish', 'Termina'),
-                  onPressed: connected ? () => command('finish') : null,
-                  icon: const Icon(Icons.stop),
-                ),
             ],
           ),
-        ),
-        Expanded(child: child),
-      ],
+          Expanded(
+            child: AretMap(
+              radar: false,
+              onReady: (layers) {
+                _layers = layers;
+                unawaited(_draw(ref.read(watchStateProvider), fit: true));
+              },
+            ),
+          ),
+          const SafeArea(top: false, child: MapSources(includeRadar: false)),
+        ],
+      ),
     );
   }
 }
