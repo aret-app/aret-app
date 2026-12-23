@@ -25,6 +25,8 @@ final class Workout: NSObject, ObservableObject {
 
   private var sos = false
   private var foreground = false
+  @Published var connected = false
+  @Published var warning: Companion.Packet = [:]
   @Published var peer: Live?
   @Published var trace = [Geo]()
   @Published var incoming: Trail?
@@ -77,6 +79,7 @@ final class Workout: NSObject, ObservableObject {
     gps.activityType = .fitness
     gps.desiredAccuracy = kCLLocationAccuracyBest
     gps.distanceFilter = 5
+    link.onWeather = { [weak self] in self?.warning = $0 }
     link.onChange = { [weak self] in self?.refresh() }
     link.selected = { [weak self] in self?.incoming = $0 }
     link.remoteChanged = { [weak self] in self?.syncPeer() }
@@ -100,6 +103,7 @@ final class Workout: NSObject, ObservableObject {
   }
 
   func refresh() {
+    connected = link.reachable
     let preferred = UserDefaults.standard.string(forKey: "language") ?? ""
     italian =
       (["it", "en"].contains(preferred)
@@ -107,6 +111,19 @@ final class Workout: NSObject, ObservableObject {
     if let journal, let waiting = try? journal.waiting(excluding: []) { pending = waiting.count }
   }
 
+  var unassigned: [String] {
+    guard !link.scope.isEmpty, let journal, let files = try? journal.waiting(excluding: []) else {
+      return []
+    }
+    return files.map { $0.deletingPathExtension().lastPathComponent }.filter {
+      (UserDefaults.standard.string(forKey: "owner-" + $0) ?? "").isEmpty
+    }
+  }
+  func assignPending() {
+    for id in unassigned { UserDefaults.standard.set(link.scope, forKey: "owner-" + id) }
+    link.refresh()
+    refresh()
+  }
   var awaitingPhone: Bool {
     guard let summary, let journal else { return false }
     return FileManager.default.fileExists(atPath: journal.pending(summary.id).path)
@@ -176,6 +193,10 @@ final class Workout: NSObject, ObservableObject {
       try RecordingAccess.check(
         workoutAllowed: health.authorizationStatus(for: workout) == .sharingAuthorized,
         peerActive: link.peerActive)
+      let account = link.scope
+      guard await link.reserve(), !link.peerActive, account == link.scope else {
+        throw TrailError.busy
+      }
       stage = text("Health workout", "Allenamento Salute")
       let config = HKWorkoutConfiguration()
       config.activityType = .hiking
@@ -305,16 +326,19 @@ final class Workout: NSObject, ObservableObject {
       }
     }
     do {
+      if let title = state.trailTitle, let route = state.trailID {
+        UserDefaults.standard.set(
+          ["title": title, "route": route], forKey: "trail-" + state.id.uuidString)
+      }
+      UserDefaults.standard.set(state.account ?? "", forKey: "owner-" + state.id.uuidString)
       _ = try journal.finish(state)
       if healthResult.isEmpty {
         healthResult = text("Health save unconfirmed", "Salvataggio Salute non confermato")
       }
-      if state.count > 0 {
-        UserDefaults.standard.set(state.account ?? "", forKey: "owner-" + state.id.uuidString)
-      }
       broadcast(state, ended: true)
       summary = state
       hike = nil
+      updateLocation()
       notice = nil
       link.recording(false)
       refresh()
@@ -355,7 +379,7 @@ final class Workout: NSObject, ObservableObject {
     deniedGPS = [.denied, .restricted].contains(gps.authorizationStatus)
     let allowed = !deniedGPS && gps.authorizationStatus != .notDetermined
     let recording = hike?.runningSince != nil
-    let browsing = foreground && peer == nil
+    let browsing = foreground && peer == nil && hike == nil && summary == nil
     if RecordingAccess.useGPS(recording: recording, emergency: sos || browsing, authorized: allowed)
     {
       gps.allowsBackgroundLocationUpdates = recording

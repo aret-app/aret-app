@@ -15,7 +15,10 @@ final class WatchBridge {
   private var selected: Trail?
   private let health = HKHealthStore()
   private var mirror: AnyObject?
-  private var launched = false
+  private var canShowSelection = false
+  private var routeFromWatch = false
+  private var trackID: UUID?
+  private var recent = [[Double]]()
   func prepare() {
     if #available(iOS 17.0, *), HKHealthStore.isHealthDataAvailable() {
       health.workoutSessionMirroringStartHandler = { [weak self] session in
@@ -26,10 +29,47 @@ final class WatchBridge {
       }
     }
   }
+  private var events = [HKWorkoutEvent]()
+  func event(paused: Bool, at date: Date) {
+    events.append(
+      HKWorkoutEvent(
+        type: paused ? .pause : .resume, dateInterval: DateInterval(start: date, duration: 0),
+        metadata: nil))
+  }
+  // Only for new phone-owned hikes. A resumed legacy file has no reliable
+  // pause history, so never synthesize an entire workout from its last leg.
+  func export(_ hike: Hike, end: Date) {
+    guard hike.count > 0, HKHealthStore.isHealthDataAvailable(),
+      health.authorizationStatus(for: HKObjectType.workoutType()) == .sharingAuthorized,
+      WCSession.isSupported(), WCSession.default.activationState == .activated,
+      WCSession.default.isWatchAppInstalled
+    else { return }
+    let config = HKWorkoutConfiguration()
+    config.activityType = .hiking
+    config.locationType = .outdoor
+    let builder = HKWorkoutBuilder(healthStore: health, configuration: config, device: .local())
+    let pauses = events
+    Task {
+      do {
+        try await builder.beginCollection(at: hike.started)
+        try await builder.addMetadata([
+          HKMetadataKeyExternalUUID: hike.id.uuidString,
+          HKMetadataKeySyncIdentifier: hike.id.uuidString, HKMetadataKeySyncVersion: 1,
+        ])
+        if !pauses.isEmpty { try await builder.addWorkoutEvents(pauses) }
+        try await builder.endCollection(at: end)
+        _ = try await builder.finishWorkout()
+      } catch { builder.discardWorkout() }
+    }
+  }
   func wake() {
+    events = []
     guard WCSession.isSupported(), WCSession.default.activationState == .activated,
       WCSession.default.isWatchAppInstalled, HKHealthStore.isHealthDataAvailable()
     else { return }
+    if health.authorizationStatus(for: HKObjectType.workoutType()) == .notDetermined {
+      health.requestAuthorization(toShare: [HKObjectType.workoutType()], read: []) { _, _ in }
+    }
     let configuration = HKWorkoutConfiguration()
     configuration.activityType = .hiking
     configuration.locationType = .outdoor
@@ -42,6 +82,8 @@ final class WatchBridge {
     channel = bridge
     link.remoteChanged = { [weak self] in self?.update() }
     link.selected = { [weak self] trail in
+      self?.canShowSelection = true
+      self?.routeFromWatch = true
       self?.selected = trail
       self?.update()
     }
@@ -63,6 +105,8 @@ final class WatchBridge {
           return
         }
         if let route = try? JSONDecoder().decode(Trail.self, from: data), route.navigable {
+          self.canShowSelection = true
+          self.routeFromWatch = true
           self.selected = route
           self.link.select(route)
           self.update()
@@ -90,6 +134,12 @@ final class WatchBridge {
           self.link.changeScope(hash)
         }
         self.update()
+      case "dismiss":
+        self.canShowSelection = false
+        self.update()
+      case "weather":
+        self.link.weather = call.arguments as? [String: Any]
+        self.link.refresh()
       case "style":
         if let json = call.arguments as? String, let dir = try? privateFolder("watchStyle") {
           let url = dir.appendingPathComponent("style.json")
@@ -102,6 +152,7 @@ final class WatchBridge {
         if let json = call.arguments as? String,
           let trail = try? JSONDecoder().decode(Trail.self, from: Data(json.utf8))
         {
+          self.routeFromWatch = false
           self.selected = trail
           self.link.select(trail)
         }
@@ -130,6 +181,7 @@ final class WatchBridge {
   func update() {
     var info: [String: Any] = ["reachable": link.reachable]
     if let frame, frame.scope == link.scope {
+      canShowSelection = false
       let h = frame.hike
       info["id"] = h.id.uuidString
       info["rev"] = frame.revision
@@ -139,9 +191,21 @@ final class WatchBridge {
       info["seconds"] = Int(h.seconds(at: frame.sent))
       info["metres"] = Int(h.metres)
       info["count"] = h.count
-      if let p = h.last { info["position"] = [p.lon, p.lat] }
+      if trackID != h.id {
+        trackID = h.id
+        recent = []
+      }
+      if let p = h.last, recent.last != [p.lon, p.lat] { recent.append([p.lon, p.lat]) }
+      if recent.count > 1500 {
+        recent = stride(from: 0, to: recent.count, by: 2).map { recent[$0] }
+      }
+      info["track"] = recent
+      info["confirmed"] = link.confirmed == h.id
     }
-    if let selected, selected.id == frame?.route || frame == nil {
+    if let selected,
+      selected.id == frame?.route || (frame == nil && routeFromWatch && canShowSelection)
+    {
+      info["lines"] = selected.lines
       info["route"] = selected.title
       info["ref"] = selected.id
     }

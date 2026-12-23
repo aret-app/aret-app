@@ -93,6 +93,7 @@ private struct Dashboard: View {
   @ObservedObject var model: Workout
   @StateObject private var atlas = Atlas()
   private final class Presentation: ObservableObject {
+    @Published var assign = false
     @Published var emergency = false
     @Published var confirm = false
     @Published var pan: Geo?
@@ -103,7 +104,11 @@ private struct Dashboard: View {
   private func t(_ en: String, _ it: String) -> String { model.text(en, it) }
   private var active: Bool { model.current != nil }
   private var position: Geo? {
-    if let peer = model.peer { return peer.hike.last.map { Geo($0.lon, $0.lat) } }
+    if let peer = model.peer {
+      return peer.hike.last.flatMap {
+        abs($0.time.timeIntervalSinceNow) < 60 ? Geo($0.lon, $0.lat) : nil
+      }
+    }
     guard !model.deniedGPS, let loc = model.position, abs(loc.timestamp.timeIntervalSinceNow) < 60
     else { return nil }
     return Geo(loc.coordinate.longitude, loc.coordinate.latitude)
@@ -115,7 +120,7 @@ private struct Dashboard: View {
     }
   }
   private func duration(_ state: Hike, _ date: Date) -> String {
-    let seconds = Int(state.seconds(at: model.peer?.sent ?? date))
+    let seconds = Int(state.seconds(at: model.connected ? date : model.peer?.sent ?? date))
     return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
   }
   var body: some View {
@@ -148,8 +153,8 @@ private struct Dashboard: View {
     .background(Color.black.ignoresSafeArea()).tint(accent)
     .environment(\.locale, Locale(identifier: model.italian ? "it" : "en"))
     .onAppear {
-      model.visible(true)
-      atlas.session(model.current)
+      model.visible(phase == .active)
+      if active { atlas.session(model.current) }
       locate()
       atlas.refresh(force: true)
     }
@@ -164,9 +169,13 @@ private struct Dashboard: View {
       atlas.session(model.current)
       locate()
     }
+    .onChange(of: model.connected) { _, connected in if connected { atlas.refresh(force: true) } }
     .onChange(of: model.position?.timestamp) { _, _ in locate() }
     .onChange(of: model.peer?.revision) { _, _ in locate() }
-    .onChange(of: Companion.shared.scope) { _, _ in atlas.account() }
+    .onChange(of: Companion.shared.scope) { _, _ in
+      atlas.account()
+      atlas.refresh(force: true)
+    }
     .onReceive(model.$incoming) { trail in
       guard let trail, model.current == nil || model.current?.trailID == trail.id else { return }
       atlas.account()
@@ -175,6 +184,15 @@ private struct Dashboard: View {
         atlas.session(model.current)
         locate()
       }
+    }
+    .alert(
+      t(
+        "Send unassigned hikes to the current iPhone account?",
+        "Inviare le escursioni senza account all’account iPhone attuale?"),
+      isPresented: $sheet.assign
+    ) {
+      Button(t("Send", "Invia")) { model.assignPending() }
+      Button(t("Cancel", "Annulla"), role: .cancel) {}
     }
     .sheet(isPresented: $sheet.emergency) { Emergency(model: model) }
     .alert(t("End hike?", "Termina escursione?"), isPresented: $sheet.confirm) {
@@ -204,7 +222,10 @@ private struct Dashboard: View {
   private var footer: some View {
     HStack(spacing: 4) {
       if model.summary != nil {
-        Button(t("Done", "Fine")) { model.summary = nil }.buttonStyle(Tile())
+        Button(t("Done", "Fine")) {
+          model.summary = nil
+          model.visible(true)
+        }.buttonStyle(Tile())
       } else if atlas.credits || atlas.details {
         Button(t("Map", "Mappa")) {
           atlas.credits = false
@@ -263,6 +284,17 @@ private struct Dashboard: View {
       ).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
     }.buttonStyle(.plain).accessibilityLabel(label)
   }
+  private func weather(_ state: Hike) -> String? {
+    guard let id = state.trailID, id == model.warning["id"] as? String,
+      let time = model.warning["issued"] as? Double, let eta = model.warning["arrival"] as? Double,
+      (0...1800).contains(Date().timeIntervalSince1970 - time), eta > Date().timeIntervalSince1970
+    else { return nil }
+    let label =
+      model.warning["storm"] as? Bool == true
+      ? t("Storm risk", "Rischio temporali") : t("Rain likely", "Pioggia probabile")
+    return label + " "
+      + Date(timeIntervalSince1970: eta).formatted(date: .omitted, time: .shortened)
+  }
   private var map: some View {
     GeometryReader { geo in
       ZStack {
@@ -317,10 +349,14 @@ private struct Dashboard: View {
                   chip((model.peer == nil ? "● " : "iPhone ") + duration(state, tick.date))
                     .foregroundStyle(accent)
                 }
-                if atlas.guide?.off == true {
+                if model.peer != nil && !model.connected {
+                  chip(t("Last iPhone update", "Ultimo dato iPhone")).foregroundStyle(.yellow)
+                } else if atlas.guide?.off == true {
                   chip(t("Off route", "Fuori percorso")).foregroundStyle(alertRed)
                 } else if model.paused {
                   chip(t("Paused", "In pausa"))
+                } else if let warning = weather(state) {
+                  chip(warning).foregroundStyle(.yellow)
                 } else if let metres = atlas.guide?.remaining {
                   chip(
                     "↗ \(Int(metres)) m" + (atlas.guide?.climbing.map { " ↑ \(Int($0)) m" } ?? ""))
@@ -347,7 +383,7 @@ private struct Dashboard: View {
             Button {
               atlas.details = true
             } label: {
-              row(trail)
+              row(trail, compact: true)
             }.buttonStyle(.plain).padding(.trailing, 36)
           } else if let state = model.current, state.count > 1, atlas.guide == nil {
             chip(
@@ -359,8 +395,10 @@ private struct Dashboard: View {
             Button {
               atlas.credits = true
             } label: {
-              Text("© OpenMapTiles · © OSM ⓘ").font(.system(.caption2)).minimumScaleFactor(0.6)
-                .lineLimit(1)
+              Text("© OpenMapTiles © OpenStreetMap ⓘ").font(.system(.caption2)).minimumScaleFactor(
+                0.6
+              )
+              .lineLimit(1)
             }.buttonStyle(.plain).accessibilityLabel(
               t("Map sources and downloads", "Fonti e download"))
             Spacer(minLength: 0)
@@ -454,10 +492,10 @@ private struct Dashboard: View {
       }
     }
   }
-  private func row(_ trail: Trail) -> some View {
+  private func row(_ trail: Trail, compact: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 1) {
       Text(trail.title).font(.footnote.bold()).lineLimit(2)
-      if let area = trail.area, !area.isEmpty {
+      if !compact, let area = trail.area, !area.isEmpty {
         Text(area).font(.caption2).foregroundStyle(.secondary)
       }
       let info = [
@@ -520,11 +558,23 @@ private struct Dashboard: View {
       Text(t("Up to 48 tiles · automatic eviction", "Fino a 48 riquadri · ricambio automatico"))
         .font(.caption2)
       Text("\(atlas.downloads) ↓ · \(atlas.failures) " + t("failed", "falliti")).font(.caption2)
+      if model.pending > 0 {
+        Text("\(model.pending) " + t("waiting for iPhone", "in attesa di iPhone"))
+        if !model.unassigned.isEmpty {
+          Button(t("Link hikes", "Associa uscite")) { sheet.assign = true }
+        }
+      }
       Button(t("Clear cache", "Svuota cache")) { atlas.clear() }
     }
   }
   private var sources: some View {
     ScrollView {
+      if let state = model.current, let warning = weather(state),
+        let source = model.warning["source"] as? String
+      {
+        Text(warning)
+        Text(source)
+      }
       Text(t("Map sources", "Fonti mappa")).bold()
       Link(
         "© OpenStreetMap contributors · ODbL",
@@ -560,7 +610,7 @@ private struct Dashboard: View {
   }
   @Environment(\.dynamicTypeSize) private var type
   private func metrics(_ state: Hike, now: Date, live: Bool) -> some View {
-    let seconds = Int(state.seconds(at: now))
+    let seconds = Int(state.seconds(at: model.connected ? now : model.peer?.sent ?? now))
     let point = state.last
     let fresh =
       !live

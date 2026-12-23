@@ -42,13 +42,15 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   private var currentMeta: Meta?
   private var lastTime: Date?
   private var count = 0
-  private var live:Hike?
-  private func broadcast(_ state:Hike,ended:Bool=false,force:Bool=true){
-    Companion.shared.publish(state,route:state.trailID,title:state.trailTitle,ended:ended,force:force)
+  private var live: Hike?
+  private var resumed = false
+  private func broadcast(_ state: Hike, ended: Bool = false, force: Bool = true) {
+    Companion.shared.publish(
+      state, route: state.trailID, title: state.trailTitle, ended: ended, force: force)
   }
-  private func command(_ action:String){
-    guard var state=live,let file=currentFile else{return}
-    switch action{
+  private func command(_ action: String) {
+    guard var state = live, let file = currentFile else { return }
+    switch action {
     case "pause":
       locations.stopUpdatingLocation()
       state.pause(Date())
@@ -56,23 +58,24 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       state.resume(Date())
       locations.startUpdatingLocation()
     case "finish":
-      if count>0,var meta=currentMeta {
-        meta.completed=true
-        do{try writeMeta(meta,for:file)} catch {return}
+      if count > 0, var meta = currentMeta {
+        meta.completed = true
+        do { try writeMeta(meta, for: file) } catch { return }
       }
-      stop()
+      stop(completed: true)
       return
-    default:return
+    default: return
     }
-    live=state
+    WatchBridge.shared.event(paused: state.runningSince == nil, at: Date())
+    live = state
     broadcast(state)
-    channel.invokeMethod("changed",arguments:status)
+    channel.invokeMethod("changed", arguments: status)
   }
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "app.aret/free_recording", binaryMessenger: messenger)
     super.init()
-    Companion.shared.control={ [weak self] in self?.command($0) }
+    Companion.shared.control = { [weak self] in self?.command($0) }
     Companion.shared.onChange = { [weak self] in
       self?.channel.invokeMethod("watchImported", arguments: nil)
     }
@@ -107,7 +110,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
             return
           }
         }
-        self.stop()
+        self.stop(completed: completed)
         reply(points)
       case "list":
         self.read(reply) { try self.list() }
@@ -219,10 +222,13 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       } else {
         let file = try directory().appendingPathComponent(UUID().uuidString + ".jsonl")
         // Excluded from backup; this class still allows appending once the phone locks.
-        try Data().write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try Data().write(
+          to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         let route = args["route"] as? [String: Any]
         let meta = Meta(
-          route: (route?["kind"] as? String).map { Meta.Route(kind: $0, ref: route?["ref"] as? String ?? "") },
+          route: (route?["kind"] as? String).map {
+            Meta.Route(kind: $0, ref: route?["ref"] as? String ?? "")
+          },
           title: args["title"] as? String,
           end: (args["end"] as? [NSNumber])?.map(\.doubleValue),
           loop: args["loop"] as? Bool ?? false,
@@ -235,13 +241,16 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         lastTime = nil
         count = 0
       }
+      resumed = args["id"] != nil
       started = Date()
-      if let file=currentFile,let id=UUID(uuidString:file.deletingPathExtension().lastPathComponent){
-        var state=Hike(start:Date(),id:id)
-        state.account=Companion.shared.scope
-        if let route=currentMeta?.route { state.trailID=route.kind+":"+route.ref }
-        state.trailTitle=currentMeta?.title
-        live=state
+      if let file = currentFile,
+        let id = UUID(uuidString: file.deletingPathExtension().lastPathComponent)
+      {
+        var state = Hike(start: Date(), id: id)
+        state.account = Companion.shared.scope
+        if let route = currentMeta?.route { state.trailID = route.kind + ":" + route.ref }
+        state.trailTitle = currentMeta?.title
+        live = state
         broadcast(state)
         WatchBridge.shared.wake()
       }
@@ -254,7 +263,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     }
   }
 
-  private func stop(error: String? = nil) {
+  private func stop(error: String? = nil, completed: Bool = false) {
     locations.stopUpdatingLocation()
     locations.allowsBackgroundLocationUpdates = false
     if let file = currentFile {
@@ -264,7 +273,13 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         try? files.removeItem(at: metaFile(file))
       }
     }
-    if var state=live{state.pause(Date());broadcast(state,ended:true);live=nil}
+    if var state = live {
+      let end = Date()
+      state.pause(end)
+      if completed && !resumed { WatchBridge.shared.export(state, end: end) }
+      broadcast(state, ended: true)
+      live = nil
+    }
     Companion.shared.recording(false)
     started = nil
     currentFile = nil
@@ -275,29 +290,36 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   }
 
   func locationManager(_ manager: CLLocationManager, didUpdateLocations fixes: [CLLocation]) {
-    guard let file = currentFile, let started,live?.runningSince != nil else { return }
+    guard let file = currentFile, let started, live?.runningSince != nil else { return }
     // Ignore cached fixes from before Start, invalid locations and duplicates. Don't
     // invent zero elevation when the receiver has no valid vertical measurement.
     let samples = fixes.sorted { $0.timestamp < $1.timestamp }
     var batch = Data()
     var nextTime = lastTime
-    var draft=live
+    var draft = live
     var added = 0
     do {
       for location in samples {
         guard location.timestamp >= (live?.runningSince ?? started),
-              nextTime.map({ location.timestamp > $0 }) ?? true,
-              location.horizontalAccuracy >= 0,
-              CLLocationCoordinate2DIsValid(location.coordinate) else { continue }
-        let altitude = location.verticalAccuracy >= 0 && location.altitude.isFinite
+          nextTime.map({ location.timestamp > $0 }) ?? true,
+          location.horizontalAccuracy >= 0,
+          CLLocationCoordinate2DIsValid(location.coordinate)
+        else { continue }
+        let altitude =
+          location.verticalAccuracy >= 0 && location.altitude.isFinite
           ? location.altitude : nil
         let fix = Fix(
           lat: location.coordinate.latitude, lon: location.coordinate.longitude,
           elevation: altitude, speed: location.speed >= 0 ? location.speed : nil,
           time: location.timestamp
         )
-        let distance=draft?.last.map{location.distance(from:CLLocation(latitude:$0.lat,longitude:$0.lon))} ?? 0
-        _=draft?.add(TrailPoint(lat:fix.lat,lon:fix.lon,elevation:altitude,time:fix.time),accuracy:location.horizontalAccuracy,distance:distance)
+        let distance =
+          draft?.last.map {
+            location.distance(from: CLLocation(latitude: $0.lat, longitude: $0.lon))
+          } ?? 0
+        _ = draft?.add(
+          TrailPoint(lat: fix.lat, lon: fix.lon, elevation: altitude, time: fix.time),
+          accuracy: location.horizontalAccuracy, distance: distance)
         batch.append(try encoder.encode(fix))
         batch.append(0x0A)
         nextTime = location.timestamp
@@ -311,8 +333,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       try handle.synchronize()
       lastTime = nextTime
       count += added
-      live=draft
-      if let draft {broadcast(draft,force:draft.count==1)}
+      live = draft
+      if let draft { broadcast(draft, force: draft.count == 1) }
       channel.invokeMethod("changed", arguments: status)
     } catch {
       stop(error: "storage")
@@ -353,6 +375,12 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     let urls = try files.contentsOfDirectory(at: directory(), includingPropertiesForKeys: nil)
     var rows: [[String: Any]] = []
     for file in urls where file.pathExtension == "jsonl" && file != currentFile {
+      let binding = file.deletingPathExtension().appendingPathExtension("account")
+      if files.fileExists(atPath: binding.path),
+        try String(contentsOf: binding, encoding: .utf8) != Companion.shared.scope
+      {
+        continue
+      }
       let points = try fixes(in: file)
       guard let first = points.first, let last = points.last else { continue }
       // Recordings from before route metadata have no sidecar: they can't be resumed.
@@ -372,7 +400,9 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   }
 
   private func recordingFile(id: String?) throws -> URL {
-    guard let id, let uuid = UUID(uuidString: id) else { throw CocoaError(.fileReadInvalidFileName) }
+    guard let id, let uuid = UUID(uuidString: id) else {
+      throw CocoaError(.fileReadInvalidFileName)
+    }
     return try directory().appendingPathComponent(uuid.uuidString + ".jsonl")
   }
 
@@ -390,9 +420,11 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       return
     }
     // Recordings from before route metadata have no sidecar: they get one, still not resumable.
-    var meta = (try? readMeta(file)) ?? Meta(
-      route: nil, title: nil, end: nil, loop: false, completed: true, created: Date()
-    )
+    var meta =
+      (try? readMeta(file))
+      ?? Meta(
+        route: nil, title: nil, end: nil, loop: false, completed: true, created: Date()
+      )
     meta.title = title
     try writeMeta(meta, for: file)
   }
@@ -422,7 +454,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     let dateFormat = ISO8601DateFormatter()
     dateFormat.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     var gpx = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-    gpx += "<gpx version=\"1.1\" creator=\"ARET\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n"
+    gpx +=
+      "<gpx version=\"1.1\" creator=\"ARET\" xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><trkseg>\n"
     let posix = Locale(identifier: "en_US_POSIX")
     for fix in try fixes(in: file) {
       // GPX latitude, longitude and elevation are decimals, not scientific notation.

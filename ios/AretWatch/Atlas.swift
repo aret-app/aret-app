@@ -27,7 +27,6 @@ struct Square: Hashable {
   @Published var following = true
   @Published var images = [Square: UIImage]()
   @Published var busy = false
-  @Published var unavailable = false
   @Published var saved = [Trail]()
   @Published var selection: Trail?
   @Published var search = false
@@ -77,6 +76,8 @@ struct Square: Hashable {
     clear()
   }
   func clear() {
+    debounce?.cancel()
+    bucket = nil
     queue = []
     images = [:]
     downloads = 0
@@ -178,7 +179,6 @@ struct Square: Hashable {
     let rev = generation
     busy = true
     rows = []
-    unavailable = false
     let p = point ?? center
     link.send([
       "op": op, "q": input, "lat": p.lat, "lon": p.lon, "id": id, "tap": point != nil,
@@ -192,7 +192,6 @@ struct Square: Hashable {
         self.rows = results
         if results.isEmpty { self.message = italian ? "Nessun risultato" : "No results" }
       } else if response["selected"] as? Bool != true {
-        self.unavailable = true
         self.message =
           italian
           ? "Dati non disponibili. Verifica rete, accesso e ARET su iPhone."
@@ -202,6 +201,7 @@ struct Square: Hashable {
   }
   func pick(_ trail: Trail, send: Bool) {
     guard trail.navigable else { return }
+    message = nil
     search = false
     editing = false
     busy = false
