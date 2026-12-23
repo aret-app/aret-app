@@ -267,6 +267,78 @@ void main() {
     }
   });
 
+  test('a deletion waits for signal, goes before any upload, then leaves the queue', () async {
+    fixes['a'] = _hike(10);
+    fixes['b'] = _hike(3);
+    await prefs.setInt('recording.uploaded.a', 5);
+    await prefs.setString(TrackSync.titleKey('a'), 'Renamed');
+    final sync = engine();
+    await sync.queueDelete('a');
+    expect(sync.uploaded('a'), 0, reason: 'its upload and rename are cancelled');
+    expect(prefs.containsKey(TrackSync.titleKey('a')), isFalse);
+    final queue = [_stopped('a'), _stopped('b')];
+    final offline = FakeApi({'/api/tracks/v1/tracks/a': (_) => throw const SocketException('no')});
+    expect(await sync.run(AretApi(offline.dio()).tracks, queue), isFalse);
+    expect(offline.requests.map(path), ['DELETE /api/tracks/v1/tracks/a'], reason: 'b waits');
+    expect(sync.retryAt, clock.add(firstRetry));
+    // The app restarts with signal, sync since turned off: the deletion goes all the same
+    await prefs.setBool('recording.sync', false);
+    final api = FakeApi({'/api/tracks/v1/tracks/a': (_) => (status: 204, body: '')});
+    final restarted = engine();
+    expect(restarted.pendingDeletes, ['a']);
+    expect(await restarted.run(AretApi(api.dio()).tracks, queue), isTrue);
+    expect(api.requests.map(path), ['DELETE /api/tracks/v1/tracks/a']);
+    expect(restarted.pendingDeletes, isEmpty);
+    expect(restarted.retryAt, isNull);
+    // 404: the account never had it, or it went already: done too
+    await restarted.queueDelete('b');
+    final unknown = FakeApi({});
+    await restarted.run(AretApi(unknown.dio()).tracks, const []);
+    expect(unknown.requests.map(path), ['DELETE /api/tracks/v1/tracks/b']);
+    expect(restarted.pendingDeletes, isEmpty);
+  });
+
+  test('410: deleted on the account elsewhere, its uploads are dropped for good', () async {
+    fixes['a'] = _hike(600);
+    fixes['b'] = _hike(3);
+    fixes['c'] = _hike(3);
+    // b: all its points up, a new name waiting
+    await prefs.setInt('recording.uploaded.b', 3);
+    await prefs.setBool('recording.closed.b', false);
+    await prefs.setString(TrackSync.titleKey('b'), 'Renamed');
+    final deleted = _problem(410, 'this track was deleted');
+    final api = FakeApi({
+      '/api/tracks/v1/tracks/a/points': (_) => deleted,
+      '/api/tracks/v1/tracks/b/points': (_) => deleted,
+      '/api/tracks/v1/tracks/b': (_) => deleted,
+      '/api/tracks/v1/tracks/c/points': (_) => _summary('c'),
+      '/api/tracks/v1/tracks/c': (_) => _summary('c'),
+    });
+    final sync = engine();
+    final queue = [_stopped('a'), _stopped('b'), _stopped('c')];
+    await sync.run(AretApi(api.dio()).tracks, queue);
+    expect(api.requests.map(path), [
+      'POST /api/tracks/v1/tracks/a/points',
+      'PATCH /api/tracks/v1/tracks/b',
+      'POST /api/tracks/v1/tracks/c/points',
+      'PATCH /api/tracks/v1/tracks/c',
+    ], reason: 'not a failure: the next one goes on');
+    expect(sync.retryAt, isNull);
+    for (final id in ['a', 'b']) {
+      expect(sync.gone(id), isTrue);
+      expect(sync.statusOf(id, points: 600, completed: true), (
+        pending: 0,
+        synced: true,
+        error: null,
+      ));
+    }
+    expect(prefs.containsKey(TrackSync.titleKey('b')), isFalse);
+    // Never sent again
+    api.requests.clear();
+    await sync.run(AretApi(api.dio()).tracks, queue);
+    expect(api.requests, isEmpty);
+  });
+
   test('a plan is kept by an id from its points', () {
     const plan = [
       [10.30001, 44.00001],

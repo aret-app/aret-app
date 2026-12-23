@@ -4,6 +4,7 @@ library;
 
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
@@ -96,6 +97,25 @@ class Tracks extends Notifier<TracksState> {
     );
     state = state.copyWith(items: [for (final t in state.items) t.id == renamed.id ? renamed : t]);
   }
+
+  /// Deletes track [id] from the account (404: it is not there, nothing to do) and from the list.
+  /// Throws when the server refuses or can't be reached.
+  Future<void> delete(String id) async {
+    try {
+      await _api.tracks.deleteTrack(id: id);
+    } on DioException catch (error) {
+      if (error.response?.statusCode != 404) rethrow;
+    }
+    drop(id);
+  }
+
+  /// Takes track [id] off the list (deleted, or its deletion waiting for signal).
+  void drop(String id) => state = state.copyWith(
+    items: [
+      for (final t in state.items)
+        if (t.id.toLowerCase() != id.toLowerCase()) t,
+    ],
+  );
 }
 
 /// One track on the account with all its points.

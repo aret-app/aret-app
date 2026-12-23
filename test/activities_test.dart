@@ -1,6 +1,8 @@
 // Attività: one dated list of the hikes on this phone and on the account, and one hike's numbers.
 // Synthetic hikes only, never real personal tracks.
 
+import 'dart:io';
+
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/explore.dart';
@@ -12,6 +14,7 @@ import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/tracks/repeat.dart';
 import 'package:aret/features/tracks/tracks.dart';
 import 'package:aret/features/tracks/tracks_screen.dart';
+import 'package:dio/dio.dart' show RequestOptions;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -122,6 +125,8 @@ void main() {
           return local;
         case 'points':
           return (points ?? _withBreak).skip((call.arguments as Map)['from'] as int).toList();
+        case 'delete':
+          local = [...local]..removeWhere((r) => r['id'] == call.arguments);
       }
       return null;
     });
@@ -302,26 +307,221 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('swipe reveals local deletion only, with scope, cancel and confirm', (tester) async {
-    final calls = recorder(local: [_local('a', 'Local hike', _t0)]);
-    await pump(tester, const TracksScreen(), remote: [summary('c', 'Remote hike', '07-01')]);
-    Future<void> swipe(String name) async {
-      await tester.drag(find.text(name), const Offset(-140, 0));
+  group('deleting', () {
+    Future<void> swipe(WidgetTester tester, String name, {double by = 140}) async {
+      await tester.drag(find.text(name), Offset(-by, 0));
       await tester.pumpAndSettle();
     }
 
-    await swipe('Remote hike');
-    expect(find.text('Delete'), findsNothing);
-    for (final choice in ['Cancel', 'Delete']) {
-      await swipe('Local hike');
-      expect(calls.where((c) => c.method == 'delete'), isEmpty);
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('Any account copy will remain'), findsOneWidget);
-      await tester.tap(find.text(choice));
+    /// The account's answer, then the frames after it.
+    Future<void> settle(WidgetTester tester) async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
     }
-    expect(calls.where((c) => c.method == 'delete').single.arguments, 'a');
+
+    Iterable<MethodCall> deletes(List<MethodCall> calls) =>
+        calls.where((c) => c.method == 'delete');
+    String path(RequestOptions request) => '${request.method} ${request.uri.path}';
+    Canned gone(RequestOptions _) => (status: 204, body: '');
+
+    testWidgets('only on this phone: a swipe and a confirmation, then from the phone alone', (
+      tester,
+    ) async {
+      final calls = recorder(local: [_local('a', 'Local hike', _t0)]);
+      final api = FakeApi({});
+      await pump(
+        tester,
+        const TracksScreen(),
+        api: api,
+        saved: {'recording.sync': false, 'recording.title.a': 'Renamed'},
+      );
+      // A short drag is not a swipe; a swipe only shows the button
+      await swipe(tester, 'Local hike', by: 30);
+      expect(find.text('Delete'), findsNothing);
+      for (final choice in ['Cancel', 'Delete']) {
+        await swipe(tester, 'Local hike');
+        expect(deletes(calls), isEmpty);
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete “Local hike” from this iPhone?'), findsOneWidget);
+        expect(find.text('This cannot be undone.'), findsOneWidget);
+        await tester.tap(find.text(choice));
+        await settle(tester);
+      }
+      expect(deletes(calls).single.arguments, 'a');
+      expect(api.requests, isEmpty, reason: 'never on the account');
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys(), {'recording.sync'}, reason: 'its name waiting for the account too');
+      expect(find.text('Local hike'), findsNothing);
+    });
+
+    testWidgets('synced: from the account first, then from this phone', (tester) async {
+      final calls = recorder(local: [_local(phoneId, 'Synced hike', _t0)]);
+      final api = FakeApi({
+        '/api/tracks/v1/tracks/$phoneId': (request) {
+          expect(deletes(calls), isEmpty, reason: 'the account first');
+          return gone(request);
+        },
+      });
+      await pump(
+        tester,
+        const TracksScreen(),
+        api: api,
+        remote: [summary(serverId, 'Synced hike', '12-10')],
+        saved: {
+          'recording.sync': true,
+          'recording.uploaded.$phoneId': 4,
+          'recording.closed.$phoneId': true,
+        },
+      );
+      await swipe(tester, 'Synced hike');
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Delete “Synced hike” from this iPhone and from your account?'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(api.requests.map(path), ['DELETE /api/tracks/v1/tracks/$phoneId']);
+      expect(deletes(calls).single.arguments, phoneId);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getKeys(), {'recording.sync'});
+      expect(find.text('Synced hike'), findsNothing);
+    });
+
+    testWidgets('synced, no signal: gone from the phone now, from the account when it can', (
+      tester,
+    ) async {
+      final calls = recorder(local: [_local(phoneId, 'Synced hike', _t0)]);
+      final api = FakeApi({
+        '/api/tracks/v1/tracks/$phoneId': (_) => throw const SocketException('no signal'),
+      });
+      await pump(
+        tester,
+        const TracksScreen(),
+        api: api,
+        remote: [summary(serverId, 'Synced hike', '12-10')],
+        // Sync since turned off: the deletion goes anyway, the hiker asked for it
+        saved: {'recording.sync': false, 'recording.uploaded.$phoneId': 4},
+      );
+      await swipe(tester, 'Synced hike');
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await settle(tester);
+      expect(deletes(calls).single.arguments, phoneId);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('recording.deletes'), [phoneId]);
+      expect(prefs.containsKey('recording.uploaded.$phoneId'), isFalse);
+      expect(find.text('Synced hike'), findsNothing);
+      expect(find.byType(SnackBar), findsNothing, reason: 'silent, like the rest of sync');
+      // The account's list again, still with it: not shown
+      ProviderScope.containerOf(tester.element(find.byType(TracksScreen)))
+          .invalidate(tracksProvider);
+      await tester.pumpAndSettle();
+      expect(find.text('Synced hike'), findsNothing);
+      expect(
+        api.requests.map(path),
+        everyElement('DELETE /api/tracks/v1/tracks/$phoneId'),
+        reason: 'tried again by the sync, nothing uploaded',
+      );
+    });
+
+    testWidgets('only on the account: deleted there; a failure is shown and nothing goes', (
+      tester,
+    ) async {
+      var answers = 0;
+      final api = FakeApi({
+        '/api/tracks/v1/tracks/c': (request) => answers++ == 0
+            ? (
+                status: 503,
+                body: {'title': 'Unavailable', 'status': 503, 'detail': 'down for a moment'},
+              )
+            : gone(request),
+      });
+      await pump(
+        tester,
+        const TracksScreen(),
+        canRecord: false,
+        api: api,
+        remote: [summary('c', 'Remote hike', '07-01')],
+      );
+      for (final shown in [true, false]) {
+        await swipe(tester, 'Remote hike');
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        expect(find.text('Delete “Remote hike” from your account?'), findsOneWidget);
+        await tester.tap(find.text('Delete'));
+        await settle(tester);
+        expect(find.text('down for a moment'), shown ? findsOneWidget : findsNothing);
+        expect(find.text('Remote hike'), shown ? findsOneWidget : findsNothing);
+        // The message's time
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+      }
+      expect(api.requests.map(path), List.filled(2, 'DELETE /api/tracks/v1/tracks/c'));
+    });
+
+    testWidgets('the running recording can\'t be deleted', (tester) async {
+      recorder(status: {'recording': true, 'points': 4, 'id': 'd', 'title': 'Hike now'});
+      await pump(tester, const TracksScreen());
+      await swipe(tester, 'Hike now');
+      expect(find.text('Delete'), findsNothing);
+      await pump(tester, const SingleChildScrollView(child: _panel));
+      expect(find.text('Hike now'), findsOneWidget);
+      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Elimina attività'), findsNothing);
+    });
+
+    testWidgets('from the detail: a button for screen readers, then back to the list', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      final api = FakeApi({'/api/tracks/v1/tracks/d': gone});
+      final router = GoRouter(
+        initialLocation: '/tracks/d',
+        routes: [
+          GoRoute(
+            path: '/tracks',
+            builder: (_, _) => const Text('All hikes'),
+            routes: [
+              GoRoute(
+                path: ':id',
+                builder: (_, _) => const Scaffold(body: SingleChildScrollView(child: _panel)),
+              ),
+            ],
+          ),
+        ],
+      );
+      await pump(
+        tester,
+        const SizedBox(),
+        canRecord: false,
+        api: api,
+        router: router,
+        overrides: [
+          trackDetailProvider.overrideWith(
+            (ref, id) async => _detail(summary('d', 'Pania', '12-10')),
+          ),
+        ],
+      );
+      final button = find.widgetWithText(FilledButton, 'Delete');
+      await tester.ensureVisible(button);
+      expect(
+        tester.getSemantics(button),
+        isSemantics(label: 'Delete', isButton: true, hasTapAction: true, isEnabled: true),
+      );
+      expect(find.text('Rename'), findsNothing, reason: 'Rename stays in the menu, apart');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.text('Delete “Pania” from your account?'), findsOneWidget);
+      await tester.tap(find.text('Delete').last);
+      await settle(tester);
+      expect(api.requests.single.method, 'DELETE');
+      expect(find.text('All hikes'), findsOneWidget);
+      semantics.dispose();
+    });
   });
 
   testWidgets('no hikes: a hint to Record or Start', (tester) async {
@@ -391,7 +591,7 @@ void main() {
     expect(find.text('1 · 5 min'), findsOneWidget);
     expect(find.text('6.0 km/h'), findsOneWidget);
     expect(find.text('Resume'), findsNothing);
-    expect(find.text('Delete'), findsNothing);
+    expect(find.text('Delete'), findsOneWidget, reason: 'from the account');
   });
 
   test('a hike started from the map is titled with its day', () {
