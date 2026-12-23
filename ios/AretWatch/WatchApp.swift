@@ -79,7 +79,7 @@ private struct Tile: ButtonStyle {
   var background = surface
   var ink = Color.white
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.72)
+    configuration.label.font(.caption.bold()).lineLimit(1).minimumScaleFactor(0.72)
       .multilineTextAlignment(.center)
       .foregroundStyle(ink).padding(.horizontal, 5).padding(.vertical, 3)
       .frame(maxWidth: .infinity, minHeight: 36)
@@ -102,6 +102,8 @@ private struct Dashboard: View {
   @Environment(\.isLuminanceReduced) private var dimmed
   @Environment(\.scenePhase) private var phase
   private func t(_ en: String, _ it: String) -> String { model.text(en, it) }
+  @ScaledMetric(relativeTo: .caption2) private var small: CGFloat = 10
+  @ScaledMetric(relativeTo: .footnote) private var normal: CGFloat = 13
   private var active: Bool { model.current != nil }
   private var position: Geo? {
     if let peer = model.peer {
@@ -123,101 +125,129 @@ private struct Dashboard: View {
     let seconds = Int(state.seconds(at: model.connected ? date : model.peer?.sent ?? date))
     return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
   }
+  private var heading: String {
+    if atlas.search { return t("Routes", "Percorsi") }
+    if atlas.editing { return t("Plan", "Crea percorso") }
+    if atlas.data { return t("Activity", "Attività") }
+    if atlas.credits { return t("Sources", "Fonti") }
+    if !active && atlas.selection != nil { return t("Route", "Percorso") }
+    return "ARET"
+  }
   var body: some View {
-    VStack(spacing: 2) {
-      Group {
-        if let summary = model.summary {
-          result(summary)
-        } else if atlas.credits {
-          sources
-        } else if atlas.search {
-          search
-        } else if atlas.details, let trail = atlas.selection {
-          detail(trail)
-        } else if atlas.data, let state = model.current {
-          ScrollView {
+    GeometryReader { space in
+      let width = space.size.width
+      let height = space.size.height
+      VStack(spacing: 2) {
+        HStack {
+          if let state = model.current, !atlas.data {
             TimelineView(.periodic(from: .now, by: model.paused || dimmed ? 60 : 1)) { tick in
-              metrics(state, now: tick.date, live: true)
+              Text((model.peer == nil ? "● " : "⌚︎ ") + duration(state, tick.date)).monospacedDigit()
+                .foregroundStyle(accent)
             }
-            Button(t("Map", "Mappa")) { atlas.data = false }.buttonStyle(Tile())
-          }.simultaneousGesture(
-            DragGesture(minimumDistance: 18).onEnded { v in
-              if v.translation.width > abs(v.translation.height) { atlas.data = false }
-            })
-        } else {
-          map
-        }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
-      footer
-    }
-    .background(Color.black.ignoresSafeArea()).tint(accent)
-    .environment(\.locale, Locale(identifier: model.italian ? "it" : "en"))
-    .onAppear {
-      model.visible(phase == .active)
-      if active { atlas.session(model.current) }
-      locate()
-      atlas.refresh(force: true)
-    }
-    .onChange(of: phase) { _, value in
-      model.visible(value == .active)
-      if value == .active {
+          } else if atlas.data {
+            Button("‹ " + heading) { atlas.data = false }.buttonStyle(.plain).accessibilityLabel(
+              t("Back to map", "Torna alla mappa"))
+          } else {
+            Text(heading)
+          }
+          Spacer(minLength: 0)
+        }.font(.system(size: normal, weight: .bold)).lineLimit(1).minimumScaleFactor(0.65)
+          .padding(.leading, width * 0.095).padding(.trailing, width * 0.36)
+          .frame(height: height * 0.148, alignment: .bottomLeading).padding(.bottom, 1)
+        Group {
+          if let summary = model.summary {
+            result(summary)
+          } else if atlas.credits {
+            sources
+          } else if atlas.search {
+            search
+          } else if atlas.details, let trail = atlas.selection {
+            detail(trail)
+          } else if atlas.data, let state = model.current {
+            ScrollView {
+              TimelineView(.periodic(from: .now, by: model.paused || dimmed ? 60 : 1)) { tick in
+                metrics(state, now: tick.date, live: true).padding(.horizontal, 7).padding(
+                  .top, max(0, (height - 200) * 0.22))
+              }
+            }.simultaneousGesture(
+              DragGesture(minimumDistance: 18).onEnded { v in
+                if v.translation.width > abs(v.translation.height) { atlas.data = false }
+              })
+          } else {
+            map
+          }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+        footer.padding(.horizontal, width * 0.035)
+      }.padding(.bottom, height * 0.052).frame(width: width, height: height)
+    }.ignoresSafeArea(.container, edges: .vertical)
+      .background(Color.black.ignoresSafeArea()).tint(accent)
+      .environment(\.locale, Locale(identifier: model.italian ? "it" : "en"))
+      .onAppear {
+        model.visible(phase == .active)
+        if active { atlas.session(model.current) }
         locate()
         atlas.refresh(force: true)
       }
-    }
-    .onChange(of: model.current?.id) { _, _ in
-      atlas.session(model.current)
-      locate()
-    }
-    .onChange(of: model.connected) { _, connected in if connected { atlas.refresh(force: true) } }
-    .onChange(of: model.position?.timestamp) { _, _ in locate() }
-    .onChange(of: model.peer?.revision) { _, _ in locate() }
-    .onChange(of: Companion.shared.scope) { _, _ in
-      atlas.account()
-      atlas.refresh(force: true)
-    }
-    .onReceive(model.$incoming) { trail in
-      guard let trail, model.current == nil || model.current?.trailID == trail.id else { return }
-      atlas.account()
-      atlas.pick(trail, send: false)
-      if active {
+      .onChange(of: phase) { _, value in
+        model.visible(value == .active)
+        if value == .active {
+          locate()
+          atlas.refresh(force: true)
+        }
+      }
+      .onChange(of: model.current?.id) { _, _ in
         atlas.session(model.current)
         locate()
       }
-    }
-    .alert(
-      t(
-        "Send unassigned hikes to the current iPhone account?",
-        "Inviare le escursioni senza account all’account iPhone attuale?"),
-      isPresented: $sheet.assign
-    ) {
-      Button(t("Send", "Invia")) { model.assignPending() }
-      Button(t("Cancel", "Annulla"), role: .cancel) {}
-    }
-    .sheet(isPresented: $sheet.emergency) { Emergency(model: model) }
-    .alert(t("End hike?", "Termina escursione?"), isPresented: $sheet.confirm) {
-      Button(t("Finish", "Termina")) { model.finish() }
-      Button(t("Cancel", "Annulla"), role: .cancel) {}
-    } message: {
-      if model.current?.count == 0 {
-        Text(t("No GPS track will be saved.", "Non verrà salvata una traccia GPS."))
+      .onChange(of: model.connected) { _, connected in if connected { atlas.refresh(force: true) } }
+      .onChange(of: model.position?.timestamp) { _, _ in locate() }
+      .onChange(of: model.peer?.revision) { _, _ in locate() }
+      .onChange(of: Companion.shared.scope) { _, _ in
+        atlas.account()
+        atlas.refresh(force: true)
       }
-    }
-    .alert(
-      "ARET",
-      isPresented: Binding(
-        get: { model.notice != nil || atlas.message != nil },
-        set: {
-          if !$0 {
-            model.notice = nil
-            atlas.message = nil
-          }
-        })
-    ) {
-      Button("OK", role: .cancel) {}
-    } message: {
-      Text(model.notice ?? atlas.message ?? "")
-    }
+      .onReceive(model.$incoming) { trail in
+        guard let trail, model.current == nil || model.current?.trailID == trail.id else { return }
+        atlas.account()
+        atlas.pick(trail, send: false)
+        if active {
+          atlas.session(model.current)
+          locate()
+        }
+      }
+      .alert(
+        t(
+          "Send unassigned hikes to the current iPhone account?",
+          "Inviare le escursioni senza account all’account iPhone attuale?"),
+        isPresented: $sheet.assign
+      ) {
+        Button(t("Send", "Invia")) { model.assignPending() }
+        Button(t("Cancel", "Annulla"), role: .cancel) {}
+      }
+      .sheet(isPresented: $sheet.emergency) { Emergency(model: model) }
+      .alert(t("End hike?", "Termina escursione?"), isPresented: $sheet.confirm) {
+        Button(t("Finish", "Termina")) { model.finish() }
+        Button(t("Cancel", "Annulla"), role: .cancel) {}
+      } message: {
+        if model.current?.count == 0 {
+          Text(t("No GPS track will be saved.", "Non verrà salvata una traccia GPS."))
+        }
+      }
+      .alert(
+        "ARET",
+        isPresented: Binding(
+          get: { model.notice != nil || atlas.message != nil },
+          set: {
+            if !$0 {
+              model.notice = nil
+              atlas.message = nil
+            }
+          })
+      ) {
+        Button("OK", role: .cancel) {}
+      } message: {
+        Text(model.notice ?? atlas.message ?? "")
+      }
   }
   private var footer: some View {
     HStack(spacing: 4) {
@@ -244,7 +274,11 @@ private struct Dashboard: View {
             .buttonStyle(Tile()).disabled(model.busy)
         }
       } else if atlas.search {
-        Button(t("Create route", "Crea percorso")) { edit([]) }.buttonStyle(Tile())
+        Button {
+          edit([])
+        } label: {
+          Label(t("Plan", "Crea"), systemImage: "plus")
+        }.buttonStyle(Tile()).accessibilityLabel(t("Create route", "Crea percorso"))
       } else if atlas.editing {
         Button(t("Calculate", "Calcola")) { atlas.lookup("plan", italian: model.italian) }
           .buttonStyle(Tile(background: accent, ink: .black)).disabled(
@@ -273,7 +307,8 @@ private struct Dashboard: View {
     atlas.following = false
   }
   private func chip(_ value: String) -> some View {
-    Text(value).font(.caption2.bold()).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 5)
+    Text(value).font(.system(size: small, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.7)
+      .padding(.horizontal, 5)
       .padding(.vertical, 3).background(Color.black.opacity(0.83), in: Capsule())
   }
   private func control(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View
@@ -327,7 +362,7 @@ private struct Dashboard: View {
             }
             let p = Geo.project(
               atlas.center.x + (location.x - geo.size.width / 2) / atlas.pixels,
-              atlas.center.y + (location.y - geo.size.height / 2) / atlas.pixels)
+              atlas.center.y + (location.y - anchorY(geo.size.height)) / atlas.pixels)
             if atlas.editing {
               if atlas.points.count < 8 { atlas.points.append(p) }
             } else {
@@ -345,10 +380,6 @@ private struct Dashboard: View {
           HStack(alignment: .top, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
               if let state = model.current {
-                TimelineView(.periodic(from: .now, by: model.paused || dimmed ? 60 : 1)) { tick in
-                  chip((model.peer == nil ? "● " : "iPhone ") + duration(state, tick.date))
-                    .foregroundStyle(accent)
-                }
                 if model.peer != nil && !model.connected {
                   chip(t("Last iPhone update", "Ultimo dato iPhone")).foregroundStyle(.yellow)
                 } else if atlas.guide?.off == true {
@@ -365,7 +396,7 @@ private struct Dashboard: View {
                 }
               } else if atlas.editing {
                 chip("\(atlas.points.count)/8 · " + t("Tap map", "Tocca la mappa"))
-              } else {
+              } else if atlas.selection == nil {
                 chip(
                   position == nil
                     ? (model.deniedGPS
@@ -373,7 +404,10 @@ private struct Dashboard: View {
                     : "↑ N · GPS")
               }
               if !atlas.coverage {
-                chip(t("Map unavailable", "Mappa assente")).foregroundStyle(.yellow)
+                Text(t("Map unavailable", "Mappa assente")).font(
+                  .system(size: small, weight: .semibold)
+                ).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(.yellow).padding(
+                  .horizontal, 4)
               }
             }.allowsHitTesting(false)
             Spacer(minLength: 0)
@@ -395,17 +429,19 @@ private struct Dashboard: View {
             Button {
               atlas.credits = true
             } label: {
-              Text("© OpenMapTiles © OpenStreetMap ⓘ").font(.system(.caption2)).minimumScaleFactor(
-                0.6
-              )
-              .lineLimit(1)
+              Text("© OpenMapTiles\n© OpenStreetMap ⓘ").font(.system(size: small * 0.85))
+                .minimumScaleFactor(0.7)
+                .lineLimit(2).multilineTextAlignment(.leading).fixedSize(
+                  horizontal: false, vertical: true)
             }.buttonStyle(.plain).accessibilityLabel(
               t("Map sources and downloads", "Fonti e download"))
             Spacer(minLength: 0)
-            Text("↑N \(Int(32*atlas.center.circumference/atlas.pixels)) m").font(.caption2)
-              .minimumScaleFactor(0.6).lineLimit(1).overlay(alignment: .top) {
-                Rectangle().frame(width: 32, height: 1)
-              }
+            Text("↑N \(Int(32*atlas.center.circumference/atlas.pixels)) m").font(
+              .system(size: small)
+            )
+            .minimumScaleFactor(0.6).lineLimit(1).overlay(alignment: .top) {
+              Rectangle().frame(width: 32, height: 1)
+            }
           }.padding(2).background(.black.opacity(0.8))
         }.padding(2)
         HStack {
@@ -437,11 +473,15 @@ private struct Dashboard: View {
               locate()
               atlas.refresh(force: true)
             }
-          }.frame(width: 38).padding(.bottom, 19)
+          }.frame(width: 38).padding(.bottom, 25)
         }
         if atlas.busy || model.busy { ProgressView().allowsHitTesting(false) }
       }.clipShape(RoundedRectangle(cornerRadius: 12))
     }
+  }
+  private func anchorY(_ height: CGFloat) -> CGFloat {
+    // Reserve room for the preview. Use the same origin for taps and tiles.
+    height * (atlas.selection != nil && !active ? 0.34 : 0.48)
   }
   private var canvas: some View {
     Canvas { ctx, size in
@@ -450,7 +490,7 @@ private struct Dashboard: View {
       func xy(_ p: Geo) -> CGPoint {
         CGPoint(
           x: size.width / 2 + CGFloat((p.x - center.x) * scale),
-          y: size.height / 2 + CGFloat((p.y - center.y) * scale))
+          y: anchorY(size.height) + CGFloat((p.y - center.y) * scale))
       }
       ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(surface))
       for (key, image) in atlas.images {
@@ -501,16 +541,23 @@ private struct Dashboard: View {
   }
   private func row(_ trail: Trail, compact: Bool = false) -> some View {
     VStack(alignment: .leading, spacing: 1) {
-      Text(trail.title).font(.footnote.bold()).lineLimit(2)
+      let suffix = trail.area.map { " from " + $0 } ?? ""
+      let name =
+        !suffix.isEmpty && trail.title.hasSuffix(suffix)
+        ? String(trail.title.dropLast(suffix.count)) : trail.title
+      Text(name).font(.system(size: normal, weight: .bold)).lineLimit(compact ? 1 : nil)
+        .minimumScaleFactor(0.75)
       if !compact, let area = trail.area, !area.isEmpty {
         Text(area).font(.caption2).foregroundStyle(.secondary)
       }
       let info = [
         trail.length.map { String(format: "%.1f km", $0 / 1000) },
-        trail.ascent.map { "↑\(Int($0)) m" }, trail.grade,
+        trail.ascent.map { "↑\(Int($0)) m" }, trail.grade == "unknown" ? nil : trail.grade,
         trail.minutes.map { "\($0/60)h \($0%60)" },
       ].compactMap { $0 }.joined(separator: " · ")
-      if !info.isEmpty { Text(info).font(.caption2).minimumScaleFactor(0.7) }
+      if !info.isEmpty {
+        Text(info).font(.system(size: small)).lineLimit(compact ? 1 : 2).minimumScaleFactor(0.7)
+      }
     }.frame(maxWidth: .infinity, alignment: .leading).padding(5).background(
       surface, in: RoundedRectangle(cornerRadius: 10))
   }
@@ -526,9 +573,11 @@ private struct Dashboard: View {
           Image(systemName: "xmark")
         }.frame(width: 36).accessibilityLabel(t("Close", "Chiudi"))
       }
-      Button(atlas.input.isEmpty ? t("Nearby", "Vicino a te") : t("Search", "Cerca")) {
+      Button(atlas.input.isEmpty ? t("NEARBY", "VICINO A TE") : t("Search", "Cerca")) {
         atlas.lookup(atlas.input.isEmpty ? "near" : "places", italian: model.italian)
       }
+      .buttonStyle(.plain).font(.system(size: small, weight: .bold)).foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, alignment: .leading)
       if atlas.busy { ProgressView() }
       ForEach(atlas.rows) { r in
         Button {
@@ -539,7 +588,7 @@ private struct Dashboard: View {
               italian: model.italian)
           }
         } label: {
-          row(r)
+          row(r, compact: r.length != nil)
         }.buttonStyle(.plain).disabled(r.complete == false)
       }
       if !atlas.saved.isEmpty { Text(t("On Watch", "Sul Watch")).font(.caption2) }
@@ -547,7 +596,7 @@ private struct Dashboard: View {
         Button {
           atlas.pick(r, send: true)
         } label: {
-          row(r)
+          row(r, compact: r.length != nil)
         }.buttonStyle(.plain)
       }
     }
@@ -629,14 +678,15 @@ private struct Dashboard: View {
     }
     return VStack(spacing: 2) {
       Text(String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
-        .font(.system(.title2, design: .default, weight: .bold)).monospacedDigit().lineLimit(1)
+        .font(.system(size: normal * 1.72, weight: .bold)).monospacedDigit().lineLimit(1)
         .minimumScaleFactor(0.6)
-      Text(t("ACTIVE TIME", "TEMPO ATTIVO")).font(.caption2.bold()).foregroundStyle(.secondary)
+      Text(t("ACTIVE TIME", "TEMPO ATTIVO")).font(.system(size: small * 0.83, weight: .bold))
+        .foregroundStyle(.secondary)
       Divider()
       LazyVGrid(
         columns: Array(
           repeating: GridItem(.flexible(), alignment: .leading),
-          count: type.isAccessibilitySize ? 1 : 2), spacing: 5
+          count: type.isAccessibilitySize ? 1 : 2), spacing: 3
       ) {
         metric(
           t("Distance", "Distanza"),
@@ -661,9 +711,11 @@ private struct Dashboard: View {
   }
   private func metric(_ label: String, _ value: String, _ color: Color = .white) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(value).font(.body.bold()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(
+      Text(value).font(.system(size: normal * 1.12, weight: .bold)).lineLimit(1).minimumScaleFactor(
+        0.65
+      ).foregroundStyle(
         color)
-      Text(label).font(.caption2).foregroundStyle(.secondary)
+      Text(label).font(.system(size: small)).foregroundStyle(.secondary)
     }.accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityValue(value)
   }
 }
@@ -680,9 +732,9 @@ private struct Emergency: View {
   private func t(_ en: String, _ it: String) -> String { model.text(en, it) }
   var body: some View {
     ScrollView {
-      VStack(spacing: 5) {
-        Label("SOS", systemImage: "phone").font(.title2.bold()).foregroundStyle(alertRed)
-        Text(t("Request help", "Richiedi soccorso")).font(.footnote.bold())
+      VStack(spacing: 2) {
+        Label("SOS", systemImage: "phone").font(.headline.bold()).foregroundStyle(alertRed)
+          .accessibilityLabel(t("Request help", "Richiedi soccorso"))
         TimelineView(.periodic(from: .now, by: 5)) { tick in
           VStack {
             if let point = model.position, !model.deniedGPS,
@@ -701,7 +753,7 @@ private struct Emergency: View {
             } else {
               Text(t("GPS unavailable", "GPS non disponibile"))
             }
-          }.font(.footnote).padding(6).frame(maxWidth: .infinity).background(
+          }.font(.caption2).padding(3).frame(maxWidth: .infinity).background(
             surface, in: RoundedRectangle(cornerRadius: 12))
         }
         Button {
@@ -710,6 +762,8 @@ private struct Emergency: View {
           Label(t("Call 112", "Chiama 112"), systemImage: "phone")
         }
         .buttonStyle(Tile(background: danger))
+        Button(t("Cancel", "Annulla")) { dismiss() }.buttonStyle(.plain).font(.footnote.bold())
+          .frame(minHeight: 32)
         if sheet.unavailable {
           Text(t("Cannot open Phone", "Telefono non disponibile")).foregroundStyle(.yellow)
         }
@@ -719,14 +773,15 @@ private struct Emergency: View {
             "Per SOS Apple tieni premuto il tasto laterale. Serve una connessione. ARET non invia le coordinate."
           )
         ).font(.caption2)
-        Button(t("Cancel", "Annulla")) { dismiss() }.buttonStyle(Tile())
+
       }
     }
+    .background(Color.black.ignoresSafeArea())
     .onAppear { model.emergency(true) }
     .onDisappear { model.emergency(false) }
     .alert(t("Call 112?", "Chiamare il 112?"), isPresented: $sheet.confirming) {
       Button(t("Confirm call", "Conferma chiamata"), role: .destructive) {
-        #if targetEnvironment(simulator) || DEBUG
+        #if targetEnvironment(simulator) || DEBUG || PROFILE
           sheet.unavailable = true
         #else
           if let url = URL(string: "tel:112") { openURL(url) }

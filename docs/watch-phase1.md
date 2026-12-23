@@ -71,3 +71,9 @@ Also run the Flutter checks in AGENTS.md and the production Wasm build. Host che
 ### Local verification limits
 
 Host Swift checks cover projection, return legs, off-route hysteresis, invalid geometry, stale commands, account mismatch and terminal replay. Flutter widget tests cover state preservation, large type, control confirmation, cancellation and disconnection. These checks do not exercise actual HealthKit authorization, WC transport, tile rendering, paired installation or power use. The original generic start alert discarded the underlying error. A screenshot cannot identify the original exception. Reproduce with the new stage, error domain and code before assigning a root cause.
+
+### Map First review evidence
+
+Xcode built the integrated unsigned Release Runner with Watch/AretWatch.app embedded. The isolated Watch target also built for Debug simulator and Release device. The Series 12 (46 mm) and SE 3 (40 mm) watchOS 27 simulators ran the normal Debug home with a simulated location. A separate local Debug harness supplied states 02–08 with fixture geometry and test readings for visual comparison only. The harness is excluded from the app. At default type size the revised data page shows all four values above the controls on both sizes. Search results and longer emergency instructions scroll. The missing-map notice leaves the position visible.
+
+Both test watches were unpaired. The captures deliberately show missing basemap coverage. They do not verify authenticated snapshots, search or routing responses, live transport, automatic launch, HealthKit collection, or accessibility interaction. Repeat the paired checklist above before release. No emergency call was made.

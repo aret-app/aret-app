@@ -230,7 +230,7 @@ struct Square: Hashable {
     {
       following = false
       center = Geo.project((a + b) / 2, (c + d) / 2)
-      zoom = min(16, max(9, log2(0.52 / max(0.000001, b - a, d - c))))
+      zoom = min(16, max(9, log2(0.34 / max(0.000001, b - a, d - c))))
       refresh()
     }
   }
