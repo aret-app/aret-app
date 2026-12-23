@@ -92,6 +92,11 @@ first build, and give Colima 3 GB (`colima stop && colima start --memory 3`; the
 
 See [free GPS recording](docs/free-recording-ios.md) for permissions, local storage and the device test.
 
+## Apple Watch
+
+[AretWatch setup and device checks](docs/watch-phase1.md) cover the native watchOS 11+
+companion, ARET map snapshots, route planning, independent recording, HealthKit and live controls.
+
 ## Android testers
 Android APKs are built on GitHub, never on a laptop: **Actions → android-apk → Run workflow**, then
 `gh run download <run id> -n aret-apk` and send the `aret-<n>.apk` file. The tester allows "install unknown
@@ -165,10 +170,10 @@ config/                     dev and prod build settings
   - **tracks** (signed in): your hikes on Aret's server, newest first with *Load more*; a track on the
     map with its direction dots and steepness chart.
   - **free GPS recording on iPhone**: start on the map without a route, save on the phone and export
-    GPX from Activities. Local recordings are separate from server tracks and are not synced.
+    GPX from Activities. Account sync requires consent.
 - **Next:** everything the backend's test console did is here, so the console can go (aret-backend#46).
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
-  killed; offline map regions; the Apple Watch with flutter-watchos.
+  killed; offline map regions.
 
 ## Contributing
 Sign off every commit (`git commit -s`, DCO). Branch and pull request for every change.

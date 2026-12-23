@@ -30,6 +30,10 @@ import 'track_sync.dart';
 part 'finish_recording.dart';
 
 String _errorMessage(BuildContext context, String? code) => switch (code) {
+  'busy' => context.words(
+    'A recording is already active. Check your Watch.',
+    'Registrazione già attiva. Controlla il Watch.',
+  ),
   'permission' => context.words(
     'Allow location for ARET in Settings to record a route.',
     'Consenti l’accesso alla posizione per ARET in Impostazioni per registrare.',

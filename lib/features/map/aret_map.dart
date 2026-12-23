@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -279,6 +280,20 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     final style = (await rootBundle.loadString(mapStyle)).replaceAll('{api}', '$_tilePrefix$base');
     if (!mounted) return;
     await map.setStyle(style);
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS) {
+      final payload = jsonDecode(style) as Map;
+      final colors = baseColors(true);
+      for (final layer in payload['layers'] as List) {
+        final patch = colors[layer['id']];
+        if (patch != null) ((layer['paint'] ??= <String, dynamic>{}) as Map).addAll(patch.toJson());
+      }
+      try {
+        await const MethodChannel('app.aret/watch')
+            .invokeMethod<void>('style', jsonEncode(payload));
+      } on MissingPluginException {
+        return;
+      }
+    }
   }
 
   /// Tiles need the login like every API call, but the map loads them itself. On phones it sends

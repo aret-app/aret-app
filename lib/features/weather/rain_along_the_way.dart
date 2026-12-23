@@ -8,6 +8,8 @@ library;
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart' show LatLng;
 import 'package:material_ui/material_ui.dart';
@@ -292,6 +294,35 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     _show(AsyncData(answer), from: from, at: now, local: true);
   }
 
+  Future<void> _shareWarning(RecordingRoute route, RouteRainAnswer? value) async {
+    final packet = <String, Object>{
+      'id': [route.kind, route.ref].join(':'),
+    };
+    if (value != null &&
+        !value.stale &&
+        _complete(value) &&
+        !isDemo(value.data) &&
+        value.alertsChecked) {
+      final storm = value.stormRiskFrom;
+      final moment = storm ?? value.rainLikelyFrom;
+      if (moment != null) {
+        packet.addAll({
+          'storm': storm != null,
+          'arrival': moment.arrival.millisecondsSinceEpoch / 1000,
+          'issued': value.fetchedAt.millisecondsSinceEpoch / 1000,
+          'source': value.data.attribution,
+        });
+      }
+    }
+    try {
+      await const MethodChannel('app.aret/watch').invokeMethod<void>('weather', packet);
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
   void _show(
     AsyncValue<RouteRainAnswer> answer, {
     required int from,
@@ -305,6 +336,12 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     });
     _revision.value++;
     final value = answer.value;
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS && !local) {
+      final route = widget.recordingRoute;
+      if (route != null) {
+        unawaited(_shareWarning(route, value));
+      }
+    }
     widget.onMarks?.call(
       value == null
           ? const []

@@ -73,6 +73,29 @@ void main() {
   List<Map<String, Object?>> pointsOf(RequestOptions request) =>
       (jsonBody(request)['points']! as List).cast<Map<String, Object?>>();
 
+  test('a free Watch hike uses its UUID once, no route or health fields', () async {
+    const id = 'A496BFFA-7711-4FA5-A007-2A4CAFC32B58';
+    fixes[id] = _hike(4);
+    final api = FakeApi({
+      '/api/tracks/v1/tracks/$id/points': (_) => _summary(id),
+      '/api/tracks/v1/tracks/$id': (_) => _summary(id),
+    });
+    final tracks = AretApi(api.dio()).tracks;
+    const queue = [(id: id, title: null, route: null, completed: true)];
+    await consent(false);
+    await engine().run(tracks, queue);
+    expect(api.requests, isEmpty);
+    await prefs.setBool('recording.sync', true);
+    await engine().run(tracks, queue);
+    await engine().run(tracks, queue);
+    expect(api.requests, hasLength(2));
+    final body = jsonBody(api.requests.first);
+    expect(body['route'], isNull);
+    final point = (body['points'] as List).first as Map;
+    expect(point.keys, everyElement(isIn(['lat', 'lon', 'time', 'ele', 'speed'])));
+    expect(jsonBody(api.requests.last)['completed'], isTrue);
+  });
+
   test('batches of at most 500 in order, the first with title and route, then completed', () async {
     fixes['a'] = _hike(1200);
     final api = FakeApi({

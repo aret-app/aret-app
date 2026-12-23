@@ -1,0 +1,3 @@
+"NSHealthShareUsageDescription" = "Mostra battito, energia, passi e campioni di ossigeno disponibili durante l’escursione.";
+"NSHealthUpdateUsageDescription" = "Salva l’allenamento di trekking e la traccia GPS in Salute.";
+"NSLocationWhenInUseUsageDescription" = "Registra percorso e quota e mostra le coordinate quando apri SOS.";

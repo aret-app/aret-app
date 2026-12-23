@@ -1,0 +1,3 @@
+"NSHealthShareUsageDescription" = "Show your heart rate, energy, steps and available oxygen samples during a hike.";
+"NSHealthUpdateUsageDescription" = "Save your hiking workout and GPS route to Health.";
+"NSLocationWhenInUseUsageDescription" = "Record your route and elevation and show coordinates when you open SOS.";

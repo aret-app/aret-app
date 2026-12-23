@@ -185,6 +185,16 @@ Future<void> renameRecording(String id, String title) =>
 /// Permanently removes a local recording after confirmation in the UI.
 Future<void> deleteRecording(String id) => _channel.invokeMethod<void>('delete', id);
 
+/// A committed Watch file makes the local list and consented upload queue dirty.
+final watchImportProvider = NotifierProvider<WatchImports, int>(WatchImports.new);
+
+class WatchImports extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void received() => state++;
+}
+
 /// Controls native recording without owning its lifecycle.
 final recordingProvider = NotifierProvider<FreeRecorder, RecordingState>(FreeRecorder.new);
 
@@ -194,6 +204,10 @@ class FreeRecorder extends Notifier<RecordingState> {
   RecordingState build() {
     if (ref.watch(freeRecordingSupportedProvider)) {
       _channel.setMethodCallHandler((call) async {
+        if (call.method == 'watchImported' && ref.mounted) {
+          ref.invalidate(localRecordingsProvider);
+          ref.read(watchImportProvider.notifier).received();
+        }
         if (call.method == 'changed' && ref.mounted) {
           final wasRecording = state.recording;
           _refresh(call.arguments as Map<Object?, Object?>);

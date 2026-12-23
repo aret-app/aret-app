@@ -260,6 +260,7 @@ class TrackSyncer extends Notifier<int> {
         if (ref.mounted) state++;
       },
     );
+    ref.listen(watchImportProvider, (_, _) => unawaited(sync()));
     ref.listen(syncTracksProvider, (_, sync) {
       if (sync == true) unawaited(this.sync());
     });
