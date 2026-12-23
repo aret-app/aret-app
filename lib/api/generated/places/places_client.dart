@@ -85,7 +85,7 @@ class PlacesClient {
 
   /// `GET /v1/places?q=`.
   ///
-  /// Places by name: typo-, case- and accent-tolerant; exact and prefix matches first; peaks, passes and huts before villages; a comune, province, province code or region among the words ("Monte Croce LU") ranks the places there higher. No water points.
+  /// Places by name: typo-, case- and accent-tolerant; exact and prefix matches first; peaks, passes and huts before villages; a comune, province, province code or region among the words ("Monte Croce LU") ranks the places there higher. With `near=<lon>,<lat>`, among comparable names the nearer places first: the score gains 0.15 / (1 + d / 10 km), d the distance from `near`: at most 0.15, less than an exact name's 1.0 or a typed area's 0.2, so an exact name far away still beats a poorer one nearby. No water points.
   Future<models.PlacesAnswer> searchPlaces({
     Map<String, Object?> extra = const {
       "openapi.servers": [
@@ -111,6 +111,10 @@ class PlacesClient {
 
     /// Results, 1–50 (default 10).
     int? limit,
+
+    /// `longitude,latitude` in Italy, e.g. the map's centre: among comparable names, places nearer
+    /// to it first.
+    String? near,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "GET",
@@ -122,7 +126,11 @@ class PlacesClient {
     final response = await _transport.request<dynamic>(
       "/api/places/v1/places",
       options: _options,
-      queryParameters: <String, Object?>{"q": q, if (limit != null) "limit": limit},
+      queryParameters: <String, Object?>{
+        "q": q,
+        if (limit != null) "limit": limit,
+        if (near != null) "near": near,
+      },
       cancelToken: cancelToken,
     );
     return models.PlacesAnswer.fromJson(response.data as Map<String, Object?>);

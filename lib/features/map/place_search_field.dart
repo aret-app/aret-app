@@ -2,8 +2,10 @@
 library;
 
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
@@ -11,8 +13,16 @@ import '../../app/api_errors.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
+import '../recording/position.dart';
 import '../route/backend_labels.dart';
+import 'aret_map.dart';
 import 'place_icons.dart';
+
+/// [at] as a search's `near` (`longitude,latitude`), so same-named places nearest to it come
+/// first; null when unknown or outside Italy (the API refuses those).
+String? placeSearchNear(LatLng? at) => at == null || !italyBounds.contains(at)
+    ? null
+    : '${at.longitude.toStringAsFixed(5)},${at.latitude.toStringAsFixed(5)}';
 
 /// A search bar with the places found under it; [onSelected] gets the chosen one.
 class PlaceSearchField extends ConsumerStatefulWidget {
@@ -24,6 +34,8 @@ class PlaceSearchField extends ConsumerStatefulWidget {
     this.planner = false,
     this.floating = false,
     this.clearOnSelect = false,
+    this.near,
+    this.maxHeight,
   });
 
   final ValueChanged<PlaceHit> onSelected;
@@ -40,6 +52,14 @@ class PlaceSearchField extends ConsumerStatefulWidget {
 
   /// Empty the field after a choice (e.g. when adding planner points).
   final bool clearOnSelect;
+
+  /// Where the place searched for probably is (the map's centre), or null while the map isn't
+  /// ready: then the hiker's position, if known.
+  final LatLng? Function()? near;
+
+  /// The most height the field and its results may take (the space over the map): the results
+  /// scroll within it. Null: they take their full height.
+  final double? maxHeight;
 
   @override
   ConsumerState<PlaceSearchField> createState() => _PlaceSearchFieldState();
@@ -92,7 +112,15 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
 
   Future<void> _search(String text) async {
     try {
-      final answer = await ref.read(aretApiProvider).places.searchPlaces(q: text, limit: 8);
+      final answer = await ref
+          .read(aretApiProvider)
+          .places
+          .searchPlaces(
+            q: text,
+            // Many places share a name (57 Monte Croce): enough to scroll to the right one
+            limit: 20,
+            near: placeSearchNear(widget.near?.call() ?? ref.read(userPositionProvider)),
+          );
       // Only the answer to what is typed now
       if (!mounted ||
           ((widget.floating || widget.planner) && !_focus.hasFocus) ||
@@ -137,7 +165,35 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
+    final results = Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListView(
+        shrinkWrap: true,
+        physics: widget.maxHeight == null && (widget.floating || widget.planner)
+            ? const NeverScrollableScrollPhysics()
+            : null,
+        padding: EdgeInsets.zero,
+        children: [
+          for (final place in _results)
+            ListTile(
+              leading: Icon(placeIcon(place.kind)),
+              title: Text(
+                placeDisplayName(place.name ?? place.id, place.kind, italian: context.italian),
+              ),
+              subtitle: Text(
+                [
+                  placeKindLabel(place.kind, italian: context.italian),
+                  if (place.ele != null) '${place.ele!.round()} m',
+                  // Tells same-named places apart
+                  ?placeAreaLabel(place.area),
+                ].join(' · '),
+              ),
+              onTap: () => _select(place),
+            ),
+        ],
+      ),
+    );
+    final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -256,40 +312,15 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
               ),
             ),
           ),
-        if (_results.isNotEmpty)
-          Card(
-            clipBehavior: Clip.antiAlias,
-            child: ListView(
-              shrinkWrap: true,
-              physics: widget.floating || widget.planner
-                  ? const NeverScrollableScrollPhysics()
-                  : null,
-              padding: EdgeInsets.zero,
-              children: [
-                for (final place in _results)
-                  ListTile(
-                    leading: Icon(placeIcon(place.kind)),
-                    title: Text(
-                      placeDisplayName(
-                        place.name ?? place.id,
-                        place.kind,
-                        italian: context.italian,
-                      ),
-                    ),
-                    subtitle: Text(
-                      [
-                        placeKindLabel(place.kind, italian: context.italian),
-                        if (place.ele != null) '${place.ele!.round()} m',
-                        // Tells same-named places apart
-                        ?placeAreaLabel(place.area),
-                      ].join(' · '),
-                    ),
-                    onTap: () => _select(place),
-                  ),
-              ],
-            ),
-          ),
+        if (_results.isNotEmpty) widget.maxHeight == null ? results : Flexible(child: results),
       ],
+    );
+    final maxHeight = widget.maxHeight;
+    if (maxHeight == null) return column;
+    // At least the field and two results: in a very short window the map's overlay scrolls instead
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: max(maxHeight, 200)),
+      child: column,
     );
   }
 }
