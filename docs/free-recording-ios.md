@@ -47,3 +47,10 @@ On a **physical iPhone**, use the developer build described in the README:
    ends location updates and Delete removes the local record.
 4. Force-quit during a short run, then reopen. Check that the already saved
    portion remains available and that capture does not restart automatically.
+
+## Paired Apple Watch
+
+The device that started a hike keeps the GPS file. For phone-owned recordings,
+FreeRecording publishes session revisions and handles confirmed companion actions.
+For Watch-owned recordings, Runner displays peer state and imports the final GPS
+file once. See [Watch architecture and pairing tests](watch-phase1.md).

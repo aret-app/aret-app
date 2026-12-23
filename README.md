@@ -95,7 +95,7 @@ See [free GPS recording](docs/free-recording-ios.md) for permissions, local stor
 ## Apple Watch
 
 [AretWatch setup and device checks](docs/watch-phase1.md) cover the native watchOS 11+
-companion, independent recording, HealthKit export and queued transfers to iPhone.
+companion, ARET map snapshots, route planning, independent recording, HealthKit and live controls.
 
 ## Android testers
 Android APKs are built on GitHub, never on a laptop: **Actions → android-apk → Run workflow**, then
@@ -173,7 +173,7 @@ config/                     dev and prod build settings
     GPX from Activities. Account sync requires consent.
 - **Next:** everything the backend's test console did is here, so the console can go (aret-backend#46).
 - **Spikes before relying on them (ADR-0022):** GPS recording in the background that survives the app being
-  killed; offline map regions; the Apple Watch with flutter-watchos.
+  killed; offline map regions.
 
 ## Contributing
 Sign off every commit (`git commit -s`, DCO). Branch and pull request for every change.
