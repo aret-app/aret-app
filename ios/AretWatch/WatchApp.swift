@@ -1,4 +1,5 @@
 import CoreLocation
+import HealthKit
 import SwiftUI
 import WatchConnectivity
 import WatchKit
@@ -11,6 +12,11 @@ final class WatchLifecycle: NSObject, WKApplicationDelegate {
   private var transfers = Set<WKWatchConnectivityRefreshBackgroundTask>()
   private var observation: NSKeyValueObservation?
 
+  func handle(_ workoutConfiguration: HKWorkoutConfiguration) {
+    // A launch request is not permission to start a second recorder.
+    _ = recorder
+    Companion.shared.refresh()
+  }
   func handleActiveWorkoutRecovery() { _ = recorder }
 
   func handle(_ backgroundTasks: Set<WKRefreshBackgroundTask>) {
@@ -73,9 +79,10 @@ private struct Tile: ButtonStyle {
   var background = surface
   var ink = Color.white
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(.headline).multilineTextAlignment(.center)
+    configuration.label.font(.footnote.bold()).lineLimit(2).minimumScaleFactor(0.72)
+      .multilineTextAlignment(.center)
       .foregroundStyle(ink).padding(.horizontal, 5).padding(.vertical, 3)
-      .frame(maxWidth: .infinity, minHeight: 44)
+      .frame(maxWidth: .infinity, minHeight: 36)
       .background(background, in: RoundedRectangle(cornerRadius: 18))
       .overlay(RoundedRectangle(cornerRadius: 18).stroke(ink.opacity(ink == alertRed ? 0.6 : 0.13)))
       .opacity(configuration.isPressed ? 0.65 : 1)
@@ -84,149 +91,474 @@ private struct Tile: ButtonStyle {
 
 private struct Dashboard: View {
   @ObservedObject var model: Workout
+  @StateObject private var atlas = Atlas()
   private final class Presentation: ObservableObject {
     @Published var emergency = false
     @Published var confirm = false
+    @Published var pan: Geo?
   }
   @StateObject private var sheet = Presentation()
   @Environment(\.isLuminanceReduced) private var dimmed
-  @Environment(\.dynamicTypeSize) private var type
+  @Environment(\.scenePhase) private var phase
   private func t(_ en: String, _ it: String) -> String { model.text(en, it) }
-  var body: some View {
-    NavigationStack {
-      VStack(spacing: 4) {
-        ScrollView {
-          VStack(spacing: 6) {
-            if let message = model.notice { Text(message).font(.footnote).foregroundStyle(.yellow) }
-            if model.busy { ProgressView().accessibilityLabel(t("Please wait", "Attendi")) }
-            if let state = model.hike {
-              if model.paused && !model.recoveredOnly {
-                Text(t("Paused", "In pausa")).font(.headline).foregroundStyle(accent)
-                Button(t("Finish", "Termina")) { sheet.confirm = true }
-                  .buttonStyle(Tile(background: accent, ink: .black)).disabled(model.busy)
-              }
-              TimelineView(.periodic(from: .now, by: model.paused || dimmed ? 60 : 1)) { clock in
-                metrics(state, now: clock.date, live: true)
-              }
-            } else if let state = model.summary {
-              Image(systemName: "checkmark.circle").font(.title2).foregroundStyle(accent)
-              Text(
-                state.count > 0
-                  ? t("Saved locally", "Salvata in locale")
-                  : t("No GPS track", "Nessuna traccia GPS")
-              ).font(.headline)
-              if state.count > 0 {
-                Text(
-                  model.awaitingPhone
-                    ? t("Waiting for iPhone", "In attesa di iPhone")
-                    : t("Synced to iPhone", "Sincronizzata con iPhone")
-                ).font(.footnote)
-              }
-              if !model.healthResult.isEmpty { Text(model.healthResult).font(.footnote) }
-              metrics(state, now: Date(), live: false)
-              if let kcal = model.energy { Text("\(Int(kcal)) kcal") }
-              if let steps = model.steps { Text("\(Int(steps)) " + t("steps", "passi")) }
-              if let (value, date) = model.oxygen {
-                Text(
-                  "SpO₂ \(Int(value.rounded()))% · \(date.formatted(date:.omitted,time:.shortened))"
-                ).font(.footnote)
-              }
-            } else {
-              home
-            }
-          }.padding(.horizontal, 3)
-        }
-        HStack(spacing: 5) {
-          if model.hike != nil {
-            if model.recoveredOnly {
-              Button(t("Finish", "Termina")) { sheet.confirm = true }.buttonStyle(Tile()).disabled(
-                model.busy)
-            } else {
-              Button {
-                model.toggle()
-              } label: {
-                HStack(spacing: 3) {
-                  Image(systemName: model.paused ? "play.fill" : "pause.fill").font(.caption2)
-                  Text(model.paused ? t("Resume", "Riprendi") : t("Pause", "Pausa")).font(
-                    .footnote.bold()
-                  ).minimumScaleFactor(0.8)
-                }
-              }.buttonStyle(Tile()).disabled(model.busy)
-            }
-          } else if model.summary != nil {
-            Button(t("Done", "Fine")) { model.summary = nil }.buttonStyle(Tile())
-          } else {
-            if model.busy || model.notice != nil {
-              Text("ARET").frame(maxWidth: .infinity)
-            } else {
-              Label(
-                model.pending > 0
-                  ? "\(model.pending) " + t("pending", "in attesa") : "Offline",
-                systemImage: model.pending > 0 ? "clock" : "arrow.down.to.line"
-              )
-              .font(.caption2.bold()).foregroundStyle(model.pending > 0 ? Color.yellow : Color.mint)
-              .frame(maxWidth: .infinity)
-              .accessibilityHint(
-                t("Local recording without a phone", "Registrazione locale senza telefono"))
-            }
-          }
-          Button {
-            sheet.emergency = true
-          } label: {
-            HStack(spacing: 4) {
-              Image(systemName: "phone")
-              Text("SOS")
-            }
-          }.buttonStyle(Tile(background: danger.opacity(0.33), ink: alertRed))
-        }
-      }
-      .background(Color.black.ignoresSafeArea())
-      .navigationTitle(model.hike == nil ? "ARET" : t("• ACTIVITY", "• ATTIVITÀ"))
-      .toolbarColorScheme(.dark, for: .navigationBar)
-      .alert(t("End hike?", "Termina escursione?"), isPresented: $sheet.confirm) {
-        Button(t("Finish", "Termina")) { model.finish() }
-        Button(t("Cancel", "Annulla"), role: .cancel) {}
-      } message: {
-        if model.hike?.count == 0 {
-          Text(t("No GPS track will be saved.", "Non verrà salvata una traccia GPS."))
-        }
-      }
-      .sheet(isPresented: $sheet.emergency) { Emergency(model: model) }
-    }.tint(accent).environment(\.locale, Locale(identifier: model.italian ? "it" : "en"))
+  private var active: Bool { model.current != nil }
+  private var position: Geo? {
+    if let peer = model.peer { return peer.hike.last.map { Geo($0.lon, $0.lat) } }
+    guard !model.deniedGPS, let loc = model.position, abs(loc.timestamp.timeIntervalSinceNow) < 60
+    else { return nil }
+    return Geo(loc.coordinate.longitude, loc.coordinate.latitude)
   }
-
-  private var home: some View {
-    VStack(spacing: 6) {
-      HStack {
-        Image(systemName: "mountain.2").foregroundStyle(accent)
-        Text("ARET").bold()
-        Spacer()
-      }.font(.title2).accessibilityElement(children: .combine)
-      Button {
-        Task { await model.start() }
-      } label: {
-        HStack(spacing: 3) {
-          Image(systemName: "play")
-          VStack(spacing: 1) {
-            Text(t("Record", "Registra"))
-            Text(t("Without a route", "Senza itinerario")).font(.caption2)
-          }
-          .frame(maxWidth: .infinity)
-        }
-      }.buttonStyle(Tile(background: accent, ink: .black)).disabled(model.busy)
-      HStack {
-        Image(systemName: "map").foregroundStyle(accent)
-        VStack(spacing: 1) {
-          Text(t("Routes", "Percorsi")).font(.headline)
-          Text(t("Not available", "Non disponibili")).font(.caption2).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity)
-      }.padding(.horizontal, 8).frame(minHeight: 44).background(
-        surface, in: RoundedRectangle(cornerRadius: 18)
-      )
-      .accessibilityElement(children: .combine)
+  private func locate() {
+    if let position {
+      atlas.locate(
+        position, accuracy: model.peer == nil ? model.position?.horizontalAccuracy ?? -1 : 50)
     }
   }
-
+  private func duration(_ state: Hike, _ date: Date) -> String {
+    let seconds = Int(state.seconds(at: model.peer?.sent ?? date))
+    return String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+  }
+  var body: some View {
+    VStack(spacing: 2) {
+      Group {
+        if let summary = model.summary {
+          result(summary)
+        } else if atlas.credits {
+          sources
+        } else if atlas.search {
+          search
+        } else if atlas.details, let trail = atlas.selection {
+          detail(trail)
+        } else if atlas.data, let state = model.current {
+          ScrollView {
+            TimelineView(.periodic(from: .now, by: model.paused || dimmed ? 60 : 1)) { tick in
+              metrics(state, now: tick.date, live: true)
+            }
+            Button(t("Map", "Mappa")) { atlas.data = false }.buttonStyle(Tile())
+          }.simultaneousGesture(
+            DragGesture(minimumDistance: 18).onEnded { v in
+              if v.translation.width > abs(v.translation.height) { atlas.data = false }
+            })
+        } else {
+          map
+        }
+      }.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+      footer
+    }
+    .background(Color.black.ignoresSafeArea()).tint(accent)
+    .environment(\.locale, Locale(identifier: model.italian ? "it" : "en"))
+    .onAppear {
+      model.visible(true)
+      atlas.session(model.current)
+      locate()
+      atlas.refresh(force: true)
+    }
+    .onChange(of: phase) { _, value in
+      model.visible(value == .active)
+      if value == .active {
+        locate()
+        atlas.refresh(force: true)
+      }
+    }
+    .onChange(of: model.current?.id) { _, _ in
+      atlas.session(model.current)
+      locate()
+    }
+    .onChange(of: model.position?.timestamp) { _, _ in locate() }
+    .onChange(of: model.peer?.revision) { _, _ in locate() }
+    .onChange(of: Companion.shared.scope) { _, _ in atlas.account() }
+    .onReceive(model.$incoming) { trail in
+      guard let trail, model.current == nil || model.current?.trailID == trail.id else { return }
+      atlas.account()
+      atlas.pick(trail, send: false)
+      if active {
+        atlas.session(model.current)
+        locate()
+      }
+    }
+    .sheet(isPresented: $sheet.emergency) { Emergency(model: model) }
+    .alert(t("End hike?", "Termina escursione?"), isPresented: $sheet.confirm) {
+      Button(t("Finish", "Termina")) { model.finish() }
+      Button(t("Cancel", "Annulla"), role: .cancel) {}
+    } message: {
+      if model.current?.count == 0 {
+        Text(t("No GPS track will be saved.", "Non verrà salvata una traccia GPS."))
+      }
+    }
+    .alert(
+      "ARET",
+      isPresented: Binding(
+        get: { model.notice != nil || atlas.message != nil },
+        set: {
+          if !$0 {
+            model.notice = nil
+            atlas.message = nil
+          }
+        })
+    ) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(model.notice ?? atlas.message ?? "")
+    }
+  }
+  private var footer: some View {
+    HStack(spacing: 4) {
+      if model.summary != nil {
+        Button(t("Done", "Fine")) { model.summary = nil }.buttonStyle(Tile())
+      } else if atlas.credits || atlas.details {
+        Button(t("Map", "Mappa")) {
+          atlas.credits = false
+          atlas.details = false
+        }.buttonStyle(Tile())
+      } else if active {
+        if model.paused || model.recoveredOnly {
+          Button {
+            sheet.confirm = true
+          } label: {
+            Image(systemName: "stop.fill")
+          }.buttonStyle(Tile()).frame(width: 44).accessibilityLabel(t("Finish", "Termina"))
+        }
+        if !model.recoveredOnly {
+          Button(model.paused ? t("Resume", "Riprendi") : t("Pause", "Pausa")) { model.toggle() }
+            .buttonStyle(Tile()).disabled(model.busy)
+        }
+      } else if atlas.search {
+        Button(t("Create route", "Crea percorso")) { edit([]) }.buttonStyle(Tile())
+      } else if atlas.editing {
+        Button(t("Calculate", "Calcola")) { atlas.lookup("plan", italian: model.italian) }
+          .buttonStyle(Tile(background: accent, ink: .black)).disabled(
+            atlas.points.count < 2 || atlas.busy)
+      } else {
+        Button {
+          Task { await model.start(trail: atlas.selection) }
+        } label: {
+          HStack {
+            Image(systemName: "play")
+            Text(atlas.selection == nil ? t("Record", "Registra") : t("Start", "Inizia"))
+          }
+        }.buttonStyle(Tile(background: accent, ink: .black)).disabled(model.busy)
+      }
+      Button("SOS") { sheet.emergency = true }.buttonStyle(
+        Tile(background: danger.opacity(0.35), ink: alertRed)
+      ).frame(width: 52)
+    }.padding(.horizontal, 4)
+  }
+  private func edit(_ points: [Geo]) {
+    atlas.selection = nil
+    atlas.search = false
+    atlas.editing = true
+    atlas.points = points
+    atlas.details = false
+    atlas.following = false
+  }
+  private func chip(_ value: String) -> some View {
+    Text(value).font(.caption2.bold()).lineLimit(2).minimumScaleFactor(0.7).padding(.horizontal, 5)
+      .padding(.vertical, 3).background(Color.black.opacity(0.83), in: Capsule())
+  }
+  private func control(_ icon: String, _ label: String, _ action: @escaping () -> Void) -> some View
+  {
+    Button(action: action) {
+      Image(systemName: icon).font(.footnote.bold()).frame(width: 27, height: 27).background(
+        .black.opacity(0.82), in: Circle()
+      ).frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+    }.buttonStyle(.plain).accessibilityLabel(label)
+  }
+  private var map: some View {
+    GeometryReader { geo in
+      ZStack {
+        canvas
+          .contentShape(Rectangle())
+          .gesture(
+            DragGesture(minimumDistance: 6).onChanged { value in
+              if active && atlas.following { return }
+              if sheet.pan == nil { sheet.pan = atlas.center }
+              if let p = sheet.pan {
+                atlas.following = false
+                atlas.center = Geo.project(
+                  p.x - value.translation.width / atlas.pixels,
+                  p.y - value.translation.height / atlas.pixels)
+                atlas.refresh()
+              }
+            }.onEnded { value in
+              if active && atlas.following && value.translation.width < -20
+                && abs(value.translation.width) > abs(value.translation.height)
+              {
+                atlas.data = true
+              }
+              sheet.pan = nil
+            }
+          )
+          .onTapGesture { location in
+            if active {
+              atlas.following = false
+              return
+            }
+            let p = Geo.project(
+              atlas.center.x + (location.x - geo.size.width / 2) / atlas.pixels,
+              atlas.center.y + (location.y - geo.size.height / 2) / atlas.pixels)
+            if atlas.editing {
+              if atlas.points.count < 8 { atlas.points.append(p) }
+            } else {
+              atlas.search = true
+              atlas.lookup("near", at: p, italian: model.italian)
+            }
+          }
+          .focusable().digitalCrownRotation(
+            $atlas.zoom, from: 9, through: 16, by: 0.25, sensitivity: .low, isContinuous: false,
+            isHapticFeedbackEnabled: true
+          )
+          .onChange(of: atlas.zoom) { _, _ in atlas.refresh() }
+          .accessibilityLabel(t("ARET map. Crown to zoom.", "Mappa ARET. Corona per zoom."))
+        VStack(spacing: 0) {
+          HStack(alignment: .top, spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+              if let state = model.current {
+                TimelineView(.periodic(from: .now, by: model.paused || dimmed ? 60 : 1)) { tick in
+                  chip((model.peer == nil ? "● " : "iPhone ") + duration(state, tick.date))
+                    .foregroundStyle(accent)
+                }
+                if atlas.guide?.off == true {
+                  chip(t("Off route", "Fuori percorso")).foregroundStyle(alertRed)
+                } else if model.paused {
+                  chip(t("Paused", "In pausa"))
+                } else if let metres = atlas.guide?.remaining {
+                  chip(
+                    "↗ \(Int(metres)) m" + (atlas.guide?.climbing.map { " ↑ \(Int($0)) m" } ?? ""))
+                } else {
+                  chip(state.trailTitle ?? t("Free recording", "Registrazione libera"))
+                }
+              } else if atlas.editing {
+                chip("\(atlas.points.count)/8 · " + t("Tap map", "Tocca la mappa"))
+              } else {
+                chip(
+                  position == nil
+                    ? (model.deniedGPS
+                      ? t("GPS denied", "GPS negato") : t("Waiting for GPS", "Attesa GPS"))
+                    : "↑ N · GPS")
+              }
+              if !atlas.coverage {
+                chip(t("Map unavailable", "Mappa assente")).foregroundStyle(.yellow)
+              }
+            }.allowsHitTesting(false)
+            Spacer(minLength: 0)
+          }.padding(.trailing, 36)
+          Spacer(minLength: 0)
+          if !active && !atlas.editing, let trail = atlas.selection {
+            Button {
+              atlas.details = true
+            } label: {
+              row(trail)
+            }.buttonStyle(.plain).padding(.trailing, 36)
+          } else if let state = model.current, state.count > 1, atlas.guide == nil {
+            chip(
+              String(format: "%.1f km", state.metres / 1000)
+                + (state.hasElevationPair ? " ↑ \(Int(state.ascent)) m" : "")
+            ).allowsHitTesting(false)
+          }
+          HStack(spacing: 2) {
+            Button {
+              atlas.credits = true
+            } label: {
+              Text("© OpenMapTiles · © OSM ⓘ").font(.system(.caption2)).minimumScaleFactor(0.6)
+                .lineLimit(1)
+            }.buttonStyle(.plain).accessibilityLabel(
+              t("Map sources and downloads", "Fonti e download"))
+            Spacer(minLength: 0)
+            Text("↑N \(Int(32*atlas.center.circumference/atlas.pixels)) m").font(.caption2)
+              .minimumScaleFactor(0.6).lineLimit(1).overlay(alignment: .top) {
+                Rectangle().frame(width: 32, height: 1)
+              }
+          }.padding(2).background(.black.opacity(0.8))
+        }.padding(2)
+        HStack {
+          Spacer()
+          VStack(spacing: 0) {
+            if active {
+              control("chart.bar", t("Data", "Dati")) { atlas.data = true }
+            } else if atlas.editing || atlas.selection != nil {
+              control("xmark", t("Cancel", "Annulla")) {
+                edit([])
+                atlas.editing = false
+              }
+              if atlas.editing {
+                control("arrow.uturn.backward", t("Undo", "Annulla punto")) {
+                  if !atlas.points.isEmpty { atlas.points.removeLast() }
+                }
+              }
+            } else {
+              control("magnifyingglass", t("Search", "Cerca")) {
+                atlas.search = true
+                atlas.lookup("near", italian: model.italian)
+              }
+              control("point.topleft.down.to.point.bottomright.curvepath", t("Plan", "Pianifica")) {
+                edit([])
+              }
+            }
+            control("location", t("Recenter", "Ricentra")) {
+              atlas.following = true
+              locate()
+              atlas.refresh(force: true)
+            }
+          }.frame(width: 38).padding(.bottom, 19)
+        }
+        if atlas.busy || model.busy { ProgressView().allowsHitTesting(false) }
+      }.clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+  }
+  private var canvas: some View {
+    Canvas { ctx, size in
+      let scale = atlas.pixels
+      let center = atlas.center
+      func xy(_ p: Geo) -> CGPoint {
+        CGPoint(
+          x: size.width / 2 + CGFloat((p.x - center.x) * scale),
+          y: size.height / 2 + CGFloat((p.y - center.y) * scale))
+      }
+      ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(surface))
+      for (key, image) in atlas.images {
+        let n = Double(1 << key.z)
+        let side = CGFloat(scale / n)
+        ctx.draw(
+          Image(uiImage: image),
+          in: CGRect(
+            origin: xy(Geo.project(Double(key.x) / n, Double(key.y) / n)),
+            size: CGSize(width: side + 0.4, height: side + 0.4)))
+      }
+      func stroke(_ line: [Geo], _ color: Color) {
+        guard let a = line.first else { return }
+        var path = Path()
+        path.move(to: xy(a))
+        for p in line.dropFirst() { path.addLine(to: xy(p)) }
+        ctx.stroke(path, with: .color(.black.opacity(0.7)), lineWidth: 5)
+        ctx.stroke(path, with: .color(color), lineWidth: 3)
+      }
+      for line in atlas.selection?.paths ?? [] { stroke(line, accent) }
+      if active { stroke(model.trace, atlas.selection == nil ? accent : .white) }
+      for (i, p) in atlas.points.enumerated() where atlas.editing {
+        let a = xy(p)
+        ctx.fill(
+          Path(ellipseIn: CGRect(x: a.x - 8, y: a.y - 8, width: 16, height: 16)),
+          with: .color(accent))
+        ctx.draw(Text("\(i+1)").font(.caption2.bold()).foregroundColor(.black), at: a)
+      }
+      if let p = position {
+        let a = xy(p)
+        let circle = Path(ellipseIn: CGRect(x: a.x - 8, y: a.y - 8, width: 16, height: 16))
+        ctx.fill(circle, with: .color(.cyan))
+        ctx.stroke(circle, with: .color(.white), lineWidth: 2)
+        if let course = model.position?.course, course >= 0, model.peer == nil {
+          ctx.translateBy(x: a.x, y: a.y)
+          ctx.rotate(by: .degrees(course - 45))
+          ctx.draw(Image(systemName: "location.fill"), at: .zero)
+        }
+      }
+    }
+  }
+  private func row(_ trail: Trail) -> some View {
+    VStack(alignment: .leading, spacing: 1) {
+      Text(trail.title).font(.footnote.bold()).lineLimit(2)
+      if let area = trail.area, !area.isEmpty {
+        Text(area).font(.caption2).foregroundStyle(.secondary)
+      }
+      let info = [
+        trail.length.map { String(format: "%.1f km", $0 / 1000) },
+        trail.ascent.map { "↑\(Int($0)) m" }, trail.grade,
+        trail.minutes.map { "\($0/60)h \($0%60)" },
+      ].compactMap { $0 }.joined(separator: " · ")
+      if !info.isEmpty { Text(info).font(.caption2).minimumScaleFactor(0.7) }
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(5).background(
+      surface, in: RoundedRectangle(cornerRadius: 10))
+  }
+  private var search: some View {
+    ScrollView {
+      HStack {
+        TextField(t("Destination", "Cerca meta"), text: $atlas.input).onSubmit {
+          atlas.lookup("places", italian: model.italian)
+        }
+        Button {
+          atlas.search = false
+        } label: {
+          Image(systemName: "xmark")
+        }.frame(width: 36).accessibilityLabel(t("Close", "Chiudi"))
+      }
+      Button(atlas.input.isEmpty ? t("Nearby", "Vicino a te") : t("Search", "Cerca")) {
+        atlas.lookup(atlas.input.isEmpty ? "near" : "places", italian: model.italian)
+      }
+      if atlas.busy { ProgressView() }
+      ForEach(atlas.rows) { r in
+        Button {
+          let parts = r.id.split(separator: ":", maxSplits: 1)
+          if parts.count == 2 {
+            atlas.lookup(
+              parts[0] == "place" ? "tours" : String(parts[0]), id: String(parts[1]),
+              italian: model.italian)
+          }
+        } label: {
+          row(r)
+        }.buttonStyle(.plain).disabled(r.complete == false)
+      }
+      if !atlas.saved.isEmpty { Text(t("On Watch", "Sul Watch")).font(.caption2) }
+      ForEach(atlas.saved) { r in
+        Button {
+          atlas.pick(r, send: true)
+        } label: {
+          row(r)
+        }.buttonStyle(.plain)
+      }
+    }
+  }
+  private func detail(_ trail: Trail) -> some View {
+    ScrollView {
+      row(trail)
+      if !atlas.points.isEmpty { Button(t("Edit points", "Modifica punti")) { edit(atlas.points) } }
+      downloads
+    }
+  }
+  private var downloads: some View {
+    VStack {
+      Button(t("Cache area", "Scarica zona")) { atlas.download() }.disabled(atlas.downloads > 0)
+      Text(t("Up to 48 tiles · automatic eviction", "Fino a 48 riquadri · ricambio automatico"))
+        .font(.caption2)
+      Text("\(atlas.downloads) ↓ · \(atlas.failures) " + t("failed", "falliti")).font(.caption2)
+      Button(t("Clear cache", "Svuota cache")) { atlas.clear() }
+    }
+  }
+  private var sources: some View {
+    ScrollView {
+      Text(t("Map sources", "Fonti mappa")).bold()
+      Link(
+        "© OpenStreetMap contributors · ODbL",
+        destination: URL(string: "https://www.openstreetmap.org/copyright")!)
+      Link("© OpenMapTiles · CC BY 4.0", destination: URL(string: "https://openmaptiles.org/")!)
+      Link(
+        "TINITALY / INGV · CC BY 4.0",
+        destination: URL(string: "https://doi.org/10.13127/tinitaly/1.1")!)
+      Link("MapLibre Native · BSD", destination: URL(string: "https://maplibre.org/")!)
+      downloads
+    }.font(.footnote)
+  }
+  private func result(_ state: Hike) -> some View {
+    ScrollView {
+      Text(
+        state.count > 0
+          ? t("Saved locally", "Salvata in locale") : t("No GPS track", "Nessuna traccia GPS")
+      ).bold().foregroundStyle(accent)
+      if state.count > 0 {
+        Text(
+          model.awaitingPhone
+            ? t("Waiting for iPhone", "In attesa di iPhone")
+            : t("Received on iPhone", "Ricevuta su iPhone"))
+      }
+      Text(model.healthResult).font(.caption2)
+      metrics(state, now: Date(), live: false)
+      if let kcal = model.energy { Text("\(Int(kcal)) kcal") }
+      if let steps = model.steps { Text("\(Int(steps)) " + t("steps", "passi")) }
+      if let (value, date) = model.oxygen {
+        Text("SpO₂ \(Int(value.rounded()))% · \(date.formatted(date:.omitted,time:.shortened))")
+      }
+    }
+  }
+  @Environment(\.dynamicTypeSize) private var type
   private func metrics(_ state: Hike, now: Date, live: Bool) -> some View {
     let seconds = Int(state.seconds(at: now))
     let point = state.last
@@ -240,7 +572,7 @@ private struct Dashboard: View {
     }
     return VStack(spacing: 2) {
       Text(String(format: "%02d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60))
-        .font(.system(.title, design: .default, weight: .bold)).monospacedDigit().lineLimit(1)
+        .font(.system(.title2, design: .default, weight: .bold)).monospacedDigit().lineLimit(1)
         .minimumScaleFactor(0.6)
       Text(t("ACTIVE TIME", "TEMPO ATTIVO")).font(.caption2.bold()).foregroundStyle(.secondary)
       Divider()
@@ -262,7 +594,7 @@ private struct Dashboard: View {
           fresh ? point?.elevation.map { "\(Int($0.rounded())) m" } ?? "—" : "—")
         if live { metric(t("Heart rate", "Battito"), bpm.map { "\($0) bpm" } ?? "—", alertRed) }
       }
-      if live && !model.paused && (!fresh || model.deniedGPS) {
+      if live && model.peer == nil && !model.paused && (!fresh || model.deniedGPS) {
         Text(
           model.deniedGPS
             ? t("Location denied", "Posizione negata") : t("Waiting for GPS", "In attesa del GPS")
@@ -272,7 +604,7 @@ private struct Dashboard: View {
   }
   private func metric(_ label: String, _ value: String, _ color: Color = .white) -> some View {
     VStack(alignment: .leading, spacing: 0) {
-      Text(value).font(.headline.bold()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(
+      Text(value).font(.body.bold()).lineLimit(1).minimumScaleFactor(0.65).foregroundStyle(
         color)
       Text(label).font(.caption2).foregroundStyle(.secondary)
     }.accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityValue(value)

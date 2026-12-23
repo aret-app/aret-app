@@ -14,6 +14,7 @@
 		21F38E62F2D6A31700AD0DF7 /* WatchBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3814C1CFE86AC195C778A67 /* WatchBridge.swift */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
 		3B3967161E833CAA004F5970 /* AppFrameworkInfo.plist in Resources */ = {isa = PBXBuildFile; fileRef = 3B3967151E833CAA004F5970 /* AppFrameworkInfo.plist */; };
+		4D9FAA5C1123F1A1972B0641 /* Atlas.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A3DFF773B8AA8C701A40D05 /* Atlas.swift */; };
 		52A1EE1700044A7700B10002 /* FreeRecording.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52A1EE1700044A7700B10001 /* FreeRecording.swift */; };
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
@@ -85,6 +86,7 @@
 		52A1EE1700044A7700B10001 /* FreeRecording.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = FreeRecording.swift; sourceTree = "<group>"; };
 		57A8CB3CEF7D8A7B97896DB7 /* WatchApp.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = WatchApp.swift; sourceTree = "<group>"; };
 		684501399048984DA2EB29DE /* it */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = it; path = it.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		6A3DFF773B8AA8C701A40D05 /* Atlas.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Atlas.swift; sourceTree = "<group>"; };
 		74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "Runner-Bridging-Header.h"; sourceTree = "<group>"; };
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
@@ -193,6 +195,7 @@
 				2CE94A6AAE0351B2CD0A1C1A /* Info.plist */,
 				50E6710649C3375F9990748F /* AretWatch.entitlements */,
 				47D9F155810650C29423D746 /* InfoPlist.strings */,
+				6A3DFF773B8AA8C701A40D05 /* Atlas.swift */,
 			);
 			name = AretWatch;
 			path = AretWatch;
@@ -428,6 +431,7 @@
 				19D1C3627189677C32DCA603 /* Workout.swift in Sources */,
 				0E766D0B6A882314B8E84383 /* WatchApp.swift in Sources */,
 				CEB29DE7E36797379442B242 /* Trail.swift in Sources */,
+				4D9FAA5C1123F1A1972B0641 /* Atlas.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
