@@ -1,5 +1,5 @@
 /// The account: signing up, verifying the email, logging in and out, recovery, changing the
-/// username or password, and deleting the account (ADR-0008, ADR-0020, ADR-0021).
+/// username or password, and deleting the account.
 library;
 
 import 'dart:convert';
@@ -142,7 +142,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
     final flow = await _kratos.start('registration');
     final result = await _kratos.submit(flow, {
       'method': 'password',
-      // Usernames are lowercase (ADR-0021): fold what was typed rather than refuse it
+      // Usernames are lowercase: fold what was typed rather than refuse it
       'traits': {'email': email.trim(), 'username': username.trim().toLowerCase()},
       'password': password,
     });
@@ -232,7 +232,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
     return result;
   }
 
-  /// Changes the username (at most once every 30 days, ADR-0021; identity-svc's web hook explains
+  /// Changes the username (at most once every 30 days; identity-svc's web hook explains
   /// a refusal next to the field).
   Future<KratosResult> changeUsername(String username) async {
     final email = state.value?.email;
@@ -285,7 +285,7 @@ class AccountController extends AsyncNotifier<KratosSession?> {
     return token;
   }
 
-  /// Deletes the account (ADR-0020): disabled at once, erased with all its data after 30 days.
+  /// Deletes the account: disabled at once, erased with all its data after 30 days.
   /// Returns when it will be erased. Throws [NeedsFreshLogin] when the password must be entered
   /// again first.
   Future<DateTime?> deleteAccount() async {

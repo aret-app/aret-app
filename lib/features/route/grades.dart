@@ -52,7 +52,7 @@ List<(String grade, double metres)> gradeTotals(List<GradedStretch> stretches) {
     ..sort((a, b) => rank(a.$1).compareTo(rank(b.$1)));
 }
 
-/// The hardest grades a planner may avoid, as `max_sac` (no limit by default, ADR-0006).
+/// The hardest grades a planner may avoid, as `max_sac` (no limit by default).
 const sacLimits = <(int? maxSac, String label)>[
   (null, 'Any difficulty'),
   (1, 'Avoid harder than T1 (hiking)'),

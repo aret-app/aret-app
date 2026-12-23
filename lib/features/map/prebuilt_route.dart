@@ -1,5 +1,5 @@
 /// A pre-built route as the route tiles carry it (aret-maps: OpenStreetMap hiking relations, mostly
-/// CAI trails, with elevation from TINITALY; ADR-0015).
+/// CAI trails, with elevation from TINITALY).
 library;
 
 import '../../api/generated/aret_api.dart';

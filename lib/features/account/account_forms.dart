@@ -259,7 +259,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> with _Submittin
       TextField(
         controller: _username,
         autofillHints: const [AutofillHints.newUsername],
-        // Usernames are lowercase (ADR-0021): fold as the hiker types
+        // Usernames are lowercase: fold as the hiker types
         onChanged: (text) {
           final lower = text.toLowerCase();
           if (lower != text) {

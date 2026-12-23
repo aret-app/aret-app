@@ -1,5 +1,5 @@
-/// Rain along a route, worked out on the phone: the request to weather-svc (`POST /v1/route`,
-/// ADR-0018) at the standard CAI pace, where its answer's moments are on the route, and the
+/// Rain along a route, worked out on the phone: the request to weather-svc (`POST /v1/route`)
+/// at the standard CAI pace, where its answer's moments are on the route, and the
 /// 15-minute updates while walking, computed from the hourly forecasts of the grid cells the route
 /// crosses (fetched once, then only every [ForecastCache.maxAge]) the way weather-svc computes its
 /// answer.

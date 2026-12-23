@@ -5,5 +5,4 @@ They apply to every AI agent, not only Claude: scope, Dart and Flutter, the prod
 numbers only on cards, privacy and consent), the interface, Git (squash merge) and the checks to run before
 every pull request.
 
-Also read the architecture spec, https://github.com/aret-app/aret-docs/blob/main/docs/architecture.md
-(§17 is the implementation status).
+Also read the design doc, https://github.com/aret-app/aret-docs/blob/main/docs/design.md.

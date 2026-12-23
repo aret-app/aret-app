@@ -1,6 +1,6 @@
-/// Ory Kratos's self-service API (ADR-0008), through the gateway at `/kratos`.
+/// Ory Kratos's self-service API, through the gateway at `/kratos`.
 ///
-/// Two modes (ADR-0022):
+/// Two modes:
 /// - **browser** (the web app): browser flows; the session is an HTTP-only cookie the app never
 ///   sees, every submission carries the flow's CSRF token, requests are sent with credentials;
 /// - **api** (phones): native flows; the session is a token the app keeps in the Keychain or

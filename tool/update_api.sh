@@ -1,5 +1,5 @@
 #!/bin/sh
-# Updates the API client from the backend's OpenAPI contract (ADR-0022):
+# Updates the API client from the backend's OpenAPI contract:
 #   tool/update_api.sh                 copy ../aret-backend/openapi/aret.json (a local checkout)
 #   tool/update_api.sh main            download it from aret-backend's main branch
 # then regenerates lib/api/generated. Never edit the generated files by hand.
