@@ -237,20 +237,16 @@ void main() {
         final reason = '$tab, radar $radar';
         final footer = tester.getRect(find.byKey(const ValueKey('navigation-footer')));
         expect(tester.getRect(find.byType(AretMap)).bottom, footer.top, reason: reason);
-        expect(sheet().bottom, footer.top, reason: reason);
+        if (!radar) expect(sheet().bottom, footer.top, reason: reason);
         expect(find.byTooltip('Radar meteo').hitTestable(), findsOneWidget, reason: reason);
         if (radar) {
-          // The radar's card rides on the sheet's top edge, above the bar
-          expect(find.byType(Slider).hitTestable(), findsOneWidget, reason: reason);
-          expect(tester.getRect(find.byType(Slider)).bottom, lessThan(sheet().top), reason: reason);
-          // Opening the radar folded the sheet down, but it still shows its top
-          expect(sheet().top, greaterThan(screen.height / 2), reason: reason);
-          expect(sheet().top, lessThan(screen.height - 120), reason: reason);
-          if (find.byType(DraggableScrollableSheet).evaluate().isNotEmpty) {
-            // The map's credit (i) sits just above the folded sheet
-            final covered = MediaQuery.paddingOf(tester.element(find.byType(MapLibreMap))).bottom;
-            expect(footer.top - covered, closeTo(sheet().top, 1), reason: reason);
-          }
+          expect(find.byType(Slider).hitTestable(), findsOneWidget);
+          expect(find.byType(DraggableScrollableSheet), findsNothing);
+          expect(find.byKey(const ValueKey('place-sheet')), findsNothing);
+          final card = tester.getRect(find.byType(RadarBar));
+          expect(card.bottom, lessThan(footer.top));
+          expect(tester.getRect(find.byTooltip('Radar meteo')).bottom, lessThan(card.top));
+          expect(tester.getRect(find.textContaining('OpenMapTiles')).bottom, lessThan(card.top));
         }
       }
     }
@@ -261,7 +257,7 @@ void main() {
     tester.view.padding = const FakeViewPadding(left: 30, right: 30, bottom: 20);
     await tester.pumpAndSettle();
     expect(find.byTooltip('Chiudi radar').hitTestable(), findsOneWidget);
-    expect(tester.getTopLeft(find.text('Pania della Croce').last).dx, greaterThan(30));
+    expect(tester.getTopLeft(find.text('Radar meteo').last).dx, greaterThan(30));
     tester.view.physicalSize = screen;
     tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
     await scope.read(mapLayersProvider.notifier).setRadar(false);
@@ -317,10 +313,14 @@ void main() {
         expect(inPanel, findsWidgets, reason: reason);
         final map = tester.getRect(find.byType(AretMap));
         final panel = tester.getRect(inPanel.first);
-        // The layers in a column at the map's top right, on every map
+        // With little vertical space the three controls share a row.
+        final controls = <Rect>[];
         for (final toggle in _toggles) {
           final button = tester.getRect(find.byTooltip(toggle));
-          expect(button.right, closeTo(map.right - 11, 1), reason: '$reason, $toggle');
+          expect(button.right, lessThanOrEqualTo(map.right - 10), reason: reason);
+          expect(controls.any((r) => r.overlaps(button)), isFalse);
+          controls.add(button);
+          if (reason == 'tour') expect(find.byTooltip(toggle).hitTestable(), findsOneWidget);
           expect(button.bottom, lessThan(map.top + map.height / 2), reason: '$reason, $toggle');
         }
         if (screen.width < wideLayout) {
@@ -361,6 +361,12 @@ void main() {
       await tester.runAsync(() => explore.openTour(first));
       await settle();
       expect(find.byType(MinimalPage), findsNothing);
+      fullMap(find.text('Dettagli del percorso'), 'tour');
+      // Repeat opens by ID, without the list. It must still be a route sheet.
+      final id = scope.read(exploreProvider).tour!.requireValue.tour.id;
+      await tester.runAsync(() => explore.openTourById(id));
+      await settle();
+      expect(find.byKey(const ValueKey('place-sheet')), findsNothing);
       fullMap(find.text('Dettagli del percorso'), 'tour');
       // The back link is a button for screen readers
       expect(
@@ -582,17 +588,24 @@ void main() {
     );
     await tester.ensureVisible(find.text('Meteo sul percorso'));
     await settle();
+    final beforeRadar = controller.size;
+    final originalMap = tester.element(find.byType(AretMap));
     await tester.tap(find.text('Meteo sul percorso'));
     await settle();
-    expect(find.text('Meteo'), findsOneWidget);
+    expect(find.text('Meteo sul percorso'), findsOneWidget);
     await tester.ensureVisible(find.text('Radar osservato'));
     await tester.tap(find.text('Radar osservato'));
     await settle();
     await settle();
-    // Back on the map, the radar's card folded the sheet down (and the search did not take the
-    // focus back: no keyboard, the radar shows)
-    expect(find.byType(Slider), findsOneWidget);
-
+    expect(find.byType(DraggableScrollableSheet), findsNothing);
+    expect(action, findsNothing);
+    await tester.tap(find.text('Torna all’escursione'));
+    await settle();
+    expect(tester.getRect(action), fixed);
+    expect(controller.isAttached, isTrue);
+    expect(controller.size, closeTo(beforeRadar, .001));
+    expect(tester.element(find.byType(AretMap)), same(originalMap));
+    expect(find.byType(Slider), findsNothing);
     await settle();
     await tester.tap(find.text('Escursione'));
     await settle();
@@ -603,9 +616,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   });
 
-  testWidgets('Registra rides above the radar card; Attività and a hike show no weather', (
-    tester,
-  ) async {
+  testWidgets('Registra makes room for radar; Attività and a hike show no weather', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = _MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
@@ -665,8 +676,8 @@ void main() {
     final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
     await tester.runAsync(() => scope.read(mapLayersProvider.notifier).setRadar(true));
     await tester.pumpAndSettle();
-    final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra'));
-    expect(record.bottom, lessThan(tester.getRect(find.byType(RadarBar)).top));
+    expect(find.widgetWithText(FilledButton, 'Registra'), findsNothing);
+    expect(find.byType(RadarBar), findsOneWidget);
 
     await tester.tap(find.text('Attività'));
     await tester.pumpAndSettle();
@@ -683,8 +694,16 @@ void main() {
     expect(find.text('Radar'), findsNothing);
     // Relief and routes at the top right, as on the other maps; no weather over a past hike
     for (final toggle in ['Rilievo', 'Percorsi']) {
-      expect(tester.getRect(find.byTooltip(toggle)).right, closeTo(390 - 11, 1), reason: toggle);
-      expect(tester.getRect(find.byTooltip(toggle)).top, lessThan(844 / 3), reason: toggle);
+      expect(
+        tester.getRect(find.byTooltip(toggle)).right,
+        closeTo(390 - 16 - 11, 1),
+        reason: toggle,
+      );
+      expect(
+        tester.getRect(find.byTooltip(toggle)).top,
+        lessThan(tester.getRect(find.byType(AretMap)).bottom),
+        reason: toggle,
+      );
     }
     expect(find.byTooltip('Radar meteo'), findsNothing);
   });

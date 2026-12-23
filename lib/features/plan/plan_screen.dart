@@ -132,13 +132,21 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final route = planned.route?.asData?.value.route;
     final planTitle = planned.displayTitle(italian: context.italian);
     final planner = ref.read(plannerProvider.notifier);
+    final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
     return PopScope(
       // Back first ends picking on the map
-      canPop: !_picking,
+      canPop: !radar && !_picking,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _setPicking(false);
+        if (!didPop) {
+          if (radar) {
+            ref.read(mapLayersProvider.notifier).setRadar(false);
+          } else {
+            _setPicking(false);
+          }
+        }
       },
       child: MapWithPanel(
+        focusOverlay: radar ? RadarFocus(title: route == null ? null : planTitle) : null,
         action: planned.canPlan && route != null && ref.watch(freeRecordingSupportedProvider)
             ? StartRecordingButton(
                 plannedM: route.lengthM,
@@ -167,11 +175,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             _draw(ref.read(plannerProvider));
           },
           onTap: (_, at) {
-            if (_picking) _add(PlanPoint.picked(at));
+            if (!radar && _picking) _add(PlanPoint.picked(at));
           },
         ),
-        // The radar's card while it is on
-        bottom: const RadarBottomBar(),
         // The layers on the map's right edge, as on the map section
         overlay: SafeArea(
           child: Align(

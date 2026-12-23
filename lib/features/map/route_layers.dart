@@ -17,7 +17,8 @@ import 'prebuilt_route.dart';
 /// Logical pixels left between the search field, layer buttons and credit.
 Rect markerViewport(Size size, EdgeInsets padding) {
   final free = math.max(0.0, size.height - padding.bottom - padding.top);
-  final top = padding.top + math.min(88.0, free * .52);
+  // Short map viewports lay out the layer controls under the header.
+  final top = padding.top + math.min(free < 288 ? 126.0 : 88.0, free * .52);
   final bottom = size.height - padding.bottom - math.min(60.0, free * .32);
   return Rect.fromLTRB(24 + padding.left, top, size.width - padding.right - 80, bottom);
 }
@@ -625,7 +626,7 @@ class RouteLayers {
         LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
         left: 40,
         top: rect?.top ?? 80,
-        right: 40,
+        right: rect == null ? 40 : 80,
         bottom: math.max(bottom, _bottomInset),
       ),
     );

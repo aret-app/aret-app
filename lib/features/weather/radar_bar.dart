@@ -7,11 +7,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
-import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
-import '../map/aret_map.dart' show mapControlsBottom;
+import '../map/layer_toggles.dart';
 import '../map/map_layers.dart';
+import '../map/map_sources.dart';
 import 'radar.dart';
 import 'time_format.dart';
 
@@ -32,8 +33,8 @@ class RadarBar extends ConsumerWidget {
       AsyncData(:final value) when value.frames.isEmpty => _Line(
         leading: const Icon(Icons.radar),
         text: context.words(
-          'Radar: the first picture arrives within 5 minutes.',
-          'Radar: la prima immagine arriva entro 5 minuti.',
+          'No observations available yet.',
+          'Nessuna osservazione ancora disponibile.',
         ),
       ),
       AsyncData(:final value) => Column(
@@ -46,13 +47,13 @@ class RadarBar extends ConsumerWidget {
                 // One picture can't be animated; the radar adds one every 5 minutes
                 tooltip: value.frames.length < 2
                     ? context.words(
-                        'Only one picture so far: the next in 5 minutes.',
-                        'Una sola immagine finora: la prossima tra 5 minuti.',
+                        'Only one observation available.',
+                        'È disponibile una sola osservazione.',
                       )
                     : state.playing
                     ? context.words('Pause', 'Pausa')
                     : context.words('Play', 'Riproduci'),
-                icon: Icon(state.playing ? Icons.pause : Icons.play_arrow),
+                icon: Icon(state.playing ? Icons.pause : Icons.play_arrow_outlined),
                 onPressed: value.frames.length < 2 ? null : radar.togglePlay,
               ),
               Expanded(
@@ -88,6 +89,18 @@ class RadarBar extends ConsumerWidget {
                 ),
             ],
           ),
+          if (value.frames.length > 1)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(60, 0, 52, 6),
+              child: Wrap(
+                alignment: WrapAlignment.spaceBetween,
+                spacing: 16,
+                children: [
+                  Text(clock(value.frames.first.time), style: Minimal.note(context, 10)),
+                  Text(clock(value.frames.last.time), style: Minimal.note(context, 10)),
+                ],
+              ),
+            ),
           _LegendStrip(steps: value.legend),
           _RadarFooter(answer: value),
         ],
@@ -422,59 +435,106 @@ class RainLegend extends StatelessWidget {
   }
 }
 
-/// The radar along the bottom of the visible map: its card while it is on (the map's Radar meteo
-/// button, `LayerToggles`, switches it). Every map screen with weather shows it, so the radar looks
-/// the same everywhere. Switching it on folds a phone's sheet down ([MakeRoom]): the radar is for
-/// looking at the map.
-///
-/// [centre] (Registra) sits above the map credit or the radar card.
-class RadarBottomBar extends ConsumerWidget {
-  const RadarBottomBar({super.key, this.centre});
-
-  final Widget? centre;
-
+/// A dedicated radar viewport over the same MapLibre instance.
+class RadarFocus extends ConsumerWidget {
+  const RadarFocus({super.key, this.title});
+  final String? title;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.listen(radarProvider.select((radar) => radar.on), (_, on) {
-      if (on) const MakeRoom().dispatch(context);
-    });
-    final centre = this.centre;
-    if (!ref.watch(radarProvider.select((radar) => radar.on))) {
-      // Kept mounted with nothing to show: it still hears the radar go on
-      if (centre == null) return const SizedBox.shrink();
-      return SafeArea(
-        top: false,
-        child: Align(
-          alignment: Alignment.bottomCenter,
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: mapControlsBottom),
-            child: centre,
-          ),
-        ),
-      );
-    }
+    void close() => ref.read(mapLayersProvider.notifier).setRadar(false);
+    final latest = ref.watch(radarProvider.select((r) => r.frames.lastOrNull?.time));
     return SafeArea(
-      top: false,
-      child: Align(
-        alignment: Alignment.bottomCenter,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (centre != null) ...[centre, const SizedBox(height: 10)],
-              // A place sheet can leave less than half of a short window.
-              Flexible(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: 560,
-                    maxHeight: MediaQuery.sizeOf(context).height * .48,
-                  ),
-                  child: const SingleChildScrollView(child: RadarBar()),
+      child: LayoutBuilder(
+        builder: (context, box) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                hitTestBehavior: HitTestBehavior.deferToChild,
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Glass(
+                            child: TextButton.icon(
+                              onPressed: close,
+                              icon: const Icon(Icons.arrow_back),
+                              label: Text(context.words('Weather radar', 'Radar meteo')),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (latest != null)
+                          Flexible(
+                            child: Glass(
+                              child: Padding(
+                                padding: const EdgeInsets.all(10),
+                                child: Text(
+                                  '${context.words("Latest frame", "Ultimo frame")} ${clock(latest)}',
+                                  style: Minimal.label,
+                                ),
+                              ),
+                            ),
+                          ),
+                        const Spacer(),
+                        const LayerToggles(),
+                      ],
+                    ),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxHeight: box.maxHeight * .58),
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (title != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Glass(
+                          radius: 16,
+                          child: TextButton.icon(
+                            onPressed: close,
+                            icon: const Icon(Icons.arrow_back),
+                            label: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(title!, style: Minimal.label),
+                                Text(
+                                  context.words('Back to hike', 'Torna all’escursione'),
+                                  style: Minimal.note(context),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    const MapSources(),
+                    Center(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(10, 0, 10, 12),
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(maxWidth: 560),
+                          child: RadarBar(),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

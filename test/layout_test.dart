@@ -173,7 +173,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Resume'), findsOneWidget);
     expect(find.text('Repeat'), findsOneWidget);
-    expect(find.byTooltip('Rename'), findsOneWidget);
+    expect(find.byTooltip('Manage activity'), findsOneWidget);
   });
 
   atEverySize('finish recording with and without a fix', (tester) async {

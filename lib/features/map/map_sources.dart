@@ -33,21 +33,58 @@ class MapSources extends ConsumerWidget {
           showDragHandle: true,
           builder: (_) => _Sources(includeRadar),
         ),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
-          decoration: BoxDecoration(
-            color: const Color(0xee20272c),
-            border: Border.all(color: Colors.white54),
-            borderRadius: BorderRadius.circular(6),
-          ),
-          child: Text(
-            '© OpenMapTiles © OpenStreetMap contributors · $label',
-            style: const TextStyle(color: Colors.white, fontSize: 10, height: 1.15),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.35,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: _CreditChip(
+                  child: Text(
+                    '© OpenMapTiles · © OpenStreetMap contributors',
+                    style: const TextStyle(color: Colors.white, fontSize: 10, height: 1.1),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              _CreditChip(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.info_outline, color: Colors.white70, size: 13),
+                    const SizedBox(width: 4),
+                    Text(
+                      label,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+}
+
+class _CreditChip extends StatelessWidget {
+  const _CreditChip({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+    decoration: BoxDecoration(
+      color: const Color(0xee20272c),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: Colors.white24),
+    ),
+    child: child,
+  );
 }
 
 class _Sources extends ConsumerWidget {

@@ -57,14 +57,23 @@ class _ElevationChartState extends State<ElevationChart> {
       builder: (context, constraints) {
         final width = constraints.maxWidth;
         final elevations = widget.samples.map((sample) => sample.ele);
+        final distance = widget.samples.isEmpty
+            ? null
+            : _cursor ?? widget.samples.reduce((a, b) => a.ele >= b.ele ? a : b).distance;
+        final index = distance == null ? 0 : nearestSample(widget.samples, distance);
+        final sample = widget.samples.elementAtOrNull(index);
+        String describe(Sample p) =>
+            '${km(p.distance, italian: context.italian)} · ${p.ele.round()} m';
+        final readout = sample == null ? null : describe(sample);
+        final forward = index + 1 < widget.samples.length;
+        final back = index > 0;
         return Semantics(
           slider: true,
-          onIncrease: elevations.isEmpty
-              ? null
-              : () => _select(nearestSample(widget.samples, _cursor ?? 0) + 1),
-          onDecrease: elevations.isEmpty
-              ? null
-              : () => _select(nearestSample(widget.samples, _cursor ?? 0) - 1),
+          value: readout,
+          increasedValue: forward ? describe(widget.samples[index + 1]) : null,
+          decreasedValue: back ? describe(widget.samples[index - 1]) : null,
+          onIncrease: forward ? () => _select(index + 1) : null,
+          onDecrease: back ? () => _select(index - 1) : null,
           label: elevations.isEmpty
               ? context.words(
                   'Elevation profile unavailable',
@@ -89,39 +98,30 @@ class _ElevationChartState extends State<ElevationChart> {
                     painter: _ChartPainter(
                       italian: context.italian,
                       samples: widget.samples,
-                      cursor: _cursor,
+                      cursor: sample?.distance,
                       axis: theme.colorScheme.onSurfaceVariant,
                       returns: widget.returns,
                       cursorColor: theme.colorScheme.primary,
                       text: theme.textTheme.labelSmall ?? const TextStyle(fontSize: 11),
                     ),
                   ),
-                  if (_cursor case final distance?)
-                    Builder(
-                      builder: (context) {
-                        final i = widget.samples
-                            .indexWhere((s) => s.distance >= distance)
-                            .clamp(0, widget.samples.length - 1);
-                        return Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primaryContainer,
-                            borderRadius: BorderRadius.circular(6),
+                  if (readout != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.primaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: ExcludeSemantics(
+                        child: Text(
+                          readout,
+                          key: const ValueKey('elevation-readout'),
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            color: theme.colorScheme.onPrimaryContainer,
                           ),
-                          child: Semantics(
-                            liveRegion: true,
-                            child: Text(
-                              '${km(distance, italian: context.italian)} · '
-                              '${widget.samples[i].ele.round()} m',
-                              key: const ValueKey('elevation-readout'),
-                              textAlign: TextAlign.center,
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: theme.colorScheme.onPrimaryContainer,
-                              ),
-                            ),
-                          ),
-                        );
-                      },
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -235,27 +235,14 @@ class _ChartPainter extends CustomPainter {
         ..strokeWidth = 2.6
         ..style = PaintingStyle.stroke,
     );
-    final at = cursor;
-    final sample = at == null
-        ? samples.reduce((a, b) => a.ele >= b.ele ? a : b)
-        : samples[nearestSample(samples, at)];
-    final dot = point(sample);
-    if (at == null) {
-      _label(
-        canvas,
-        '${italian ? 'Punto alto' : 'High point'} · ${sample.ele.round()} m',
-        Offset(dot.dx - 48, 3),
-      );
-    } else {
-      canvas.drawLine(
-        dot,
-        Offset(dot.dx, y(low)),
-        Paint()
-          ..color = cursorColor
-          ..strokeWidth = 1.5,
-      );
-      canvas.drawCircle(dot, 6, Paint()..color = const Color(0xffffffff));
+    final dot = point(samples[nearestSample(samples, cursor ?? 0)]);
+    final guide = Paint()
+      ..color = cursorColor
+      ..strokeWidth = 1.2;
+    for (var dy = dot.dy; dy < y(low); dy += 6) {
+      canvas.drawLine(Offset(dot.dx, dy), Offset(dot.dx, math.min(dy + 3, y(low))), guide);
     }
+    canvas.drawCircle(dot, 6, Paint()..color = const Color(0xffffffff));
     canvas.drawCircle(dot, 4, Paint()..color = cursorColor);
   }
 

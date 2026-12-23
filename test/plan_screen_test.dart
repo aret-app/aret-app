@@ -195,7 +195,7 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     expect(api.requests.first.path, '/api/places/v1/plan/trace');
     expect(find.textContaining('Percorso dalla tua escursione.'), findsOneWidget);
-    expect(find.textContaining('Percorso dalla tua escursione · '), findsOneWidget, reason: 'card');
+    expect(find.text('Percorso dalla tua escursione'), findsOneWidget, reason: 'card');
     expect(find.textContaining('Partenza · '), findsOneWidget);
     expect(find.textContaining('Arrivo · '), findsOneWidget);
     final inizia = find.widgetWithText(FilledButton, 'Inizia');
