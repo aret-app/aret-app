@@ -48,8 +48,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     Companion.shared.publish(
       state, route: state.trailID, title: state.trailTitle, ended: ended, force: force)
   }
-  private func command(_ action: String) {
-    guard var state = live, let file = currentFile else { return }
+  private func command(_ action: String) -> Bool {
+    guard var state = live, let file = currentFile else { return false }
     switch action {
     case "pause":
       locations.stopUpdatingLocation()
@@ -60,22 +60,23 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     case "finish":
       if count > 0, var meta = currentMeta {
         meta.completed = true
-        do { try writeMeta(meta, for: file) } catch { return }
+        do { try writeMeta(meta, for: file) } catch { return false }
       }
       stop(completed: true)
-      return
-    default: return
+      return true
+    default: return false
     }
     WatchBridge.shared.event(paused: state.runningSince == nil, at: Date())
     live = state
     broadcast(state)
     channel.invokeMethod("changed", arguments: status)
+    return true
   }
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "app.aret/free_recording", binaryMessenger: messenger)
     super.init()
-    Companion.shared.control = { [weak self] in self?.command($0) }
+    Companion.shared.control = { [weak self] in self?.command($0) ?? false }
     Companion.shared.onChange = { [weak self] in
       self?.channel.invokeMethod("watchImported", arguments: nil)
     }

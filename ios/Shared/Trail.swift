@@ -15,7 +15,7 @@ struct Geo: Codable, Equatable {
     self.init(pair[0], pair[1])
   }
   var x: Double { (lon + 180) / 360 }
-  var y: Double { (1 - asinh(tan(lat * .pi / 180)) / .pi) / 2 }
+  var y: Double { (1 - asinh(tan(max(-85.0511, min(85.0511, lat)) * .pi / 180)) / .pi) / 2 }
   static func project(_ x: Double, _ y: Double) -> Geo {
     Geo(x * 360 - 180, atan(sinh(.pi * (1 - 2 * y))) * 180 / .pi)
   }
@@ -33,8 +33,8 @@ struct Trail: Codable, Identifiable {
   var complete: Bool?
   var points: [[Double]]?
   var navigable: Bool {
-    complete != false && lines?.isEmpty == false
-      && lines!.allSatisfy { $0.count > 1 && $0.allSatisfy { Geo($0) != nil } }
+    guard let lines, !lines.isEmpty, complete != false else { return false }
+    return lines.allSatisfy { $0.count > 1 && $0.allSatisfy { Geo($0) != nil } }
   }
   var paths: [[Geo]] { (lines ?? []).map { $0.compactMap(Geo.init) } }
 }
@@ -117,7 +117,10 @@ struct Live: Codable {
   let sent: Date
   func accepts(_ next: Live) -> Bool {
     guard next.scope == scope else { return false }
-    if next.hike.id == hike.id { return !ended && next.revision > revision }
+    if next.hike.id == hike.id {
+      // Only an explicit resume of the phone file creates a later segment.
+      return next.revision > revision && (!ended || next.hike.started > sent)
+    }
     return next.hike.started > hike.started
   }
   func permits(_ id: String, _ version: Int, _ action: String) -> Bool {

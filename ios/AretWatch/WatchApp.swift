@@ -357,7 +357,7 @@ private struct Dashboard: View {
                   chip(t("Paused", "In pausa"))
                 } else if let warning = weather(state) {
                   chip(warning).foregroundStyle(.yellow)
-                } else if let metres = atlas.guide?.remaining {
+                } else if position != nil, let metres = atlas.guide?.remaining {
                   chip(
                     "↗ \(Int(metres)) m" + (atlas.guide?.climbing.map { " ↑ \(Int($0)) m" } ?? ""))
                 } else {
@@ -484,7 +484,14 @@ private struct Dashboard: View {
         let circle = Path(ellipseIn: CGRect(x: a.x - 8, y: a.y - 8, width: 16, height: 16))
         ctx.fill(circle, with: .color(.cyan))
         ctx.stroke(circle, with: .color(.white), lineWidth: 2)
-        if let course = model.position?.course, course >= 0, model.peer == nil {
+        let course: Double? = {
+          if model.peer == nil, let course = model.position?.course, course >= 0 { return course }
+          guard let previous = model.trace.dropLast().last, previous.distance(p) > 4 else {
+            return nil
+          }
+          return atan2(p.x - previous.x, previous.y - p.y) * 180 / .pi
+        }()
+        if let course {
           ctx.translateBy(x: a.x, y: a.y)
           ctx.rotate(by: .degrees(course - 45))
           ctx.draw(Image(systemName: "location.fill"), at: .zero)

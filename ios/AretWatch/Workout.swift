@@ -84,8 +84,11 @@ final class Workout: NSObject, ObservableObject {
     link.selected = { [weak self] in self?.incoming = $0 }
     link.remoteChanged = { [weak self] in self?.syncPeer() }
     link.control = { [weak self] action in
-      guard let self, !self.busy else { return }
+      guard let self, !self.busy, self.hike != nil, action == "finish" || self.session != nil else {
+        return false
+      }
       if action == "finish" { self.finish() } else { self.toggle() }
+      return true
     }
     link.start()
     do {
@@ -152,6 +155,7 @@ final class Workout: NSObject, ObservableObject {
       workout.state == .running || workout.state == .paused
     {
       attach(workout)
+      workout.startMirroringToCompanionDevice { _, _ in }
       transition(running: workout.state == .running, date: Date())
     } else {
       // Do not count unobserved time after an unrecoverable interruption.

@@ -14,7 +14,7 @@ final class Companion: NSObject, WCSessionDelegate {
   typealias Reply = (Packet) -> Void
   var request: (Packet, @escaping Reply) -> Void = { _, reply in reply([:]) }
   var remoteChanged: () -> Void = {}
-  var control: (String) -> Void = { _ in }
+  var control: (String) -> Bool = { _ in false }
   var selected: (Trail) -> Void = { _ in }
   private let defaults = UserDefaults.standard
   var scope: String { defaults.string(forKey: "pairScope") ?? "" }
@@ -27,7 +27,7 @@ final class Companion: NSObject, WCSessionDelegate {
   private var selection: Data?
   private var token: String?
   private var consumed: String?
-  private var lastCommand: Int?
+  private var lastCommand: (Int, String)?
   private var reservedUntil = Date.distantPast
   var confirmed: UUID?
   var weather: Packet?
@@ -72,7 +72,9 @@ final class Companion: NSObject, WCSessionDelegate {
       reachable
     {
       send(["live": bytes]) { ack in
-        if let key = ack["applied"] as? String, key == frame.hike.id.uuidString {
+        if let key = ack["applied"] as? String, key == frame.hike.id.uuidString,
+          ack["revision"] as? Int == frame.revision
+        {
           self.confirmed = frame.hike.id
           self.remoteChanged()
         }
@@ -131,7 +133,11 @@ final class Companion: NSObject, WCSessionDelegate {
     }
     if packet["live"] != nil {
       ingest(packet)
-      if let remote { reply(["applied": remote.hike.id.uuidString]) } else { reply([:]) }
+      if let remote {
+        reply(["applied": remote.hike.id.uuidString, "revision": remote.revision])
+      } else {
+        reply([:])
+      }
       return
     }
     if let action = packet["cmd"] as? String {
@@ -141,10 +147,15 @@ final class Companion: NSObject, WCSessionDelegate {
         reply([:])
         return
       }
-      if lastCommand != own.revision {
-        lastCommand = own.revision
-        control(action)
+      if let previous = lastCommand, previous.0 == own.revision {
+        reply(["accepted": previous.1 == action])
+        return
       }
+      guard control(action) else {
+        reply([:])
+        return
+      }
+      lastCommand = (own.revision, action)
       reply(["accepted": true])  // The new state is authoritative, never this transport ACK.
     } else {
       request(packet, reply)
@@ -229,6 +240,12 @@ final class Companion: NSObject, WCSessionDelegate {
           scope: scope, sent: Date())
         defaults.set(rev, forKey: "ownerRev")
       }
+    }
+    if token == nil, session.applicationContext["scope"] as? String == scope,
+      let saved = session.applicationContext["token"] as? String
+    {
+      context["token"] = saved
+      context["trail"] = session.applicationContext["trail"]
     }
     if let own, own.scope == scope { context["live"] = try? JSONEncoder().encode(own) }
     if let token, let selection {
