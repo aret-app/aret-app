@@ -1,4 +1,4 @@
-# API client generated from the backend's OpenAPI contract (ADR-0022): never edit lib/api/generated
+# API client generated from the backend's OpenAPI contract: never edit lib/api/generated
 # by hand. Update with tool/update_api.sh (copies aret-backend/openapi/aret.json, regenerates).
 swagger_parser:
   schema_path: api/aret.json

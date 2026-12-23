@@ -1,5 +1,5 @@
 /// The planner's state: points, round trip, difficulty limit, and the route (places-svc
-/// `POST /v1/plan`, ADR-0006). Plans again after every change once there are two points. Ripeti
+/// `POST /v1/plan`). Plans again after every change once there are two points. Ripeti
 /// plans along a walked trace instead (`POST /v1/plan/trace`) until the hiker changes the plan.
 library;
 
@@ -51,7 +51,7 @@ class PlannerState {
   /// Back to the start by another way where there is one.
   final bool roundTrip;
 
-  /// The hardest SAC grade allowed (1–5), or null for no limit (the default, ADR-0006).
+  /// The hardest SAC grade allowed (1–5), or null for no limit (the default).
   final int? maxSac;
 
   /// The planned route, once there are two points.

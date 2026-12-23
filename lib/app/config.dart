@@ -1,4 +1,4 @@
-/// Build configuration: which flavour this is and where the backend lives (ADR-0022).
+/// Build configuration: which flavour this is and where the backend lives.
 ///
 /// Set at build time with `--dart-define-from-file=config/dev.json` (or `prod.json`).
 library;

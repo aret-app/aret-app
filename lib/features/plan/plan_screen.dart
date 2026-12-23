@@ -1,4 +1,4 @@
-/// Plan your own route (ADR-0006): a start, points to pass and a destination, from the place
+/// Plan your own route: a start, points to pass and a destination, from the place
 /// search or picked on the map, over every path, track and road.
 library;
 

@@ -1,11 +1,11 @@
 # aret-app — rules for Claude Code and other AI assistants
 
-Read [README.md](README.md), ADR-0022 (Flutter client) and the architecture spec
-(https://github.com/aret-app/aret-docs/blob/main/docs/architecture.md) before changing code.
+Read [README.md](README.md) and the design doc
+(https://github.com/aret-app/aret-docs/blob/main/docs/design.md) before changing code.
 
 ## Scope
 This repository is the **client**. Backend code belongs in aret-backend, map data and styles in aret-maps,
-documentation and ADRs in aret-docs. Never copy frontend code into the backend or the reverse.
+the design doc in aret-docs. Never copy frontend code into the backend or the reverse.
 
 ## Dart and Flutter
 - Follow **Effective Dart**; `flutter analyze` must report no issues (`analysis_options.yaml`), page width 100.
@@ -23,7 +23,7 @@ documentation and ADRs in aret-docs. Never copy frontend code into the backend o
   `test/layout_test.dart` renders every screen at five sizes, small web windows too, with normal and
   doubled text and fails on any overflow: add new screens to it.
 
-## Product rules (from the backend and the ADRs)
+## Product rules (from the backend and the design doc)
 - **Numbers and data only** on route and tour cards: no generated text.
 - **Weather wording is a safety rule:** "rain likely", "storm risk"; never imply it will stay dry. Rain and
   storm lines stay short ("Pioggia probabile dalle 14:20, al km 6,3"); the forecast's time goes on the
