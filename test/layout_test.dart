@@ -174,6 +174,13 @@ void main() {
     expect(find.text('Resume'), findsOneWidget);
     expect(find.text('Repeat'), findsOneWidget);
     expect(find.byTooltip('Manage activity'), findsOneWidget);
+    // The confirmation, with the hike's long name and where it goes from
+    await tester.ensureVisible(find.text('Delete'));
+    await tester.tap(find.text('Delete'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('” from this iPhone?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
   });
 
   atEverySize('finish recording with and without a fix', (tester) async {

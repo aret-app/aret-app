@@ -79,6 +79,10 @@ class TrackSync {
 
   static String _uploadedKey(String id) => 'recording.uploaded.$id';
   static String _closedKey(String id) => 'recording.closed.$id';
+  static String _goneKey(String id) => 'recording.gone.$id';
+
+  /// Where the ids of tracks to delete from the account wait for signal.
+  static const deletesKey = 'recording.deletes';
 
   /// Where a recording's new name waits for the server.
   static String titleKey(String id) => 'recording.title.$id';
@@ -90,9 +94,37 @@ class TrackSync {
   /// that the track is already completed (409). Null before.
   bool? closed(String id) => _prefs.getBool(_closedKey(id));
 
+  /// Whether the account has (or had) any of recording [id]: a batch or its flag went up.
+  bool sentToAccount(String id) => uploaded(id) > 0 || closed(id) != null;
+
+  /// Whether the account answered that track [id] was deleted (410, from another device or the
+  /// web): the phone's copy stays, and is never sent again.
+  bool gone(String id) => _prefs.getBool(_goneKey(id)) ?? false;
+
+  /// Tracks deleted on this phone whose deletion still has to reach the account.
+  List<String> get pendingDeletes => _prefs.getStringList(deletesKey) ?? const [];
+
+  /// Forgets everything kept about recording [id]: upload progress, flag, a name waiting.
+  Future<void> forget(String id) async {
+    for (final key in [_uploadedKey(id), _closedKey(id), _goneKey(id), titleKey(id)]) {
+      await _prefs.remove(key);
+    }
+  }
+
+  /// Deletes track [id] from the account with the next run (and every run after, until the
+  /// server answers), and cancels its uploads and renames.
+  Future<void> queueDelete(String id) async {
+    await forget(id);
+    if (!pendingDeletes.contains(id)) {
+      await _prefs.setStringList(deletesKey, [...pendingDeletes, id]);
+    }
+    onChange();
+  }
+
   /// Where recording [id] stands, with [points] fixes on the phone and the hiker's [completed]
   /// answer (null while it runs).
   RecordingSync statusOf(String id, {required int points, bool? completed}) {
+    if (gone(id)) return (pending: 0, synced: true, error: null);
     final closed = this.closed(id);
     final pending = closed == true ? 0 : (points - uploaded(id)).clamp(0, points);
     return (
@@ -105,15 +137,34 @@ class TrackSync {
     );
   }
 
-  /// Uploads [queue] (oldest first) one batch at a time through [tracks]. Stops at the first
-  /// network or server failure and sets [retryAt]; a refused recording (400) is set aside and the
-  /// next one goes on. Nothing is sent without consent. True if the server took anything.
+  /// Sends the [pendingDeletes] first, then uploads [queue] (oldest first) one batch at a time
+  /// through [tracks]. Stops at the first network or server failure and sets [retryAt]; a refused
+  /// recording (400) is set aside and the next one goes on; one deleted on the account (410) is
+  /// never sent again. No upload without consent; deletions go regardless (the hiker asked, and
+  /// they carry no data). True if the server took anything.
   Future<bool> run(TracksClient tracks, List<SyncSource> queue) async {
     retryAt = null;
     var sent = false;
+    for (final id in pendingDeletes) {
+      try {
+        await tracks.deleteTrack(id: id);
+      } on DioException catch (error) {
+        // 404: never reached the account, or already deleted there
+        if (error.response?.statusCode != 404) {
+          _waitAfterFailure();
+          return sent;
+        }
+      }
+      _backoff = null;
+      sent = true;
+      await _prefs.setStringList(deletesKey, [...pendingDeletes]..remove(id));
+      onChange();
+    }
     for (final recording in queue) {
       if (!_consented) break;
       if (_failed.containsKey(recording.id) ||
+          gone(recording.id) ||
+          pendingDeletes.contains(recording.id) ||
           (closed(recording.id) == true && _prefs.getString(titleKey(recording.id)) == null)) {
         continue;
       }
@@ -125,17 +176,26 @@ class TrackSync {
             _failed[recording.id] = error;
           case 409:
             await _prefs.setBool(_closedKey(recording.id), true);
+          case 410:
+            // Deleted on the account elsewhere: drop what waits for it, never retry
+            await forget(recording.id);
+            await _prefs.setBool(_goneKey(recording.id), true);
           default:
             // No signal, a timeout, 5xx, 401 (the account renews or signs out): keep everything
-            final doubled = _backoff == null ? firstRetry : _backoff! * 2;
-            _backoff = doubled > lastRetry ? lastRetry : doubled;
-            retryAt = now().add(_backoff!);
+            _waitAfterFailure();
             return sent;
         }
         onChange();
       }
     }
     return sent;
+  }
+
+  /// Sets [retryAt]: 30 s after the first failure in a row, doubling up to 15 min.
+  void _waitAfterFailure() {
+    final doubled = _backoff == null ? firstRetry : _backoff! * 2;
+    _backoff = doubled > lastRetry ? lastRetry : doubled;
+    retryAt = now().add(_backoff!);
   }
 
   /// Sends [recording]'s fixes not acknowledged yet, then, once stopped, its completed flag, then
@@ -311,8 +371,23 @@ class TrackSyncer extends Notifier<int> {
     return (
       pending: status.pending,
       error: status.error,
-      synced: status.synced && named && _sync.uploaded(id) >= points,
+      synced: status.synced && named && (_sync.gone(id) || _sync.uploaded(id) >= points),
     );
+  }
+
+  /// See [TrackSync.sentToAccount].
+  bool sentToAccount(String id) => _sync.sentToAccount(id);
+
+  /// Track ids deleted on this phone, still to be deleted from the account.
+  List<String> get pendingDeletes => _sync.pendingDeletes;
+
+  /// Forgets recording [id], deleted from this phone and (or) from the account.
+  Future<void> forget(String id) => _sync.forget(id);
+
+  /// Deletes track [id] from the account as soon as there is signal (see [TrackSync.queueDelete]).
+  Future<void> queueDelete(String id) async {
+    await _sync.queueDelete(id);
+    unawaited(sync());
   }
 
   /// Names recording [id] [title] on the phone and, with the hiker's consent, on the account with
@@ -328,7 +403,7 @@ class TrackSyncer extends Notifier<int> {
 
   /// Uploads what is pending; a call during a run makes it run once more afterwards.
   Future<void> sync() async {
-    if (ref.read(syncTracksProvider) != true) return;
+    if (ref.read(syncTracksProvider) != true && _sync.pendingDeletes.isEmpty) return;
     if (_running) {
       _again = true;
       return;

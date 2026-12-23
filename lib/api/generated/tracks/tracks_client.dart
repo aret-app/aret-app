@@ -207,6 +207,49 @@ class TracksClient {
     return models.TrackDetail.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// `DELETE /v1/tracks/{id}`: deletes one of the user's tracks with its points and breaks.
+  /// Idempotent: 204 again for a track this user already deleted. Unknown ids and other users'
+  /// tracks get the same 404, so nobody can probe ids. Later writes to the id answer 410.
+  Future<void> deleteTrack({
+    Map<String, Object?> extra = const {
+      "openapi.servers": [
+        {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
+      ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Track id
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/tracks/v1/tracks/" + Uri.encodeComponent(id),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
   /// `PATCH /v1/tracks/{id}`: marks a track completed or resumable (and renames it).
   Future<models.TrackSummary> updateTrack({
     Map<String, Object?> extra = const {

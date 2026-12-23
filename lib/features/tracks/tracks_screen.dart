@@ -4,6 +4,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:dio/dio.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -34,6 +35,94 @@ import 'tracks.dart';
 String _title(BuildContext context, String? title, DateTime started) =>
     title ?? freeRecordingTitle(started, italian: context.italian);
 
+/// Deletes hike [id], named [name], once the hiker confirms, wherever it is: first from the
+/// account ([onAccount], or anything of it this phone uploaded), then from this phone ([onPhone]).
+/// Without signal the phone's copy goes now and the account's with the next sync. Never the
+/// running recording. True when it is gone (from the account maybe still on its way).
+Future<bool> _deleteAfterAsking(
+  BuildContext context,
+  String id, {
+  required String name,
+  required bool onPhone,
+  required bool onAccount,
+}) async {
+  // The row or panel asking may be gone by the end (the list updates first)
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.of(context);
+  final italian = context.italian;
+  bool running() {
+    final status = container.read(recordingProvider);
+    return status.recording && status.id == id;
+  }
+
+  if (running()) return false;
+  final syncer = onPhone ? container.read(trackSyncProvider.notifier) : null;
+  final account = onAccount || (syncer?.sentToAccount(id) ?? false);
+  final where = !account
+      ? context.words('from this iPhone', 'da questo iPhone')
+      : onPhone
+      ? context.words(
+          'from this iPhone and from your account',
+          'da questo iPhone e dal tuo account',
+        )
+      : context.words('from your account', 'dal tuo account');
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (context) => AlertDialog(
+      scrollable: true,
+      title: Text(context.words('Delete “$name” $where?', 'Eliminare «$name» $where?')),
+      content: Text(context.words('This cannot be undone.', 'Non si può annullare.')),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, false),
+          child: Text(context.words('Cancel', 'Annulla')),
+        ),
+        TextButton(
+          onPressed: () => Navigator.pop(context, true),
+          child: Text(context.words('Delete', 'Elimina')),
+        ),
+      ],
+    ),
+  );
+  if (confirmed != true || running()) return false;
+  final tracks = container.read(tracksProvider.notifier);
+  try {
+    if (account) {
+      try {
+        await tracks.delete(id);
+      } on DioException catch (error) {
+        final status = error.response?.statusCode;
+        // No signal, a timeout, the server or the session: the account's copy goes later
+        final later = status == null || status == 401 || status == 429 || status >= 500;
+        if (syncer == null || !later) rethrow;
+        await syncer.queueDelete(id);
+        tracks.drop(id);
+      }
+    }
+    if (syncer != null) {
+      try {
+        await deleteRecording(id);
+      } on Exception {
+        messenger.showSnackBar(
+          SnackBar(content: Text(italian ? 'Eliminazione non riuscita.' : 'Delete failed.')),
+        );
+        return false;
+      }
+      // A first batch may be on its way: the account gets the deletion too (404 if it never got it)
+      if (!account && container.read(syncTracksProvider) == true) {
+        await syncer.queueDelete(id);
+      } else {
+        await syncer.forget(id);
+      }
+      container.invalidate(localRecordingsProvider);
+    }
+    return true;
+  } on Exception catch (error) {
+    messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
+    return false;
+  }
+}
+
 /// The list of hikes: the page itself on every screen, no map behind it.
 class TracksScreen extends ConsumerWidget {
   const TracksScreen({super.key});
@@ -47,8 +136,17 @@ class TracksScreen extends ConsumerWidget {
     final state = ref.watch(tracksProvider);
     final tracks = ref.read(tracksProvider.notifier);
     final running = status.recording ? status.id : null;
+    // Deleted on this phone, still to be deleted from the account (no signal): not shown again
+    if (canRecord) ref.watch(trackSyncProvider);
+    final deleting = {
+      if (canRecord)
+        for (final id in ref.read(trackSyncProvider.notifier).pendingDeletes) id.toLowerCase(),
+    };
     // The running recording is at the top; the account may already have its first points
-    final activities = mergeActivities(local?.value ?? const [], state.items, running: running);
+    final activities = mergeActivities(local?.value ?? const [], [
+      for (final t in state.items)
+        if (!deleting.contains(t.id.toLowerCase())) t,
+    ], running: running);
     final loading = state.list is AsyncLoading || (local?.isLoading ?? false);
     return SafeArea(
       child: Center(
@@ -84,12 +182,9 @@ class TracksScreen extends ConsumerWidget {
                             .copyWith(letterSpacing: 1, fontWeight: FontWeight.bold),
                       ),
                     ),
-                  if (activity.local != null)
-                    _ManageRow(key: ValueKey(activity.id), activity: activity)
-                  else
-                    ActivityCard(activity, key: ValueKey(activity.id)),
+                  _ManageRow(key: ValueKey(activity.id), activity: activity),
                 ],
-                if (activities.any((a) => a.local != null))
+                if (activities.isNotEmpty)
                   Text(
                     context.words(
                       'Swipe left to manage a recording.',
@@ -168,11 +263,12 @@ class _ManageRowState extends ConsumerState<_ManageRow> {
     final label = context.words('Delete', 'Elimina');
     Future<void> remove() async {
       setState(() => open = false);
-      await deleteRecordingAfterAsking(
+      await _deleteAfterAsking(
         context,
-        ref,
         activity.id,
         name: _title(context, activity.title, activity.started),
+        onPhone: activity.local != null,
+        onAccount: activity.remote != null,
       );
     }
 
@@ -690,18 +786,20 @@ class TrackDetailPanel extends ConsumerWidget {
           const SizedBox(height: 12),
           _RepeatButton(route: route, trace: trace),
         ],
-        if (local != null && !running) ...[
+        if (!running && (local != null || remote != null)) ...[
           const SizedBox(height: 12),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
-              if (!local.completed) ResumeRecordingButton(id: id),
-              OutlinedButton.icon(
-                onPressed: () => exportRecordingGpx(context, id),
-                icon: const Icon(Icons.file_download_outlined),
-                label: Text(context.words('Export GPX', 'Esporta GPX')),
-              ),
+              if (local != null) ...[
+                if (!local.completed) ResumeRecordingButton(id: id),
+                OutlinedButton.icon(
+                  onPressed: () => exportRecordingGpx(context, id),
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: Text(context.words('Export GPX', 'Esporta GPX')),
+                ),
+              ],
               FilledButton.tonalIcon(
                 style: FilledButton.styleFrom(
                   minimumSize: const Size(48, 48),
@@ -710,14 +808,21 @@ class TrackDetailPanel extends ConsumerWidget {
                   foregroundColor: Theme.of(context).colorScheme.error,
                 ),
                 onPressed: () async {
-                  if (await deleteRecordingAfterAsking(
-                        context,
-                        ref,
-                        id,
-                        name: _title(context, local.title, local.started),
-                      ) &&
-                      context.mounted) {
-                    context.go('/tracks');
+                  final router = GoRouter.maybeOf(context);
+                  if (await _deleteAfterAsking(
+                    context,
+                    id,
+                    name: local != null
+                        ? _title(context, local.title, local.started)
+                        : _title(
+                            context,
+                            remote!.title.isEmpty ? null : remote.title,
+                            remote.startedAt,
+                          ),
+                    onPhone: local != null,
+                    onAccount: remote != null,
+                  )) {
+                    router?.go('/tracks');
                   }
                 },
                 icon: const Icon(Icons.delete_outline),
