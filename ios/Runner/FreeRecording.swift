@@ -46,6 +46,9 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "app.aret/free_recording", binaryMessenger: messenger)
     super.init()
+    Companion.shared.onChange = { [weak self] in
+      self?.channel.invokeMethod("watchImported", arguments: nil)
+    }
     locations.delegate = self
     locations.activityType = .fitness
     locations.desiredAccuracy = kCLLocationAccuracyBest
@@ -126,20 +129,11 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   }
 
   private func directory() throws -> URL {
-    let base = try files.url(
-      for: .applicationSupportDirectory, in: .userDomainMask,
-      appropriateFor: nil, create: true
-    )
-    var dir = base.appendingPathComponent("private-recordings", isDirectory: true)
-    try files.createDirectory(at: dir, withIntermediateDirectories: true)
-    var values = URLResourceValues()
-    values.isExcludedFromBackup = true
-    try dir.setResourceValues(values)
-    return dir
+    try privateFolder("private-recordings")
   }
 
   private func requestStart(_ args: [String: Any], _ reply: @escaping FlutterResult) {
-    guard started == nil, pendingStart == nil else {
+    guard !Companion.shared.peerActive, started == nil, pendingStart == nil else {
       fail(reply, "busy")
       return
     }
@@ -174,6 +168,10 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   }
 
   private func begin(_ reply: FlutterResult, _ args: [String: Any]) {
+    guard !Companion.shared.peerActive else {
+      fail(reply, "busy")
+      return
+    }
     guard locations.accuracyAuthorization == .fullAccuracy else {
       fail(reply, "accuracy")
       return
@@ -212,6 +210,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       }
       started = Date()
       locations.allowsBackgroundLocationUpdates = true
+      Companion.shared.recording(true)
       locations.startUpdatingLocation()
       reply(status)
     } catch {
@@ -229,6 +228,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         try? files.removeItem(at: metaFile(file))
       }
     }
+    Companion.shared.recording(false)
     started = nil
     currentFile = nil
     currentMeta = nil

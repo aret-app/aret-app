@@ -153,6 +153,33 @@ void main() {
     );
   }
 
+  testWidgets('a Watch import refreshes local activities without starting GPS', (tester) async {
+    final recorder = mockRecorder();
+    await tester.pumpWidget(await app(_controls));
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.byType(CurrentRecording)));
+    expect(await scope.read(localRecordingsProvider.future), isEmpty);
+    recorder.saved.add({
+      'id': 'watch',
+      'started': 1700000000.0,
+      'seconds': 300.0,
+      'points': 2,
+      'completed': true,
+    });
+    await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger.handlePlatformMessage(
+      _channel.name,
+      const StandardMethodCodec().encodeMethodCall(const MethodCall('watchImported')),
+      (_) {},
+    );
+    await tester.pumpAndSettle();
+    final imported = (await scope.read(localRecordingsProvider.future)).single;
+    expect(imported.route, isNull);
+    expect(imported.id, 'watch');
+    expect(scope.read(watchImportProvider), 1);
+    expect(recorder.named('start'), isEmpty);
+    expect(scope.read(recordingProvider).recording, isFalse);
+  });
+
   testWidgets('starts only along the route, with the route kept; Activities shows it running', (
     tester,
   ) async {

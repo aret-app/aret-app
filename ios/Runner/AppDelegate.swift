@@ -9,6 +9,7 @@ import UIKit
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    Companion.shared.start()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
