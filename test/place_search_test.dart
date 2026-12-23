@@ -1,11 +1,18 @@
 // Search results say where each place is, so same-named places can be told apart.
 
+import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
+import 'package:aret/features/map/map_screen.dart';
+import 'package:aret/features/map/peak_tap.dart';
 import 'package:aret/features/map/place_search_field.dart';
+import 'package:aret/features/recording/free_recording.dart';
+import 'package:aret/features/recording/position.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_api.dart';
 
@@ -65,8 +72,32 @@ Map<String, Object?> monteCroceAnswer() => {
   'data': {'attribution': '© OpenStreetMap contributors', 'license': 'ODbL-1.0'},
 };
 
-/// The search field over [answer], with "monte croce" typed and the results shown.
-Future<void> pumpSearch(WidgetTester tester, Map<String, Object?> answer) async {
+/// Twenty peaks called Monte Croce, each in its own comune ("Comune 1" to "Comune 20").
+Map<String, Object?> twentyMonteCroce() => {
+  'places': [
+    for (var i = 1; i <= 20; i++)
+      {
+        'id': 'node/$i',
+        'kind': 'peak',
+        'type': 'peak',
+        'name': 'Monte Croce',
+        'ele': 1000 + i,
+        'position': [10.0 + i / 10, 44.0],
+        'area': {'comune': 'Comune $i', 'province_code': 'LU', 'region': 'Toscana'},
+        'score': 2.1,
+      },
+  ],
+  'data': {'attribution': '© OpenStreetMap contributors', 'license': 'ODbL-1.0'},
+};
+
+/// The search field over [answer], with "monte croce" typed and the results shown; [near] as the
+/// field's (the map's centre). The fake API, with the requests it got.
+Future<FakeApi> pumpSearch(
+  WidgetTester tester,
+  Map<String, Object?> answer, {
+  LatLng? Function()? near,
+  LatLng? here,
+}) async {
   final api = FakeApi({'/api/places/v1/places': (_) => (status: 200, body: answer)});
   await tester.pumpWidget(
     ProviderScope(
@@ -75,14 +106,66 @@ Future<void> pumpSearch(WidgetTester tester, Map<String, Object?> answer) async 
         theme: lightTheme(),
         darkTheme: darkTheme(),
         home: Scaffold(
-          body: SingleChildScrollView(child: PlaceSearchField(onSelected: (_) {})),
+          body: SingleChildScrollView(
+            child: PlaceSearchField(near: near, onSelected: (_) {}),
+          ),
         ),
       ),
     ),
   );
+  if (here != null) {
+    ProviderScope.containerOf(tester.element(find.byType(PlaceSearchField)))
+        .read(userPositionProvider.notifier)
+        .update(here);
+  }
   await tester.enterText(find.byType(TextField), 'monte croce');
   await tester.pump(const Duration(milliseconds: 310));
   await tester.pumpAndSettle();
+  return api;
+}
+
+/// The map section with "monte croce" typed in its search bar and [twentyMonteCroce] found.
+Future<void> pumpMapSearch(WidgetTester tester) async {
+  SharedPreferences.setMockInitialValues({});
+  final preferences = await SharedPreferences.getInstance();
+  final api = FakeApi({'/api/places/v1/places': (_) => (status: 200, body: twentyMonteCroce())});
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        dioProvider.overrideWithValue(api.dio()),
+        sharedPreferencesProvider.overrideWithValue(preferences),
+        freeRecordingSupportedProvider.overrideWithValue(false),
+      ],
+      child: MaterialApp(
+        theme: lightTheme(),
+        darkTheme: darkTheme(),
+        home: const Scaffold(body: MapScreen()),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.enterText(find.byType(TextField), 'monte croce');
+  await tester.pump(const Duration(milliseconds: 310));
+  await tester.pump();
+  await tester.pump();
+}
+
+/// Scrolls the map's search results to the last of [twentyMonteCroce]; the field stays on screen.
+Future<void> scrollToTheLastResult(WidgetTester tester) async {
+  final last = find.textContaining('Comune 20 (LU)');
+  await tester.scrollUntilVisible(
+    last,
+    // Rows are tall with doubled text on a small phone
+    400,
+    // The results' own list, not the overlay around them
+    scrollable: find.descendant(
+      of: find.descendant(of: find.byType(PlaceSearchField), matching: find.byType(ListView)),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.pump();
+  expect(last.hitTestable(), findsOneWidget);
+  expect(find.byType(TextField).hitTestable(), findsOneWidget, reason: 'the field stays');
 }
 
 void main() {
@@ -92,5 +175,56 @@ void main() {
     expect(find.text('Peak · 1314 m · Stazzema (LU) · Toscana'), findsOneWidget);
     expect(find.text('Peak · 808 m · Emilia-Romagna'), findsOneWidget, reason: 'region only');
     expect(find.text('Peak'), findsOneWidget, reason: 'nothing known: kind only, as before');
+  });
+
+  testWidgets('asks for 20 places, the nearest to the map\'s centre first', (tester) async {
+    final api = await pumpSearch(
+      tester,
+      monteCroceAnswer(),
+      near: () => const LatLng(44.0, 10.3),
+      here: const LatLng(43.57, 12.14),
+    );
+    expect(api.requests.single.uri.queryParameters, {
+      'q': 'monte croce',
+      'limit': '20',
+      'near': '10.30000,44.00000',
+    });
+  });
+
+  // Before the map is ready the hiker's position; unknown or abroad (Paris), none
+  for (final (here, near) in [
+    (const LatLng(43.57, 12.14), '12.14000,43.57000'),
+    (const LatLng(48.86, 2.35), null),
+    (null, null),
+  ]) {
+    testWidgets('without the map, near is $near for the hiker at $here', (tester) async {
+      final api = await pumpSearch(tester, monteCroceAnswer(), near: () => null, here: here);
+      expect(api.requests.single.uri.queryParameters['near'], near);
+    });
+  }
+
+  testWidgets('over the map, all 20 results scroll under the field', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await pumpMapSearch(tester);
+    expect(find.textContaining('Comune 1 (LU)').hitTestable(), findsOneWidget);
+    await scrollToTheLastResult(tester);
+  });
+
+  test('a tapped peak is looked up near where it is', () async {
+    final api = FakeApi({'/api/places/v1/places': (_) => (status: 200, body: twentyMonteCroce())});
+    final hit = await findPeak(AretApi(api.dio()), (
+      name: 'Monte Croce',
+      at: const LatLng(44.0, 10.7),
+    ));
+    expect(api.requests.single.uri.queryParameters, {
+      'q': 'Monte Croce',
+      'limit': '10',
+      'near': '10.70000,44.00000',
+    });
+    expect(hit?.id, 'node/7');
   });
 }

@@ -312,6 +312,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     Widget field(String hint, {bool end = false}) => PlaceSearchField(
       key: ValueKey(hint),
       planner: true,
+      near: () => _layers?.map.cameraPosition?.target,
       hint: hint,
       clearOnSelect: true,
       onSelected: (place) {

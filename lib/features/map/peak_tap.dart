@@ -4,6 +4,7 @@ library;
 import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../api/generated/aret_api.dart';
+import 'place_search_field.dart';
 import 'route_flow.dart';
 
 /// How far a catalogue peak may be from the basemap's label for the same summit: both come from
@@ -27,6 +28,17 @@ TappedPeak? peakFromFeatures(List<Object?> features) {
     }
   }
   return null;
+}
+
+/// The catalogue peak for [peak]: searched by name with the places nearest to it first (many
+/// peaks share a name), then [matchingPeak].
+Future<PlaceHit?> findPeak(AretApi api, TappedPeak peak) async {
+  final answer = await api.places.searchPlaces(
+    q: peak.name,
+    limit: 10,
+    near: placeSearchNear(peak.at),
+  );
+  return matchingPeak(answer.places, peak);
 }
 
 /// The catalogue peak among [hits] closest to [peak], if within [peakMatchM].

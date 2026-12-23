@@ -21,7 +21,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'near_tours_test.dart' show nearToursAnswer, pania;
-import 'place_search_test.dart' show monteCroceAnswer, pumpSearch;
+import 'place_search_test.dart'
+    show monteCroceAnswer, pumpMapSearch, pumpSearch, scrollToTheLastResult;
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
@@ -273,6 +274,11 @@ void main() {
   atEverySize('search results with long names and where they are', (tester) async {
     await pumpSearch(tester, monteCroceAnswer());
     expect(find.textContaining('Stazzema (LU) · Toscana'), findsOneWidget);
+  });
+
+  atEverySize('20 search results over the map, scrolled to the last', (tester) async {
+    await pumpMapSearch(tester);
+    await scrollToTheLastResult(tester);
   });
 
   atEverySize('the rain panel and its details', (tester) async {

@@ -154,9 +154,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// Finds the tapped [peak] in the place catalogue (by name, at the same spot) and selects it.
   Future<void> _openPeak(TappedPeak peak) async {
     try {
-      final answer = await ref.read(aretApiProvider).places.searchPlaces(q: peak.name, limit: 10);
+      final hit = await findPeak(ref.read(aretApiProvider), peak);
       if (!mounted || _editing) return;
-      final hit = matchingPeak(answer.places, peak);
       if (hit != null) {
         ref.read(exploreProvider.notifier).select(hit);
         return;
@@ -338,6 +337,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                             if (mounted) setState(() => _editing = active);
                           },
                           floating: true,
+                          near: () => _layers?.map.cameraPosition?.target,
+                          // The overlay's padding off: the results scroll under the field
+                          maxHeight: bounds.maxHeight - 18,
                           hint: context.words('Search for a destination', 'Cerca una meta'),
                           onSelected: explore.select,
                         ),
