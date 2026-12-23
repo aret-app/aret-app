@@ -25,6 +25,8 @@
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		AC26B30E32EA7550FB6B2BE1 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 47D9F155810650C29423D746 /* InfoPlist.strings */; };
+		B82927F03CB496DCCB3F0B92 /* Trail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A965C9837EC491CFC281060 /* Trail.swift */; };
+		CEB29DE7E36797379442B242 /* Trail.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A965C9837EC491CFC281060 /* Trail.swift */; };
 		D6377E158E5B6ADC02FDEA1C /* Hike.swift in Sources */ = {isa = PBXBuildFile; fileRef = F7A5CE8B895A54B9697F372F /* Hike.swift */; };
 /* End PBXBuildFile section */
 
@@ -90,6 +92,7 @@
 		82E9BC92E4F4314B89BCE220 /* en */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		846F3E7D919B56B85AD85E0B /* AretWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AretWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		893FE82A83AC6957E46CBDC1 /* Workout.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Workout.swift; sourceTree = "<group>"; };
+		8A965C9837EC491CFC281060 /* Trail.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = Trail.swift; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -197,6 +200,7 @@
 			children = (
 				F7A5CE8B895A54B9697F372F /* Hike.swift */,
 				2F5EAE2C982916F31D9A9C5A /* Companion.swift */,
+				8A965C9837EC491CFC281060 /* Trail.swift */,
 			);
 			name = Shared;
 			path = Shared;
@@ -402,6 +406,7 @@
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
 				0F08BB3C90D832B2254F7B5B /* Hike.swift in Sources */,
 				8F6A1BF169D34424A85DF4E8 /* Companion.swift in Sources */,
+				B82927F03CB496DCCB3F0B92 /* Trail.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -413,6 +418,7 @@
 				96C93A6C3E7D23A708AAA9B4 /* Companion.swift in Sources */,
 				19D1C3627189677C32DCA603 /* Workout.swift in Sources */,
 				0E766D0B6A882314B8E84383 /* WatchApp.swift in Sources */,
+				CEB29DE7E36797379442B242 /* Trail.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

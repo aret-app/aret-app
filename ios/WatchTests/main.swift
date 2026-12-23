@@ -83,3 +83,29 @@ empty.pause(start.addingTimeInterval(5))
 try store.write(empty)
 check(try store.finish(empty) == nil, "no empty track")
 print("Watch journal, GPS, pause, recovery, offline queue, privacy, import and deletion passed.")
+
+let ridge = Trail(
+  id: "plan:1", title: "Fixture", lines: [[[10, 44], [10.01, 44], [10, 44]]],
+  profile: [[0, 100], [801, 200], [1602, 100]], length: 1602)
+var guide = Guide(ridge)
+guide.update(Geo(10.005, 44), accuracy: 5)
+precondition(abs(guide.remaining! - 1201.5) < 2 && abs(guide.climbing! - 50) < 1)
+guide.update(Geo(10.01, 44), accuracy: 5)
+guide.update(Geo(10, 44.01), accuracy: 6)
+precondition(!guide.off && guide.remaining == nil)
+guide.update(Geo(10, 44.01), accuracy: 6)
+precondition(guide.off)
+guide.update(Geo(10.01, 44), accuracy: 5)
+precondition(!guide.off)
+let geo = Geo(10.4, 44.1)
+precondition(geo.distance(Geo.project(geo.x, geo.y)) < 0.001)
+let fixture = Hike(start: Date())
+func frame(_ v: Int, _ end: Bool = false) -> Live {
+  Live(hike: fixture, revision: v, ended: end, route: nil, title: nil, scope: "A", sent: Date())
+}
+precondition(
+  frame(1).accepts(frame(2)) && !frame(2).accepts(frame(2)) && !frame(3, true).accepts(frame(4)))
+precondition(
+  frame(1).permits(fixture.id.uuidString, 1, "pause")
+    && !frame(2).permits(fixture.id.uuidString, 1, "finish"))
+print("Mercator, projection, off-route hysteresis, revisions and terminal state passed")
