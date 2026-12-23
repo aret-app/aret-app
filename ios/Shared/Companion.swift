@@ -28,6 +28,10 @@ final class Companion: NSObject, WCSessionDelegate {
   private var token: String?
   private var consumed: String?
   private var lastCommand: (Int, String)?
+  private var acknowledgedSelection: String?
+  private var receivedTrail: URL? {
+    try? privateFolder("incoming").appendingPathComponent("accepted.json")
+  }
   private var reservedUntil = Date.distantPast
   var confirmed: UUID?
   var weather: Packet?
@@ -46,7 +50,6 @@ final class Companion: NSObject, WCSessionDelegate {
   }
   func changeScope(_ value: String) {
     guard scope != value else { return }
-    defaults.set(value, forKey: "pairScope")
     remote = nil
     weather = nil
     onWeather([:])
@@ -54,6 +57,12 @@ final class Companion: NSObject, WCSessionDelegate {
     selection = nil
     token = nil
     consumed = nil
+    if let receivedTrail { try? FileManager.default.removeItem(at: receivedTrail) }
+    acknowledgedSelection = nil
+    reservedUntil = .distantPast
+    // Setting defaults may synchronously trigger refresh. Discard the previous
+    // identity's geometry and warnings before publishing the new binding.
+    defaults.set(value, forKey: "pairScope")
     remoteChanged()
     refresh()
   }
@@ -183,12 +192,32 @@ final class Companion: NSObject, WCSessionDelegate {
       try? FileManager.default.removeItem(at: url)
       ingest(["token": token, "trail": data, "scope": scope])
     }
+    if let key = context["token"] as? String, key != consumed, context["trail"] == nil,
+      let receivedTrail, let stored = try? Data(contentsOf: receivedTrail),
+      let record = try? JSONSerialization.jsonObject(with: stored) as? [String: String],
+      record["scope"] == scope, record["token"] == key,
+      let encoded = record["geometry"], let geometry = Data(base64Encoded: encoded)
+    {
+      ingest(["token": key, "trail": geometry, "scope": scope])
+    }
+    if let ack = context["trailReceipt"] as? String, ack == token { acknowledgedSelection = ack }
     if let alert = context["weather"] as? Packet { onWeather(alert) }
     if let key = context["token"] as? String, key != consumed, let data = context["trail"] as? Data,
       let route = try? JSONDecoder().decode(Trail.self, from: data), route.navigable
     {
-      consumed = key
+      if let receivedTrail {
+        let record = ["scope": scope, "token": key, "geometry": data.base64EncodedString()]
+        do {
+          try JSONSerialization.data(withJSONObject: record).write(
+            to: receivedTrail, options: protectedWrite)
+          consumed = key
+        } catch {
+          selected(route)
+          return
+        }
+      }
       selected(route)
+      refresh()
     }
   }
   func start() {
@@ -248,9 +277,12 @@ final class Companion: NSObject, WCSessionDelegate {
       context["trail"] = session.applicationContext["trail"]
     }
     if let own, own.scope == scope { context["live"] = try? JSONEncoder().encode(own) }
+    if let consumed { context["trailReceipt"] = consumed }
     if let token, let selection {
       context["token"] = token
-      if selection.count < 45000 {
+      if acknowledgedSelection == token {
+        // Subsequent GPS frames only need the token once the peer has geometry.
+      } else if selection.count < 45000 {
         context["trail"] = selection
       } else if queuedSelection != token,
         let dir = try? privateFolder("outgoing")
@@ -336,7 +368,9 @@ final class Companion: NSObject, WCSessionDelegate {
           if let urls = try? FileManager.default.contentsOfDirectory(
             at: dir, includingPropertiesForKeys: nil)
           {
-            for url in urls { try? FileManager.default.removeItem(at: url) }
+            for url in urls where UUID(uuidString: url.lastPathComponent) != nil {
+              try? FileManager.default.removeItem(at: url)
+            }
           }
           try? data.write(to: dir.appendingPathComponent(key), options: protectedWrite)
         }
@@ -351,7 +385,10 @@ final class Companion: NSObject, WCSessionDelegate {
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
     func sessionWatchStateDidChange(_ session: WCSession) {
-      DispatchQueue.main.async { self.refresh() }
+      DispatchQueue.main.async {
+        self.refresh()
+        self.remoteChanged()
+      }
     }
     private func importTrack(_ session: WCSession, _ file: WCSessionFile) {
       guard file.metadata?["scope"] as? String == scope, !scope.isEmpty else {

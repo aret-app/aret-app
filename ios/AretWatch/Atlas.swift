@@ -54,6 +54,11 @@ struct Square: Hashable {
   var pixels: Double { 160 * pow(2, zoom) }
   var coverage: Bool { images[tile] != nil }
   init() {
+    if UserDefaults.standard.string(forKey: "atlasScope") != scope {
+      clear()
+      if let routes { try? FileManager.default.removeItem(at: routes) }
+      UserDefaults.standard.set(scope, forKey: "atlasScope")
+    }
     if let routes, UserDefaults.standard.string(forKey: "atlasScope") == scope,
       let data = try? Data(contentsOf: routes),
       let trails = try? JSONDecoder().decode([Trail].self, from: data)
@@ -64,6 +69,7 @@ struct Square: Hashable {
   func account() {
     guard link.scope != scope else { return }
     scope = link.scope
+    UserDefaults.standard.set(scope, forKey: "atlasScope")
     generation += 1
     busy = false
     saved = []

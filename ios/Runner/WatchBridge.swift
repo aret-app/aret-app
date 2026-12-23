@@ -17,6 +17,7 @@ final class WatchBridge {
   private var mirror: AnyObject?
   private var canShowSelection = false
   private var routeFromWatch = false
+  private var lookupRevision = 0
   private var trackID: UUID?
   private var recent = [[Double]]()
   func prepare() {
@@ -97,8 +98,11 @@ final class WatchBridge {
         return
       }
       let scope = self.link.scope
+      self.lookupRevision += 1
+      let revision = self.lookupRevision
       bridge.invokeMethod("lookup", arguments: packet) { answer in
-        guard scope == self.link.scope, let json = answer as? String,
+        guard revision == self.lookupRevision, scope == self.link.scope,
+          let json = answer as? String,
           let data = json.data(using: .utf8)
         else {
           reply([:])
@@ -130,6 +134,8 @@ final class WatchBridge {
           value.isEmpty ? "" : Data(SHA256.hash(data: Data(value.utf8))).base64EncodedString()
         if self.link.scope != hash {
           self.selected = nil
+          self.recent = []
+          self.trackID = nil
           self.style = nil
           self.link.changeScope(hash)
         }
@@ -149,6 +155,7 @@ final class WatchBridge {
           } catch { self.style = nil }
         }
       case "select":
+        self.lookupRevision += 1
         if let json = call.arguments as? String,
           let trail = try? JSONDecoder().decode(Trail.self, from: Data(json.utf8))
         {
@@ -179,6 +186,12 @@ final class WatchBridge {
     return nil
   }
   func update() {
+    guard WCSession.isSupported(), WCSession.default.activationState == .activated,
+      WCSession.default.isPaired, WCSession.default.isWatchAppInstalled
+    else {
+      channel?.invokeMethod("state", arguments: [String: Any]())
+      return
+    }
     var info: [String: Any] = ["reachable": link.reachable]
     if let frame, frame.scope == link.scope {
       canShowSelection = false
