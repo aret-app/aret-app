@@ -1155,6 +1155,9 @@ class _DepartureRow extends StatelessWidget {
         ? context.words('Rain likely', 'Pioggia probabile')
         : none
         ? context.words('No forecast', 'Senza previsione')
+        // Part of the walk has no forecast: its chance is not the whole walk's
+        : !d.covered
+        ? context.words('Partial forecast', 'Previsione parziale')
         : null;
     return Semantics(
       button: true,

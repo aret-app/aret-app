@@ -26,6 +26,12 @@ class Usage {
 
     /// Open-Meteo asked us to wait until then (unix seconds).
     this.pausedUntil,
+
+    /// Users who made us fetch cells in the last 24 hours.
+    required this.users,
+
+    /// New cells one user may make us fetch in any 24 hours.
+    required this.userLimit,
     this.additionalProperties = const {},
   });
 
@@ -38,6 +44,8 @@ class Usage {
     minute: json["minute"] as int,
     minuteLimit: json["minute_limit"] as int,
     pausedUntil: json.containsKey("paused_until") ? json["paused_until"] as int? : null,
+    users: json["users"] as int,
+    userLimit: json["user_limit"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -68,6 +76,12 @@ class Usage {
   /// Open-Meteo asked us to wait until then (unix seconds).
   final int? pausedUntil;
 
+  /// Users who made us fetch cells in the last 24 hours.
+  final int users;
+
+  /// New cells one user may make us fetch in any 24 hours.
+  final int userLimit;
+
   static const _knownKeys = <String>{
     "day",
     "day_limit",
@@ -77,6 +91,8 @@ class Usage {
     "minute",
     "minute_limit",
     "paused_until",
+    "users",
+    "user_limit",
   };
 
   final Map<String, Object?> additionalProperties;
@@ -92,5 +108,7 @@ class Usage {
     "minute": this.minute,
     "minute_limit": this.minuteLimit,
     if (this.pausedUntil != null) "paused_until": this.pausedUntil,
+    "users": this.users,
+    "user_limit": this.userLimit,
   };
 }

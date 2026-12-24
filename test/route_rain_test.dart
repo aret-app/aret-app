@@ -389,6 +389,7 @@ void main() {
     List<List<WeatherMark>>? marks,
     Map<String, Object?> change = const {},
     int? days,
+    void Function(Map<String, Object?> json)? daysChange,
   }) async {
     Map<String, Object?> daysBody() {
       if (days != null && days != 200) return {'title': 'Unavailable', 'status': days};
@@ -396,6 +397,7 @@ void main() {
       for (final day in json['days']! as List) {
         (day as Map<String, Object?>)['alerts_checked'] = true;
       }
+      daysChange?.call(json);
       return json;
     }
 
@@ -679,6 +681,40 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     expect(find.text('Weather unavailable right now · try again later'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('departures without a whole forecast say so, never a bare low chance', (
+    tester,
+  ) async {
+    await panel(
+      tester,
+      daysChange: (json) {
+        for (final day in json['days']! as List) {
+          final departures = (day as Map<String, Object?>)['departures']! as List;
+          for (final (i, d) in departures.indexed) {
+            final departure = d as Map<String, Object?>;
+            departure['rain_likely_from'] = null;
+            departure['storm_risk_from'] = null;
+            if (i == 0) departure['covered'] = false;
+            if (i == 2) {
+              departure['status'] = 'unavailable';
+              departure['reason'] = 'beyond_horizon';
+              departure['max_probability_pct'] = null;
+            }
+          }
+        }
+      },
+    );
+    await openPage(tester);
+    final answer = RouteDaysAnswer.fromJson(daysFixture());
+    final label = day(DateTime.parse(answer.days[1].date)).split(' ').take(2).join(' ');
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Partial forecast'), findsOneWidget);
+    expect(find.text('— · No forecast'), findsOneWidget);
+    expectNoDryWords(texts(tester));
     await tester.pumpWidget(const SizedBox());
   });
 }
