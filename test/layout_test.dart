@@ -12,7 +12,9 @@ import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:aret/features/map/aret_map.dart';
+import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
+import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
@@ -27,7 +29,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:maplibre_gl/maplibre_gl.dart' show MapLibrePlatform;
+import 'package:maplibre_gl/maplibre_gl.dart' show LatLng, MapLibrePlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -327,6 +329,60 @@ void main() {
     expect(find.textContaining('” from this iPhone?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+  });
+
+  atEverySize('a tour and a plan with the map buttons, panel raised and folded', (tester) async {
+    final create = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = create);
+    // No travelling dots on the route: the test can settle
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    final kratos = FakeKratos();
+    kratos.api.routes.addAll({
+      '/api/places/v1/tours': (_) => (status: 200, body: fixture('tours_answer')),
+      '/api/places/v1/tours/detail': (_) => (status: 200, body: fixture('tour_detail_answer')),
+      '/api/places/v1/plan': (_) => (status: 200, body: fixture('plan_answer')),
+      '/api/weather/v1/route': (_) => (status: 200, body: fixture('route_rain_answer')),
+    });
+    await app(tester, '/map', signedIn: true, kratos: kratos);
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> raiseAndFold() async {
+      final sheet = find.byType(DraggableScrollableSheet);
+      if (sheet.evaluate().isEmpty) return;
+      for (final size in [1.0, 0.0]) {
+        tester.widget<DraggableScrollableSheet>(sheet).controller!.jumpTo(size);
+        await settle();
+      }
+    }
+
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    final explore = scope.read(exploreProvider.notifier);
+    final tours = fixture('tours_answer');
+    explore.select(
+      PlaceHit.fromJson({...tours['place']! as Map<String, Object?>, 'type': 'peak', 'score': 1}),
+    );
+    await tester.runAsync(explore.loadTours);
+    final first = scope.read(exploreProvider).tours!.value!.tours.first;
+    await tester.runAsync(() => explore.openTour(first));
+    await settle();
+    expect(find.byTooltip('Fit the route'), findsOneWidget);
+    await raiseAndFold();
+    final planner = scope.read(plannerProvider.notifier);
+    await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
+    await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609))));
+    await tester.tap(find.text('Plan').last);
+    await settle();
+    expect(find.byTooltip('Fit the route'), findsOneWidget);
+    await raiseAndFold();
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 200));
   });
 
   atEverySize('a past hike\'s detail with its still map', (tester) async {
