@@ -33,6 +33,7 @@ import 'package:maplibre_gl/maplibre_gl.dart' show LatLng, MapLibrePlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'map_controls_test.dart' show RecordingCamera, mapReady;
 import 'minimal_map_test.dart' show MapSurface;
 import 'near_tours_test.dart' show nearToursAnswer, pania;
 import 'place_search_test.dart'
@@ -372,12 +373,17 @@ void main() {
     final first = scope.read(exploreProvider).tours!.value!.tours.first;
     await tester.runAsync(() => explore.openTour(first));
     await settle();
+    // The fit button shows once the map is ready
+    await mapReady(tester, RecordingCamera());
+    await settle();
     expect(find.byTooltip('Fit the route'), findsOneWidget);
     await raiseAndFold();
     final planner = scope.read(plannerProvider.notifier);
     await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
     await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609))));
     await tester.tap(find.text('Plan').last);
+    await settle();
+    await mapReady(tester, RecordingCamera());
     await settle();
     expect(find.byTooltip('Fit the route'), findsOneWidget);
     await raiseAndFold();

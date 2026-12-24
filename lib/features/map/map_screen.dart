@@ -60,6 +60,7 @@ class MapScreen extends ConsumerStatefulWidget {
 }
 
 class _MapScreenState extends ConsumerState<MapScreen> {
+  /// Set once the map's style has loaded; until then there is no fit button to tap in vain.
   RouteLayers? _layers;
 
   /// The search field has focus: the panel and the map controls make way for its results.
@@ -278,7 +279,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             _ => null,
           },
           onReady: (layers) async {
-            _layers = layers;
+            if (!mounted) return;
+            setState(() => _layers = layers);
             // Tapping a tour's line in the list opens it, as tapping its row does
             layers.onRouteTapped = (index) {
               final state = ref.read(exploreProvider);
@@ -314,7 +316,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 final size = _top.currentContext?.size;
                 if (mounted && size != null && size != _topSize) setState(() => _topSize = size);
               });
-              final fit = path.isEmpty ? null : () => _layers?.fit(path);
+              final fit = switch (_layers) {
+                final layers? when path.isNotEmpty => () => layers.fit(path),
+                _ => null,
+              };
               // From the top right corner, beside the back button where it fits, else under the top;
               // a row where the panel would cover the column (product owner, 2026-12-24)
               final extent = LayerToggles(onFit: fit).extent;

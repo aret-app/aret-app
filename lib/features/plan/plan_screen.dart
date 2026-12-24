@@ -68,6 +68,7 @@ class PlanScreen extends ConsumerStatefulWidget {
 }
 
 class _PlanScreenState extends ConsumerState<PlanScreen> {
+  /// Set once the map's style has loaded; until then there is no fit button to tap in vain.
   RouteLayers? _layers;
   final _bearing = ValueNotifier<double>(0);
 
@@ -140,7 +141,10 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             if (planned.points.length > 1)
               for (final p in planned.points) p.position,
           ];
-    final fit = path.isEmpty ? null : () => _layers?.fit(path);
+    final fit = switch (_layers) {
+      final layers? when path.isNotEmpty => () => layers.fit(path),
+      _ => null,
+    };
     return PopScope(
       // Back first ends picking on the map
       canPop: !radar && !_picking,
@@ -178,7 +182,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             null => null,
           },
           onReady: (layers) {
-            _layers = layers;
+            if (!mounted) return;
+            setState(() => _layers = layers);
             _draw(ref.read(plannerProvider));
           },
           onTap: (_, at) {

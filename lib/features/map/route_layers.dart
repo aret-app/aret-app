@@ -50,8 +50,17 @@ const _empty = <String, dynamic>{'type': 'FeatureCollection', 'features': <Objec
 
 /// Draws on one map; call [install] from the map's `onStyleLoadedCallback`.
 class RouteLayers {
-  RouteLayers(this.map, {this.viewport});
-  final Rect? Function()? viewport;
+  RouteLayers(this.map, {this.frame});
+
+  /// The map's size and the padding of what covers its edges (safe area, the panel), read when
+  /// the camera moves; null before layout.
+  final ({Size size, EdgeInsets padding})? Function()? frame;
+
+  Rect? _viewport() => switch (frame?.call()) {
+    (:final size, :final padding) => markerViewport(size, padding),
+    null => null,
+  };
+
   double _bottomInset = 0;
   LatLng? _selection;
 
@@ -461,7 +470,7 @@ class RouteLayers {
           },
       ],
     });
-    if (spot == null || !follow || viewport == null || revision != _revision) return;
+    if (spot == null || !follow || frame == null || revision != _revision) return;
     await _follow(spot);
   }
 
@@ -476,10 +485,10 @@ class RouteLayers {
         await SchedulerBinding.instance.endOfFrame;
         final target = _pendingSpot;
         _pendingSpot = null;
-        if (target == null || viewport!() == null) break;
+        if (target == null || _viewport() == null) break;
         final generation = _revision;
         final point = await map.toScreenLocation(target);
-        final rect = viewport!();
+        final rect = _viewport();
         if (rect == null || rect.isEmpty || generation != _revision) continue;
         final pan = markerPan(rect, Offset(point.x.toDouble(), point.y.toDouble()));
         if (pan.distance > .5) await map.moveCamera(CameraUpdate.scrollBy(pan.dx, pan.dy));
@@ -636,29 +645,67 @@ class RouteLayers {
     }
   }
 
-  /// Fits the camera to [points], keeping [bottom] logical pixels clear (a sheet over the map).
-  /// A [margin] replaces all of that padding (a map without controls to keep clear).
+  /// Fits the camera to [points] (at least [minimumBox]), north up and flat, clear of the controls
+  /// and of what covers the map's bottom (a panel: [frame]'s bottom padding, or [bottomInset];
+  /// [bottom] at least). Where that would leave the route less than [fitRoom] px, as over the
+  /// elevation profile, the route takes the credits' row and then the controls' margin. A [margin]
+  /// replaces all of that padding (a map without controls to keep clear). The fit wins over a pan
+  /// following the chart's cursor, until the cursor moves again.
   Future<void> fit(Iterable<LatLng> points, {double bottom = 40, EdgeInsets? margin}) async {
     final all = points.toList();
     if (all.isEmpty) return;
+    _revision++;
+    _selection = null;
+    _pendingSpot = null;
     var (south, west, north, east) = (90.0, 180.0, -90.0, -180.0);
-    for (final p in all) {
+    for (final p in minimumBox(all)) {
       south = math.min(south, p.latitude);
       north = math.max(north, p.latitude);
       west = math.min(west, p.longitude);
       east = math.max(east, p.longitude);
     }
-    final rect = margin == null ? viewport?.call() : null;
-    // In a short window the requested padding may leave no area to fit.
-    if (rect != null && rect.height < 48) return;
+    var (top, right, under) = (80.0, 40.0, math.max(bottom, _bottomInset));
+    if (margin == null) {
+      if (frame?.call() case (:final size, :final padding)) {
+        right = 80;
+        top = markerViewport(size, padding).top;
+        under = math.max(bottom, padding.bottom + 60);
+        under = (size.height - top - fitRoom).clamp(math.min(padding.bottom + 8, under), under);
+        top = (size.height - under - fitRoom).clamp(math.min(padding.top + 10, top), top);
+        // Less than this shows only where the panel leaves under 66 px of map
+        if (size.height - top - under < 48) return;
+      }
+    }
+    // newLatLngBounds keeps the bearing and tilt, and a tilted map frames the bounds off centre
+    if (map.cameraPosition case final camera? when camera.bearing != 0 || camera.tilt != 0) {
+      await map.moveCamera(
+        CameraUpdate.newCameraPosition(CameraPosition(target: camera.target, zoom: camera.zoom)),
+      );
+    }
     await map.animateCamera(
       CameraUpdate.newLatLngBounds(
         LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
         left: margin?.left ?? 40,
-        top: margin?.top ?? rect?.top ?? 80,
-        right: margin?.right ?? (rect == null ? 40 : 80),
-        bottom: margin?.bottom ?? math.max(bottom, _bottomInset),
+        top: margin?.top ?? top,
+        right: margin?.right ?? right,
+        bottom: margin?.bottom ?? under,
       ),
     );
   }
+
+  /// The least height a fit leaves the route, in logical pixels, where the window has it.
+  static const fitRoom = 120.0;
+}
+
+/// [line] with the corners of a box about 400 m across around its middle: a single point or a
+/// short trace shows some of the ground around it, not the map's closest zoom.
+List<LatLng> minimumBox(List<LatLng> line) {
+  final lats = [for (final p in line) p.latitude];
+  final lons = [for (final p in line) p.longitude];
+  final lat = (lats.reduce(math.min) + lats.reduce(math.max)) / 2;
+  final lon = (lons.reduce(math.min) + lons.reduce(math.max)) / 2;
+  const half = .0018;
+  // Degrees of longitude shrink with latitude
+  final across = half / math.cos(lat * math.pi / 180);
+  return [...line, LatLng(lat - half, lon - across), LatLng(lat + half, lon + across)];
 }

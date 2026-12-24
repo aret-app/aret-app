@@ -389,11 +389,11 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         _map = map;
         _layers = RouteLayers(
           map,
-          viewport: () {
+          frame: () {
             if (!mounted) return null;
             final size = context.size;
             if (size == null) return null;
-            return markerViewport(size, MediaQuery.paddingOf(context));
+            return (size: size, padding: MediaQuery.paddingOf(context));
           },
         )..bottomInset = padding.bottom + 60;
         _loadStyle(map);

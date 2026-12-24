@@ -599,7 +599,7 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     // The credits take the bottom 60 px above what covers it, as on the other maps
     final margin = EdgeInsets.fromLTRB(24, 24, 24, covered + 60);
     if (size.height - margin.vertical < 48 || size.width - margin.horizontal < 48) return;
-    await layers.fit(minimumBox(line), margin: margin);
+    await layers.fit(line, margin: margin);
   }
 
   @override
@@ -681,19 +681,6 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
       ],
     );
   }
-}
-
-/// [line] with the corners of a box about 400 m across around its middle: a single point or a
-/// short trace shows some of the ground around it, not the map's closest zoom.
-List<LatLng> minimumBox(List<LatLng> line) {
-  final lats = [for (final p in line) p.latitude];
-  final lons = [for (final p in line) p.longitude];
-  final lat = (lats.reduce(math.min) + lats.reduce(math.max)) / 2;
-  final lon = (lons.reduce(math.min) + lons.reduce(math.max)) / 2;
-  const half = .0018;
-  // Degrees of longitude shrink with latitude
-  final across = half / math.cos(lat * math.pi / 180);
-  return [...line, LatLng(lat - half, lon - across), LatLng(lat + half, lon + across)];
 }
 
 /// A hike's fixes: the phone's recording when it has one (the running one too), else the
