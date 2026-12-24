@@ -27,9 +27,9 @@ import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
 
-// No native MapLibre view in widget tests. Leave its area empty to exercise
-// the production shell, overlays, safe areas and resizing independently.
-class _MapSurface extends MapLibrePlatform {
+/// No native MapLibre view in widget tests. Leaves its area empty to exercise
+/// the production shell, overlays, safe areas and resizing independently.
+class MapSurface extends MapLibrePlatform {
   @override
   Widget buildView(Object params, Object callback, Object? recognizers) => const SizedBox.expand();
   @override
@@ -88,7 +88,7 @@ void main() {
   for (final scale in [1.0, 2.0]) {
     testWidgets('map controls stay reachable while resizing, text x$scale', (tester) async {
       final create = MapLibrePlatform.createInstance;
-      MapLibrePlatform.createInstance = _MapSurface.new;
+      MapLibrePlatform.createInstance = MapSurface.new;
       addTearDown(() => MapLibrePlatform.createInstance = create);
       tester.platformDispatcher.textScaleFactorTestValue = scale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -167,7 +167,7 @@ void main() {
 
   testWidgets('on phones every map and sheet ends above the footer', (tester) async {
     final create = MapLibrePlatform.createInstance;
-    MapLibrePlatform.createInstance = _MapSurface.new;
+    MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
     final kratos = FakeKratos();
     kratos.api.routes['/api/weather/v1/radar'] = (_) => (
@@ -281,7 +281,7 @@ void main() {
       tester,
     ) async {
       final original = MapLibrePlatform.createInstance;
-      MapLibrePlatform.createInstance = _MapSurface.new;
+      MapLibrePlatform.createInstance = MapSurface.new;
       addTearDown(() => MapLibrePlatform.createInstance = original);
       final kratos = FakeKratos();
       kratos.api.routes.addAll({
@@ -391,7 +391,7 @@ void main() {
   }
   testWidgets('the controls draw what they do: layer toggles, a quiet search hint', (tester) async {
     final create = MapLibrePlatform.createInstance;
-    MapLibrePlatform.createInstance = _MapSurface.new;
+    MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
     final kratos = FakeKratos();
     kratos.api.routes['/api/weather/v1/radar'] = (_) => (
@@ -461,7 +461,7 @@ void main() {
 
   testWidgets('planner with text x2 and keyboard fits a small window', (tester) async {
     final original = MapLibrePlatform.createInstance;
-    MapLibrePlatform.createInstance = _MapSurface.new;
+    MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = original);
     tester.platformDispatcher.textScaleFactorTestValue = 2;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -491,7 +491,7 @@ void main() {
   });
   testWidgets('Pania: one surface from search to the route, weather and radar', (tester) async {
     final original = MapLibrePlatform.createInstance;
-    MapLibrePlatform.createInstance = _MapSurface.new;
+    MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = original);
     final kratos = FakeKratos();
     final api = kratos.api.routes;
@@ -618,7 +618,7 @@ void main() {
 
   testWidgets('Registra makes room for radar; Attività and a hike show no weather', (tester) async {
     final create = MapLibrePlatform.createInstance;
-    MapLibrePlatform.createInstance = _MapSurface.new;
+    MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
     // No travelling dots on the hike's line: the test can settle
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
@@ -692,19 +692,12 @@ void main() {
     expect(tester.widget<AretMap>(find.byType(AretMap)).radar, isFalse, reason: 'no radar layer');
     expect(find.byType(Slider), findsNothing);
     expect(find.text('Radar'), findsNothing);
-    // Relief and routes at the top right, as on the other maps; no weather over a past hike
-    for (final toggle in ['Rilievo', 'Percorsi']) {
-      expect(
-        tester.getRect(find.byTooltip(toggle)).right,
-        closeTo(390 - 16 - 11, 1),
-        reason: toggle,
-      );
-      expect(
-        tester.getRect(find.byTooltip(toggle)).top,
-        lessThan(tester.getRect(find.byType(AretMap)).bottom),
-        reason: toggle,
-      );
+    // A past hike's map only shows: no layers or compass over it, its credits still there
+    for (final button in ['Rilievo', 'Percorsi', 'Nord in alto']) {
+      expect(find.byTooltip(button), findsNothing, reason: button);
     }
+    expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).scrollGesturesEnabled, isFalse);
+    expect(find.text('Fonti'), findsOneWidget);
     expect(find.byTooltip('Radar meteo'), findsNothing);
   });
 }

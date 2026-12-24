@@ -11,6 +11,7 @@ import 'package:aret/app/minimal.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
+import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/map_screen.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
@@ -26,9 +27,11 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:maplibre_gl/maplibre_gl.dart' show MapLibrePlatform;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'minimal_map_test.dart' show MapSurface;
 import 'near_tours_test.dart' show nearToursAnswer, pania;
 import 'place_search_test.dart'
     show monteCroceAnswer, pumpMapSearch, pumpSearch, scrollToTheLastResult;
@@ -324,6 +327,22 @@ void main() {
     expect(find.textContaining('” from this iPhone?'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+  });
+
+  atEverySize('a past hike\'s detail with its still map', (tester) async {
+    recorder();
+    final create = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = create);
+    // No travelling dots on the hike's line: the test can settle
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await app(tester, '/tracks/d', signedIn: true);
+    expect(find.byType(AretMap), findsOneWidget);
+    expect(find.text('Sources'), findsOneWidget);
+    expect(find.byTooltip('Relief'), findsNothing);
   });
 
   atEverySize('finish recording with and without a fix', (tester) async {
