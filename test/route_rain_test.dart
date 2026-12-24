@@ -606,7 +606,8 @@ void main() {
     final tomorrow = RouteDaysAnswer.fromJson(daysFixture()).days[1];
     await pickWeatherDay(tester, tomorrow);
     expect(find.textContaining(' → '), findsNothing);
-    expect(find.textContaining('LOWER EXPOSURE'), findsOneWidget);
+    expect(find.textContaining('LOWER EXPOSURE'), findsNothing);
+    expect(find.textContaining('Partial coverage between forecast points'), findsOneWidget);
     expect(find.textContaining('alert'), findsNothing);
     await openDepartures(tester);
     final first = tomorrow.departures.first;

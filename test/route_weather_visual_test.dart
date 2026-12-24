@@ -5,7 +5,6 @@ import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/appearance.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
-import 'package:aret/features/route/route_view.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -15,6 +14,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'route_rain_test.dart' show pickWeatherDay;
 import 'support/fake_api.dart';
+import 'support/weather_trip.dart';
 
 void main() {
   for (final palette in Palette.values) {
@@ -34,9 +34,7 @@ void main() {
         });
         t.view.physicalSize = const Size(410, 900);
         t.view.devicePixelRatio = 1;
-        final route = RouteView.fromTour(
-          TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour,
-        );
+        final route = shortTrip();
         final body = daysFixture()
           ..['fetched_at'] = DateTime.now().toUtc().toIso8601String()
           ..['data'] = {
@@ -44,10 +42,16 @@ void main() {
             'license': 'CC BY 4.0',
             'url': 'https://open-meteo.com',
           };
+        sampleTrip(body, firstUtc: 8, count: 9);
         final days = body['days'] as List;
         for (final item in days) {
           (item as Map)['alerts_checked'] = true;
         }
+        final windy = days[3] as Map;
+        for (final d in windy['departures'] as List) {
+          ((d['places'] as List).last as Map)['gusts_kmh'] = 72;
+        }
+        (days.last as Map)['alerts_checked'] = false;
         final alert = days[2] as Map;
         alert['alerts'] = [
           {
@@ -127,6 +131,15 @@ void main() {
           t.getTopLeft(find.textContaining('Allerta gialla')).dy,
           lessThan(t.getTopLeft(find.text('Nessuna fascia favorevole')).dy),
         );
+        await pickWeatherDay(t, answer.days[3]);
+        expect(find.text('Nessuna fascia favorevole'), findsOneWidget);
+        expect(find.textContaining('Raffiche al rientro'), findsOneWidget);
+        await save('raffiche');
+        await pickWeatherDay(t, answer.days.last);
+        expect(find.text('Dati insufficienti'), findsOneWidget);
+        expect(find.textContaining('Bollettino non verificato'), findsOneWidget);
+        expect(find.text('Rientro'), findsOneWidget);
+        await save('incompleto');
         await t.pumpWidget(const SizedBox());
       });
     }

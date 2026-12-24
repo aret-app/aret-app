@@ -182,7 +182,7 @@ double _dinHours(double metres, double up, double down) {
 
 /// Per profile sample from [from] on: metres and DIN hours from there, as weather-svc's
 /// `timeline` (climbs under 3 m are noise; each stretch takes its share of its DIN effort).
-List<({double metres, double hours})> _timeline(RouteView route, int from) {
+List<({double metres, double hours})> routeTimeline(RouteView route, int from) {
   final stretches = <({double metres, double up, double down})>[];
   var reference = route.samples[from].ele;
   for (var i = from + 1; i < route.samples.length; i++) {
@@ -230,7 +230,7 @@ RouteRainAnswer localRouteRain({
 }) {
   if (route.samples.length < 2 || cells.isEmpty) return first;
   final share = remainingShare(route, from);
-  final timeline = _timeline(route, from);
+  final timeline = routeTimeline(route, from);
   final lineM = timeline.last.metres;
   final dinH = timeline.last.hours;
   // As weather-svc with `length_m` and `walking_min`: distances and times scaled to the card's

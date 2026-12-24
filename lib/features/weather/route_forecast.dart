@@ -211,16 +211,16 @@ class _DayRow extends StatelessWidget {
   }
 }
 
-class _NextDays extends StatefulWidget {
+class _NextDays extends ConsumerStatefulWidget {
   const _NextDays({required this.route, required this.days, required this.current});
   final RouteView route;
   final Future<RouteDaysAnswer> days;
   final RouteRainAnswer? current;
   @override
-  State<_NextDays> createState() => _NextDaysState();
+  ConsumerState<_NextDays> createState() => _NextDaysState();
 }
 
-class _NextDaysState extends State<_NextDays> {
+class _NextDaysState extends ConsumerState<_NextDays> {
   RouteDay? _selected;
   late final Timer _expiry;
   @override
@@ -306,9 +306,15 @@ class _NextDaysState extends State<_NextDays> {
           ) ??
           [];
       final alerts = [...selected.alerts, ...extra];
-      final comparison = extra.isEmpty
-          ? compareDay(widget.route, answer, selected, now)
-          : Comparison(Outlook.adverse, alerts: alerts);
+      final experimental = ref.watch(appConfigProvider).isDev;
+      final comparison = compareDay(
+        widget.route,
+        answer,
+        selected,
+        now,
+        extraAlerts: extra.toList(),
+        experimental: experimental,
+      );
       final best = comparison.best;
       final reference =
           (best == null
@@ -373,7 +379,7 @@ class _NextDaysState extends State<_NextDays> {
             ),
           if (none || reference != null && isUnavailable(reference.status))
             _Placeholder(text: weatherUnavailable(italian: it)),
-          _Advice(widget.route, comparison, selected),
+          _Advice(widget.route, comparison, answer.fetchedAt),
           if (!none && reference != null && !isUnavailable(reference.status)) ...[
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -408,7 +414,7 @@ class _NextDaysState extends State<_NextDays> {
               onPressed: () => _sheet<void>(
                 context,
                 context.words('Compare departures', 'Confronto orari'),
-                _Manual(starts, reference!, widget.route),
+                _Manual(starts, reference!, widget.route, comparison),
               ),
               child: Row(
                 children: [
@@ -481,11 +487,195 @@ class _NextDaysState extends State<_NextDays> {
   );
 }
 
-class _Advice extends StatelessWidget {
-  const _Advice(this.route, this.result, this.item);
+String _gapLabel(BuildContext c, Gap gap) => switch (gap) {
+  Gap.bulletin => c.words('Bulletin not verified', 'Bollettino non verificato'),
+  Gap.stale => c.words('Forecast older than 3 hours', 'Previsione oltre le 3 ore'),
+  Gap.demo => c.words('Simulated data', 'Dati simulati'),
+  Gap.route => c.words('Incomplete route or return profile', 'Profilo o rientro incompleto'),
+  Gap.horizon => c.words('Return beyond forecast coverage', 'Rientro oltre la previsione'),
+  Gap.missing => c.words('Incomplete forecast', 'Previsione incompleta'),
+  Gap.inconsistent => c.words('Inconsistent forecast data', 'Dati meteo incoerenti'),
+  Gap.overnight => c.words(
+    'Overnight coverage not verified',
+    'Copertura dopo mezzanotte non verificata',
+  ),
+  Gap.start => c.words('Missing start data', 'Dati mancanti alla partenza'),
+  Gap.summit => c.words('Missing high point data', 'Dati mancanti in quota'),
+  Gap.finish => c.words('Missing return data', 'Dati mancanti al rientro'),
+  Gap.stretches => c.words(
+    'Partial coverage between forecast points',
+    'Copertura parziale tra i punti meteo',
+  ),
+  Gap.timing => c.words(
+    'Passage or departure times do not match',
+    'Orari di passaggio o partenza incoerenti',
+  ),
+  Gap.light => c.words('Daylight unknown', 'Luce diurna non valutabile'),
+  Gap.margin => c.words(
+    'Too few starts with a delay and stop allowance',
+    'Pochi orari con margine per ritardo e soste',
+  ),
+  Gap.review => c.words('Assessment awaiting review', 'Valutazione in attesa di validazione'),
+};
+
+String _factorLabel(BuildContext c, Factor f) => switch (f) {
+  Factor.storm => c.words('Storm risk', 'Rischio temporali'),
+  Factor.alert => c.words('Official alert', 'Allerta ufficiale'),
+  Factor.freezingRain => c.words('Freezing precipitation', 'Precipitazioni gelate'),
+  Factor.snowIce => c.words('Snow and possible frost', 'Neve e possibile gelo'),
+  Factor.frost => c.words('Possible frost', 'Possibile gelo'),
+  Factor.gust => c.words('Wind gusts', 'Raffiche'),
+  Factor.wind => c.words('Sustained wind', 'Vento medio'),
+  Factor.windCold => c.words('Wind chill', 'Freddo da vento'),
+  Factor.heat => c.words('Heat', 'Caldo'),
+  Factor.cold => c.words('Cold', 'Freddo'),
+  Factor.fog => c.words('Fog', 'Nebbia'),
+  Factor.visibility => c.words('Reduced visibility', 'Visibilità ridotta'),
+  Factor.navigation => c.words(
+    'Low visibility on demanding terrain',
+    'Visibilità ridotta su terreno impegnativo',
+  ),
+  Factor.snow => c.words('Snowfall', 'Nevicate'),
+  Factor.wetTerrain => c.words(
+    'Precipitation and demanding terrain',
+    'Precipitazioni e terreno impegnativo',
+  ),
+  Factor.intensity => c.words('Precipitation intensity', 'Intensità delle precipitazioni'),
+  Factor.rain => c.words('Rain risk', 'Rischio pioggia'),
+  Factor.freezingLevel => c.words('Freezing level near route', 'Zero termico vicino al percorso'),
+  Factor.cloud => c.words('Extensive cloud', 'Nuvolosità estesa'),
+  Factor.darkness => c.words('Outside daylight hours', 'Percorso fuori dalle ore di luce'),
+  Factor.daylightMargin => c.words('Little daylight left', 'Poca luce al rientro'),
+  Factor.sustained => c.words(
+    'Temperature stress on a long hike',
+    'Stress termico su percorso lungo',
+  ),
+  Factor.workload => c.words(
+    'Long hike or large elevation change',
+    'Durata o dislivello importanti',
+  ),
+  Factor.specialist => c.words('Specialist terrain', 'Terreno specialistico'),
+};
+
+String _reason(BuildContext c, Finding f) => [
+  _factorLabel(c, f.factor),
+  if (f.place == PlaceKind.start)
+    c.words('at start', 'alla partenza')
+  else if (f.place == PlaceKind.highPoint)
+    c.words('at the high point', 'in quota')
+  else if (f.place == PlaceKind.end)
+    c.words('on return', 'al rientro')
+  else if (f.metres case final metres?)
+    km(metres, italian: c.italian),
+  if (f.at case final at?) clock(at),
+].join(' ');
+
+String _band(BuildContext c, Attention level) => switch (level) {
+  Attention.veto => c.words('Exclusion', 'Esclusione'),
+  Attention.elevated => c.words('High attention', 'Attenzione alta'),
+  Attention.watch => c.words('Attention', 'Attenzione'),
+  Attention.observed => c.words('Observed', 'Rilevato'),
+};
+
+class _Method extends StatelessWidget {
+  const _Method(this.route, this.result, this.fetched);
   final RouteView route;
   final Comparison result;
-  final RouteDay item;
+  final DateTime? fetched;
+  @override
+  Widget build(BuildContext context) {
+    final best = result.best;
+    final age = fetched == null ? null : DateTime.now().difference(fetched!).inMinutes;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          [
+            '↑ ${route.ascentM.round()} m',
+            '↓ ${route.descentM.round()} m',
+            ?route.difficulty,
+            hoursMinutes(route.durationMin),
+          ].join(' · '),
+          style: Minimal.heading,
+        ),
+        Text('ARET ${WeatherPolicy.version}', style: Minimal.label),
+        if (age != null && age >= 0)
+          Text(context.words('Forecast fetched $age min ago', 'Previsione acquisita $age min fa')),
+        for (final gap in result.gaps) Text(_gapLabel(context, gap), style: Minimal.label),
+        if (best != null) ...[
+          Text(
+            context.words(
+              '${result.count} windows · peak ${best.probability!.round()}% · ${_number(best.mm!, false, 1)} mm',
+              '${result.count} fasce · massimi ${best.probability!.round()}% · ${_number(best.mm!, true, 1)} mm',
+            ),
+          ),
+          Text(
+            context.words(
+              'With stops, return by ${clock(best.scenarios.last.departure.end)} · ${best.lightLeft!.inMinutes} min to sunset',
+              'Con le soste, rientro entro le ${clock(best.scenarios.last.departure.end)} · ${best.lightLeft!.inMinutes} min al tramonto',
+            ),
+          ),
+          if (result.tradeoffs.isNotEmpty)
+            Text(
+              context.words('Lower elsewhere: ', 'Valori meno avversi in altre fasce: ') +
+                  result.tradeoffs.map((f) => _factorLabel(context, f)).join(', '),
+            ),
+        ],
+        for (final f in result.reasons) Text('${_band(context, f.level)} · ${_reason(context, f)}'),
+        const Divider(),
+        Text(
+          context.words(
+            'Standard CAI pace. Each window checks a 30 min delay and another 30 min for stops using the next available forecasts. Local sunrise and sunset ignore terrain shadows.',
+            'Passo standard CAI. Ogni fascia considera 30 min di ritardo e altri 30 min per soste con le previsioni successive. Alba e tramonto locali non tengono conto dei rilievi.',
+          ),
+        ),
+        Text(
+          context.words(
+            'Critical factors exclude the window. We compare higher attention levels first, then affected hours, precipitation and daylight left. Thresholds await specialist review.',
+            'I fattori critici escludono la fascia. Confrontiamo prima i livelli di attenzione più alti, poi le ore interessate, le precipitazioni e la luce residua. Soglie in attesa di revisione specialistica.',
+          ),
+        ),
+        Text(
+          context.words(
+            'Rain peaks cover the forecast samples. Other factors apply only at the reported passages. They cannot establish terrain conditions or personal ability. Check official bulletins and conditions on site.',
+            'I massimi di pioggia riguardano i campioni coperti. Gli altri fattori valgono solo ai passaggi indicati. Non valutiamo agibilità o capacità personali. Verifica bollettini ufficiali e condizioni sul posto.',
+          ),
+        ),
+        Text(
+          context.words(
+            'For snow, glaciers, mountaineering or via ferrata, consult local specialist and avalanche bulletins. Ice and avalanches cannot be ruled out.',
+            'Per neve, ghiacciai, alpinismo o ferrate consulta i bollettini specialistici locali e il bollettino valanghe. Ghiaccio e valanghe non si possono escludere.',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+String _preference(BuildContext c, Preference value) => switch (value) {
+  Preference.only => c.words(
+    'Only comparable window left',
+    'Unica fascia rimasta dopo le esclusioni',
+  ),
+  Preference.factors => c.words(
+    'Fewer factors at the higher attention level',
+    'Meno fattori al livello di attenzione più alto',
+  ),
+  Preference.duration => c.words('Less overlap with adverse hours', 'Meno tempo nelle ore avverse'),
+  Preference.probability => c.words(
+    'Lower peak rain chance',
+    'Probabilità massima di pioggia inferiore',
+  ),
+  Preference.amount => c.words('Lower peak precipitation', 'Picco di precipitazioni inferiore'),
+  Preference.daylight => c.words('More daylight left', 'Più luce al rientro'),
+  Preference.earlier => c.words('Earlier of equivalent windows', 'Prima fra fasce equivalenti'),
+};
+
+class _Advice extends StatelessWidget {
+  const _Advice(this.route, this.result, this.fetched);
+  final RouteView route;
+  final Comparison result;
+  final DateTime? fetched;
 
   @override
   Widget build(BuildContext context) {
@@ -498,46 +688,22 @@ class _Advice extends StatelessWidget {
         : best != null
         ? (dark ? const Color(0xffb6d5c6) : const Color(0xff275e46))
         : colors.onSurfaceVariant;
-    final reason = [
-      if (result.alerts.isNotEmpty) context.words('Official alert', 'Allerta ufficiale'),
-      if (result.storms) context.words('Storm risk', 'Rischio temporali'),
-      if (result.rain) context.words('Rain likely', 'Pioggia probabile'),
-    ].join(' · ');
+    final reason = result.alerts.isNotEmpty
+        ? _factorLabel(context, Factor.alert)
+        : result.reasons.take(2).map((f) => _reason(context, f)).join(' · ');
     final heading = switch (result.outlook) {
       Outlook.compared => '${clock(best!.start)}–${clock(best.start.add(delayMargin))}',
       Outlook.adverse => context.words('No favourable window', 'Nessuna fascia favorevole'),
       _ => context.words('Insufficient data', 'Dati insufficienti'),
     };
-    final start = best?.start.add(Duration(minutes: route.durationMin));
-    final gap = item.departures.map(missingPassage).nonNulls.firstOrNull;
-    final detail = start != null
+    final detail = best != null
         ? context.words(
-            'Estimated return ${clock(start)}–${clock(start.add(delayMargin))}',
-            'Rientro stimato tra le ${clock(start)} e le ${clock(start.add(delayMargin))}.',
+            'Estimated return ${clock(best.scenarios.first.departure.end)}–${clock(best.end)}',
+            'Rientro stimato tra le ${clock(best.scenarios.first.departure.end)} e le ${clock(best.end)}.',
           )
         : adverse
         ? reason
-        : route.shape == 'one way'
-        ? context.words('Return not covered', 'Rientro non coperto')
-        : result.outlook == Outlook.tooLate
-        ? context.words('Too few departures left', 'Non restano abbastanza partenze')
-        : !item.alertsChecked
-        ? context.words('Bulletin not verified', 'Bollettino non verificato')
-        : gap == PlaceKind.end
-        ? context.words('Missing return forecast', 'Manca la previsione per il rientro')
-        : gap == PlaceKind.highPoint
-        ? context.words('Missing high point forecast', 'Manca la previsione in quota')
-        : gap == PlaceKind.start
-        ? context.words('Missing start forecast', 'Manca la previsione alla partenza')
-        : item.departures.any((d) => italianDate(d.end) != item.date)
-        ? context.words(
-            'Overnight coverage not verified',
-            'Copertura dopo mezzanotte non verificata',
-          )
-        : context.words(
-            'Full, current coverage required through return',
-            'Serve copertura aggiornata fino al rientro',
-          );
+        : result.gaps.take(2).map((g) => _gapLabel(context, g)).join(' · ');
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.fromLTRB(13, 11, 10, 0),
@@ -570,6 +736,30 @@ class _Advice extends StatelessWidget {
           ),
           const SizedBox(height: 3),
           Text(detail, style: Minimal.note(context, 13)),
+          if (result.gaps.contains(Gap.stretches) &&
+              (adverse || !result.gaps.take(2).contains(Gap.stretches)))
+            Text(_gapLabel(context, Gap.stretches), style: Minimal.note(context)),
+          if (best != null)
+            Text(
+              '${_preference(context, result.preference!)} · ${best.lightLeft!.inMinutes} min ${context.words("to sunset", "al tramonto")}',
+              style: Minimal.note(context),
+            ),
+          if (!adverse &&
+              best == null &&
+              result.reasons.firstOrNull?.level == Attention.veto &&
+              !result.gaps.contains(Gap.demo) &&
+              !result.gaps.contains(Gap.stale))
+            Text(_reason(context, result.reasons.first), style: Minimal.note(context)),
+          if (result.reasons.any(
+            (f) => {Factor.snow, Factor.snowIce, Factor.specialist}.contains(f.factor),
+          ))
+            Text(
+              context.words(
+                'Check specialist and avalanche bulletins',
+                'Consulta i bollettini specialistici e valanghe',
+              ),
+              style: Minimal.note(context),
+            ),
           const SizedBox(height: 7),
           Minimal.rule,
           Wrap(
@@ -577,52 +767,14 @@ class _Advice extends StatelessWidget {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
-                context.words('Rain and storms only', 'Solo pioggia e temporali'),
+                context.words('Experimental assessment', 'Valutazione sperimentale'),
                 style: Minimal.label,
               ),
               TextButton(
                 onPressed: () => _sheet<void>(
                   context,
                   context.words('Comparison method', 'Metodo di confronto'),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        [
-                          '↑ ${route.ascentM.round()} m',
-                          '↓ ${route.descentM.round()} m',
-                          ?route.difficulty,
-                          hoursMinutes(route.durationMin),
-                        ].join(' · '),
-                        style: Minimal.heading,
-                      ),
-                      if (best != null)
-                        Text(
-                          context.words(
-                            '${result.count} windows · peak ${best.probability.round()}% · ${_number(best.mm, false, 1)} mm',
-                            '${result.count} fasce · massimi ${best.probability.round()}% · ${_number(best.mm, true, 1)} mm',
-                          ),
-                        ),
-                      Text(
-                        context.words(
-                          'CAI pace, starts every 30 minutes from 06:00 to 14:00 Italian time. Each start is paired with the next for a 30 minute delay. We need two complete pairs, current forecasts and verified alerts.',
-                          'Passo CAI, partenze ogni 30 minuti dalle 06:00 alle 14:00 italiane. Ogni partenza è valutata anche con 30 minuti di ritardo. Servono due coppie complete, previsioni aggiornate e allerte verificate.',
-                        ),
-                      ),
-                      Text(
-                        context.words(
-                          'We exclude alerts, storms and likely rain (including peaks ≥ $likelyPct%). Lowest peak chance first, then mm, then earliest start.',
-                          'Escludiamo allerte, temporali e pioggia probabile (anche picchi ≥ $likelyPct%). Prima la probabilità massima più bassa, poi i mm, poi l’orario più vicino.',
-                        ),
-                      ),
-                      Text(
-                        context.words(
-                          'Wind, temperature, visibility, snow and terrain are excluded. Check bulletins and conditions on site. You or your guide decide.',
-                          'Vento, temperatura, visibilità, neve e terreno sono esclusi. Consulta i bollettini e verifica sul posto. Decidi tu o la guida.',
-                        ),
-                      ),
-                    ],
-                  ),
+                  _Method(route, result, fetched),
                 ),
                 child: Text(context.words('Why?  ›', 'Perché?  ›')),
               ),
@@ -830,7 +982,8 @@ class _Overview extends StatelessWidget {
 }
 
 class _Manual extends StatefulWidget {
-  const _Manual(this.starts, this.reference, this.route);
+  const _Manual(this.starts, this.reference, this.route, this.result);
+  final Comparison result;
   final List<RouteDeparture> starts;
   final RouteDeparture reference;
   final RouteView route;
@@ -851,6 +1004,8 @@ class _ManualState extends State<_Manual> {
         ),
         style: Minimal.label,
       ),
+      for (final assessment in widget.result.assessments.where((a) => a.departure == selected))
+        _Evidence(assessment, widget.result.legs),
       if (!selected.covered || isUnavailable(selected.status) || missingPassage(selected) != null)
         Text(context.words('Incomplete coverage', 'Copertura incompleta'), style: Minimal.label),
       if (selected.stormRiskFrom case final storm?) Text(_stormLine(storm, context.italian)),
@@ -859,6 +1014,7 @@ class _ManualState extends State<_Manual> {
       for (final d in widget.starts)
         _DepartureRow(
           departure: d,
+          assessment: widget.result.assessments.where((a) => a.departure == d).firstOrNull,
           selected: d == selected,
           onTap: () {
             setState(() => selected = d);
@@ -871,8 +1027,14 @@ class _ManualState extends State<_Manual> {
 }
 
 class _DepartureRow extends StatelessWidget {
-  const _DepartureRow({required this.departure, required this.selected, required this.onTap});
+  const _DepartureRow({
+    required this.assessment,
+    required this.departure,
+    required this.selected,
+    required this.onTap,
+  });
   final RouteDeparture departure;
+  final Assessment? assessment;
   final bool selected;
   final VoidCallback onTap;
   @override
@@ -880,9 +1042,17 @@ class _DepartureRow extends StatelessWidget {
     final d = departure;
     final scheme = Theme.of(context).colorScheme;
     final none = isUnavailable(d.status);
-    final risk = d.stormRiskFrom != null || d.places.any((p) => _Sky.at(p) == _Sky.storm)
+    final critical = assessment?.findings
+        .where((f) => f.level == Attention.veto && f.factor != Factor.alert)
+        .firstOrNull;
+    final risk = none
+        ? null
+        : d.stormRiskFrom != null || d.places.any((p) => _Sky.at(p) == _Sky.storm)
         ? context.words('Storm risk', 'Rischio temporali')
-        : d.rainLikelyFrom != null || (d.maxProbabilityPct ?? 0) >= likelyPct
+        : critical != null && critical.factor != Factor.rain
+        ? _factorLabel(context, critical.factor)
+        : d.rainLikelyFrom != null ||
+              d.maxProbabilityPct != null && d.maxProbabilityPct! >= likelyPct
         ? context.words('Rain likely', 'Pioggia probabile')
         : null;
     final coverage = none
@@ -1082,6 +1252,67 @@ class _Now extends StatelessWidget {
           _CreditLinks(sources: [current.data]),
         ],
       ),
+    );
+  }
+}
+
+class _Evidence extends StatelessWidget {
+  const _Evidence(this.assessment, this.legs);
+  final Assessment assessment;
+  final List<Leg> legs;
+  @override
+  Widget build(BuildContext context) {
+    final seen = <Factor>{};
+    final findings = assessment.findings.where((f) => f.level != Attention.observed).toList()
+      ..sort((a, b) => b.level.index.compareTo(a.level.index));
+    final light = assessment.lightLeft?.inMinutes;
+    final passages = assessment.passages(legs).where((p) => p.worst != null);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final gap in assessment.gaps)
+          Text(_gapLabel(context, gap), style: Minimal.note(context)),
+        for (final f in findings.where((f) => seen.add(f.factor)).take(3))
+          Text('${_band(context, f.level)} · ${_reason(context, f)}', style: Minimal.label),
+        if (light != null)
+          Text(
+            context.words(
+              'Daylight margin at return: $light min',
+              'Margine di luce al rientro: $light min',
+            ),
+            style: Minimal.note(context),
+          ),
+        Disclosure(
+          title: context.words('Sampled sections', 'Tratti campionati'),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                context.words(
+                  '${assessment.affectedMinutes} min of walking overlap hours with warnings at sampled points. Actual exposure duration is unknown.',
+                  '${assessment.affectedMinutes} min di cammino ricadono in ore con criticità ai punti campionati. Durata effettiva di esposizione ignota.',
+                ),
+              ),
+              for (final (from, to) in assessment.uncovered)
+                Text(
+                  '${km(from, italian: context.italian)}–${km(to, italian: context.italian)} · ${_gapLabel(context, Gap.stretches)}',
+                  style: Minimal.note(context),
+                ),
+              for (final p in passages)
+                Text(
+                  [
+                    '${clock(p.enter)}–${clock(p.leave)}',
+                    km(p.leg.to, italian: context.italian),
+                    '${p.leg.gradePct.round()}%',
+                    ?p.leg.difficulty,
+                    _band(context, p.worst!),
+                  ].join(' · '),
+                  style: Minimal.note(context),
+                ),
+            ],
+          ),
+        ),
+      ],
     );
   }
 }
