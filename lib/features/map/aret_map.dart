@@ -247,7 +247,10 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
     if (!identical(_installedRadar, answer)) {
       final base = ref.read(apiBaseUrlProvider);
       await layers.setRadarFrames(
-        [for (final frame in answer.frames) '$_tilePrefix$base/api/weather/${frame.tiles}'],
+        {
+          for (final frame in answer.frames)
+            frame.id: '$_tilePrefix$base/api/weather/${frame.tiles}',
+        },
         minZoom: answer.minZoom,
         maxZoom: answer.maxZoom,
         bounds: [for (final b in answer.bounds) b.toDouble()],
@@ -255,7 +258,33 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       );
       _installedRadar = answer;
     }
-    if (!_radarPending && now.frames.isNotEmpty) await layers.showRadarFrame(now.index);
+    if (!_radarPending && now.frames.isNotEmpty) {
+      await layers.showRadarFrame(now.frames[now.index].id);
+    }
+    unawaited(_prefetchRadar(layers));
+  }
+
+  bool _prefetching = false;
+
+  /// Loads every listed frame's tiles for the area shown, a few frames at a time, so the slider
+  /// and playback show frames already there. Loaded frames keep following the map as it moves.
+  Future<void> _prefetchRadar(RouteLayers layers) async {
+    if (_prefetching) return;
+    _prefetching = true;
+    try {
+      await prefetchFrames(() {
+        if (!mounted) return const [];
+        final now = ref.read(radarProvider);
+        return [
+          for (final id in prefetchOrder(now.frames, now.index))
+            if (!layers.radarLoaded.contains(id)) id,
+        ];
+      }, layers.loadRadarFrame);
+    } catch (error) {
+      debugPrint('radar prefetch failed: $error');
+    } finally {
+      _prefetching = false;
+    }
   }
 
   /// Loads our style once the map sends the login with its tiles. Without signal the login can't be

@@ -7,7 +7,8 @@ import 'radar_frame.dart';
 /// `GET /v1/radar`: the frames of the last two hours.
 class RadarAnswer {
   const RadarAnswer({
-    /// Oldest first; empty until the first fetch.
+    /// Oldest first, 5 minutes apart except where Radar-DPC has no picture; once fetching has
+    /// run, they span at least the last hour. Empty until the first fetch.
     required this.frames,
 
     /// What the pictures show.
@@ -52,7 +53,8 @@ class RadarAnswer {
     },
   );
 
-  /// Oldest first; empty until the first fetch.
+  /// Oldest first, 5 minutes apart except where Radar-DPC has no picture; once fetching has
+  /// run, they span at least the last hour. Empty until the first fetch.
   final List<RadarFrame> frames;
 
   /// What the pictures show.

@@ -40,6 +40,7 @@ class RadarBar extends ConsumerWidget {
       AsyncData(:final value) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
+          if (state.failure case final failure?) _Unavailable(error: failure, onRetry: radar.retry),
           Row(
             children: [
               IconButton(
@@ -59,14 +60,19 @@ class RadarBar extends ConsumerWidget {
               Expanded(
                 child: value.frames.length < 2
                     ? const SizedBox.shrink()
+                    // Along the frames' times: a missing frame leaves a gap, never filled
                     : Slider(
-                        value: state.index.toDouble(),
-                        max: (value.frames.length - 1).toDouble(),
-                        divisions: value.frames.length - 1,
-                        semanticFormatterCallback: (index) =>
-                            dayAndClock(value.frames[index.round()].time, italian: context.italian),
+                        value: _minutes(value.frames, state.index),
+                        max: _minutes(value.frames, value.frames.length - 1),
+                        divisions: (_minutes(value.frames, value.frames.length - 1) / 5)
+                            .round()
+                            .clamp(1, 1 << 16),
+                        semanticFormatterCallback: (minutes) => dayAndClock(
+                          value.frames[_nearest(value.frames, minutes)].time,
+                          italian: context.italian,
+                        ),
                         onChangeStart: (_) => radar.show(state.index),
-                        onChanged: (index) => radar.show(index.round()),
+                        onChanged: (minutes) => radar.show(_nearest(value.frames, minutes)),
                       ),
               ),
               Text(
@@ -105,12 +111,7 @@ class RadarBar extends ConsumerWidget {
           _RadarFooter(answer: value),
         ],
       ),
-      AsyncError(:final error) => _Line(
-        leading: Icon(Icons.error_outline, color: scheme.error),
-        text:
-            '${context.words('Radar unavailable', 'Radar non disponibile')}: '
-            '${describeApiError(error, italian: context.italian)}',
-      ),
+      AsyncError(:final error) => _Unavailable(error: error, onRetry: radar.retry),
       _ => const Padding(padding: EdgeInsets.all(12), child: LinearProgressIndicator()),
     };
     return Container(
@@ -217,12 +218,43 @@ class _RadarFooter extends StatelessWidget {
   }
 }
 
+/// Minutes from the first frame to frame [index].
+double _minutes(List<RadarFrame> frames, int index) =>
+    frames[index].time.difference(frames.first.time).inMinutes.toDouble();
+
+/// The frame nearest to [minutes] after the first.
+int _nearest(List<RadarFrame> frames, double minutes) {
+  var best = 0;
+  for (var i = 1; i < frames.length; i++) {
+    if ((_minutes(frames, i) - minutes).abs() < (_minutes(frames, best) - minutes).abs()) best = i;
+  }
+  return best;
+}
+
+/// The frame list could not be had: why, and "Retry". Frames already known stay shown under it.
+class _Unavailable extends StatelessWidget {
+  const _Unavailable({required this.error, required this.onRetry});
+
+  final Object error;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => _Line(
+    leading: Icon(Icons.error_outline, color: Theme.of(context).colorScheme.error),
+    text:
+        '${context.words('Radar unavailable', 'Radar non disponibile')} · '
+        '${describeApiError(error, italian: context.italian)}',
+    trailing: TextButton(onPressed: onRetry, child: Text(context.words('Retry', 'Riprova'))),
+  );
+}
+
 /// One short line in the card.
 class _Line extends StatelessWidget {
-  const _Line({required this.leading, required this.text});
+  const _Line({required this.leading, required this.text, this.trailing});
 
   final Widget leading;
   final String text;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -232,6 +264,7 @@ class _Line extends StatelessWidget {
         leading,
         const SizedBox(width: 8),
         Expanded(child: Text(text)),
+        ?trailing,
       ],
     ),
   );
@@ -349,8 +382,8 @@ class _RadarInfo extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               context.words(
-                'Times show receipt. Images arrive a few minutes late.',
-                'Orari di ricezione. Le immagini arrivano con alcuni minuti di ritardo.',
+                'Times show when the radar observed. Images arrive a few minutes later.',
+                'Orari di osservazione del radar. Le immagini arrivano alcuni minuti dopo.',
               ),
               style: Minimal.note(context),
             ),

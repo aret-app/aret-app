@@ -3,8 +3,11 @@
 /// One radar picture.
 class RadarFrame {
   const RadarFrame({
-    /// When weather-svc fetched it (RFC 3339, on a 5-minute step). The radar itself runs a few
-    /// minutes behind.
+    /// Frame id (`YYYYMMDDhhmm`, UTC), part of the tile URLs. A frame's tiles never change: a
+    /// device may keep them as long as the frame is listed.
+    required this.id,
+
+    /// The radar's observation time (RFC 3339, on a 5-minute step), as Radar-DPC stamps it.
     required this.time,
 
     /// Tile URL template relative to the API root, with `{z}`, `{x}` and `{y}`: 256-pixel PNG tiles.
@@ -13,6 +16,7 @@ class RadarFrame {
   });
 
   factory RadarFrame.fromJson(Map<String, Object?> json) => RadarFrame(
+    id: json["id"] as String,
     time: DateTime.parse(json["time"] as String).toUtc(),
     tiles: json["tiles"] as String,
     additionalProperties: {
@@ -21,20 +25,24 @@ class RadarFrame {
     },
   );
 
-  /// When weather-svc fetched it (RFC 3339, on a 5-minute step). The radar itself runs a few
-  /// minutes behind.
+  /// Frame id (`YYYYMMDDhhmm`, UTC), part of the tile URLs. A frame's tiles never change: a
+  /// device may keep them as long as the frame is listed.
+  final String id;
+
+  /// The radar's observation time (RFC 3339, on a 5-minute step), as Radar-DPC stamps it.
   final DateTime time;
 
   /// Tile URL template relative to the API root, with `{z}`, `{x}` and `{y}`: 256-pixel PNG tiles.
   final String tiles;
 
-  static const _knownKeys = <String>{"time", "tiles"};
+  static const _knownKeys = <String>{"id", "time", "tiles"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "id": this.id,
     "time": this.time.toUtc().toIso8601String(),
     "tiles": this.tiles,
   };
