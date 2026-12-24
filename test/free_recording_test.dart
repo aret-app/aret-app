@@ -425,11 +425,7 @@ void main() {
 
   testWidgets('another route and Record start after a route\'s hike', (tester) async {
     final recorder = mockRecorder();
-    const other = StartRecordingButton(
-      lines: _route,
-      route: (kind: 'tour', ref: '7'),
-      title: 'Anello',
-    );
+    const other = StartRecordingButton(lines: _route, route: (kind: 'tour', ref: '7'));
     await tester.pumpWidget(
       await app(const Column(children: [_button, other, RecordButton(), CurrentRecording()])),
     );
