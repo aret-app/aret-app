@@ -31,7 +31,7 @@ const _button = StartRecordingButton(lines: _route, route: _id);
 
 /// Puts the phone at [at], as the map would.
 void _standAt(WidgetTester tester, LatLng at) =>
-    ProviderScope.containerOf(tester.element(find.byType(StartRecordingButton)))
+    ProviderScope.containerOf(tester.element(find.byType(StartRecordingButton).first))
         .read(userPositionProvider.notifier)
         .update(at);
 
@@ -60,6 +60,9 @@ class _FakeRecorder {
   bool fail = false;
   final saved = <Map<String, Object>>[];
 
+  /// The running (or last) recording's id: a test sets a new one before a new Start, as iOS makes.
+  String id = 'run';
+
   /// What the running recording started with: route 42 unless a start said otherwise.
   Map<Object?, Object?> started = {
     'route': {'kind': 'route', 'ref': '42'},
@@ -71,7 +74,7 @@ class _FakeRecorder {
     'recording': recording,
     'points': recording ? points : 0,
     if (recording) ...{
-      'id': 'run',
+      'id': id,
       for (final key in ['route', 'title', 'end'])
         if (started[key] case final Object value) key: value,
       'loop': false,
@@ -86,7 +89,11 @@ class _FakeRecorder {
       case 'start':
         recording = true;
         final args = call.arguments as Map;
-        if (!args.containsKey('id')) started = args;
+        if (args['id'] case final String resumed) {
+          id = resumed;
+        } else {
+          started = args;
+        }
         return status;
       case 'stop':
         if (fail) throw PlatformException(code: 'storage');
@@ -96,15 +103,18 @@ class _FakeRecorder {
         }
         final completed = (call.arguments as Map)['completed'] as bool;
         recording = false;
-        saved.add({
-          'id': 'run',
-          'started': 1700000000.0,
-          'seconds': 300.0,
-          'points': 2,
-          'completed': completed,
-          'route': {'kind': 'route', 'ref': '42'},
-          'title': 'Sentiero 42',
-        });
+        // A resumed recording is the same file: its row is replaced
+        saved
+          ..removeWhere((row) => row['id'] == id)
+          ..add({
+            'id': id,
+            'started': 1700000000.0,
+            'seconds': 300.0,
+            'points': 2,
+            'completed': completed,
+            if (started['route'] case final Object route) 'route': route,
+            'title': 'Sentiero 42',
+          });
         return 2;
       case 'list':
         return saved;
@@ -349,6 +359,92 @@ void main() {
     await tester.tap(find.text('Resume'));
     await tester.pumpAndSettle();
     expect(recorder.named('start').single.arguments, {'id': 'run'});
+  });
+
+  /// Taps [text], wherever it is on the screen, and lets the sheets settle.
+  Future<void> tapText(WidgetTester tester, String text) async {
+    await tester.ensureVisible(find.text(text).last);
+    await tester.tap(find.text(text).last);
+    await tester.pumpAndSettle();
+  }
+
+  /// Ends the running recording from its dashboard with [choice].
+  Future<void> finish(WidgetTester tester, String choice) async {
+    await tapText(tester, 'Finish recording');
+    await tapText(tester, choice);
+    // The "Saved on this iPhone" note goes away (it covers the summary's buttons)
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    if (find.text('Back to map').evaluate().isNotEmpty) await tapText(tester, 'Back to map');
+  }
+
+  testWidgets('the same route starts again after Resume later and Save, and gets its first fix', (
+    tester,
+  ) async {
+    final recorder = mockRecorder()..points = 0;
+    await tester.pumpWidget(await app(_controls));
+    await tester.pumpAndSettle();
+    _standAt(tester, _near);
+    await tester.pumpAndSettle();
+
+    /// Starts from the panel: the dashboard waits for GPS until iOS saves a fix.
+    Future<void> startFresh() async {
+      await tapText(tester, 'Start');
+      expect(find.text('WAITING FOR GPS'), findsOneWidget);
+      recorder.points = 2;
+      await _nativeEvent(recorder.status);
+      await tester.pumpAndSettle();
+      expect(find.text('GPS · RECORDING'), findsOneWidget);
+    }
+
+    await startFresh();
+    await finish(tester, 'I’ll resume later');
+    await tapText(tester, 'Resume');
+    expect(recorder.named('start').last.arguments, {'id': 'run'});
+    expect(find.text('GPS · RECORDING'), findsOneWidget);
+    await finish(tester, 'Save and finish');
+    expect(recorder.named('stop').map((call) => call.arguments), [
+      {'completed': false},
+      {'completed': true},
+    ]);
+    // Completed: the same route starts a new recording, read from its first fix
+    recorder
+      ..id = 'second'
+      ..points = 0;
+    _standAt(tester, _near);
+    await startFresh();
+    expect((recorder.named('start').last.arguments as Map)['route'], {
+      'kind': 'route',
+      'ref': '42',
+    });
+    expect(recorder.named('points').map((call) => call.arguments as Map).last, {
+      'id': 'second',
+      'from': 0,
+    });
+  });
+
+  testWidgets('another route and Record start after a route\'s hike', (tester) async {
+    final recorder = mockRecorder();
+    const other = StartRecordingButton(lines: _route, route: (kind: 'tour', ref: '7'));
+    await tester.pumpWidget(
+      await app(const Column(children: [_button, other, RecordButton(), CurrentRecording()])),
+    );
+    await tester.pumpAndSettle();
+    _standAt(tester, _near);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start').first);
+    await tester.pumpAndSettle();
+    await finish(tester, 'Save and finish');
+    recorder.id = 'tour';
+    await tester.tap(find.text('Start').last);
+    await tester.pumpAndSettle();
+    expect((recorder.named('start').last.arguments as Map)['route'], {'kind': 'tour', 'ref': '7'});
+    await finish(tester, 'Save and finish');
+    recorder.id = 'free';
+    await tapText(tester, 'Record');
+    expect(recorder.named('start').last.arguments, isNot(contains('route')));
+    expect(find.text('GPS · RECORDING'), findsOneWidget);
+    expect(recorder.named('start'), hasLength(3));
   });
 
   testWidgets('the first Start asks once whether to save hikes to the account', (tester) async {
