@@ -30,6 +30,10 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     let created: Date
   }
 
+  /// A fix is saved once the hiker has moved this far from the last one: standing still records
+  /// nothing, which is how breaks show (`breaks.dart`).
+  private static let stepM: CLLocationDistance = 5
+
   private let locations = CLLocationManager()
   private let channel: FlutterMethodChannel
   private let files = FileManager.default
@@ -41,6 +45,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
   private var currentFile: URL?
   private var currentMeta: Meta?
   private var lastTime: Date?
+  /// The last fix saved since Start; nil until the first, so the first fresh fix is always saved.
+  private var lastSaved: CLLocation?
   private var count = 0
 
   init(messenger: FlutterBinaryMessenger) {
@@ -49,7 +55,10 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     locations.delegate = self
     locations.activityType = .fitness
     locations.desiredAccuracy = kCLLocationAccuracyBest
-    locations.distanceFilter = 5
+    // No distanceFilter: iOS measures it from the last fix it delivered, even across stop and
+    // start, and the cached fix it replays on start is older than Start, so it is dropped. Starting
+    // again within 5 m of where the last recording stopped then got no fix at all. The 5 m step is
+    // applied in didUpdateLocations, from the last fix saved since Start.
     locations.pausesLocationUpdatesAutomatically = false
     locations.showsBackgroundLocationIndicator = true
     channel.setMethodCallHandler { [weak self] call, reply in
@@ -211,6 +220,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         count = 0
       }
       started = Date()
+      lastSaved = nil
       locations.allowsBackgroundLocationUpdates = true
       locations.startUpdatingLocation()
       reply(status)
@@ -244,13 +254,15 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     let samples = fixes.sorted { $0.timestamp < $1.timestamp }
     var batch = Data()
     var nextTime = lastTime
+    var nextSaved = lastSaved
     var added = 0
     do {
       for location in samples {
         guard location.timestamp >= started,
               nextTime.map({ location.timestamp > $0 }) ?? true,
               location.horizontalAccuracy >= 0,
-              CLLocationCoordinate2DIsValid(location.coordinate) else { continue }
+              CLLocationCoordinate2DIsValid(location.coordinate),
+              nextSaved.map({ location.distance(from: $0) >= Self.stepM }) ?? true else { continue }
         let altitude = location.verticalAccuracy >= 0 && location.altitude.isFinite
           ? location.altitude : nil
         let fix = Fix(
@@ -261,6 +273,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         batch.append(try encoder.encode(fix))
         batch.append(0x0A)
         nextTime = location.timestamp
+        nextSaved = location
         added += 1
       }
       guard added > 0 else { return }
@@ -270,6 +283,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       try handle.write(contentsOf: batch)
       try handle.synchronize()
       lastTime = nextTime
+      lastSaved = nextSaved
       count += added
       channel.invokeMethod("changed", arguments: status)
     } catch {
