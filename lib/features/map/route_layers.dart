@@ -540,61 +540,90 @@ class RouteLayers {
     }
   }
 
-  int _radarFrames = 0;
-  int? _radarShown;
+  /// The radar frames on the map, by frame id, and those whose tiles are loading or loaded.
+  final _radar = <String>{};
+  final _radarLoaded = <String>{};
+  String? _radarShown;
 
-  /// Loads radar frames as raster layers, all invisible: [tileUrls] oldest first, each with
-  /// `{z}/{x}/{y}`. Under the routes and labels, over the relief.
+  /// The radar frames on the map whose tiles are loading or loaded.
+  Set<String> get radarLoaded => _radarLoaded;
+
+  /// Puts the radar frames [tileUrls] lists (frame id to a URL with `{z}/{x}/{y}`) on the map,
+  /// all hidden, under the routes and labels, over the relief. Frames already there are kept with
+  /// their tiles; frames no longer listed are removed.
   Future<void> setRadarFrames(
-    List<String> tileUrls, {
+    Map<String, String> tileUrls, {
     required int minZoom,
     required int maxZoom,
     required List<double> bounds,
     required String attribution,
   }) async {
-    await clearRadar();
-    for (final (i, url) in tileUrls.indexed) {
-      final id = 'aret-radar-$i';
+    for (final id in _radar.where((id) => !tileUrls.containsKey(id)).toList()) {
+      await _removeRadarFrame(id);
+    }
+    for (final MapEntry(key: id, value: url) in tileUrls.entries) {
+      if (!_radar.add(id)) continue;
+      final source = 'aret-radar-$id';
       await map.addSource(
-        id,
+        source,
         RasterSourceProperties(
           tiles: [url],
           tileSize: 256,
           minzoom: minZoom.toDouble(),
           maxzoom: maxZoom.toDouble(),
           bounds: bounds,
-          attribution: i == 0 ? attribution : null,
+          attribution: attribution,
         ),
       );
+      // A layer that MapLibre doesn't draw (opacity 0) but whose tiles it loads once visible:
+      // switching frames then shows tiles already there
       await map.addRasterLayer(
-        id,
-        id,
+        source,
+        '$source-load',
+        const RasterLayerProperties(rasterOpacity: 0, visibility: 'none'),
+        belowLayerId: 'routes',
+      );
+      await map.addRasterLayer(
+        source,
+        source,
         const RasterLayerProperties(rasterOpacity: 0.75, rasterFadeDuration: 0, visibility: 'none'),
         belowLayerId: 'routes',
       );
     }
-    _radarFrames = tileUrls.length;
   }
 
-  /// Shows radar frame [index] and hides the one shown before.
-  Future<void> showRadarFrame(int index) async {
-    if (index == _radarShown || index >= _radarFrames) return;
+  /// Starts loading radar frame [id]'s tiles for the area shown, and keeps them up to date as the
+  /// map moves, without drawing them.
+  Future<void> loadRadarFrame(String id) async {
+    if (!_radar.contains(id) || !_radarLoaded.add(id)) return;
+    await map.setLayerVisibility('aret-radar-$id-load', true);
+  }
+
+  /// Shows radar frame [id] and hides the one shown before.
+  Future<void> showRadarFrame(String id) async {
+    if (id == _radarShown || !_radar.contains(id)) return;
     final previous = _radarShown;
-    await map.setLayerVisibility('aret-radar-$index', true);
-    if (previous != null) {
+    await map.setLayerVisibility('aret-radar-$id', true);
+    if (previous != null && _radar.contains(previous)) {
       await map.setLayerVisibility('aret-radar-$previous', false);
     }
-    _radarShown = index;
+    _radarShown = id;
   }
 
-  /// Removes the radar frames.
+  Future<void> _removeRadarFrame(String id) async {
+    _radar.remove(id);
+    _radarLoaded.remove(id);
+    if (_radarShown == id) _radarShown = null;
+    await map.removeLayer('aret-radar-$id');
+    await map.removeLayer('aret-radar-$id-load');
+    await map.removeSource('aret-radar-$id');
+  }
+
+  /// Removes the radar frames. Their tiles stay in MapLibre's cache until they expire.
   Future<void> clearRadar() async {
-    for (var i = 0; i < _radarFrames; i++) {
-      await map.removeLayer('aret-radar-$i');
-      await map.removeSource('aret-radar-$i');
+    for (final id in _radar.toList()) {
+      await _removeRadarFrame(id);
     }
-    _radarFrames = 0;
-    _radarShown = null;
   }
 
   /// Clears everything Aret drew.

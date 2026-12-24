@@ -2,8 +2,11 @@
 // normal and doubled text (accessibility setting): no overflow anywhere. A layout error fails the
 // test by itself.
 
+import 'dart:convert';
+
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
+import 'package:aret/app/map_with_panel.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
@@ -13,6 +16,8 @@ import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:aret/features/tracks/tracks_screen.dart';
+import 'package:aret/features/weather/radar.dart';
+import 'package:aret/features/weather/radar_bar.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
 import 'package:aret/features/weather/time_format.dart';
 import 'package:flutter/services.dart';
@@ -24,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'near_tours_test.dart' show nearToursAnswer, pania;
 import 'place_search_test.dart'
     show monteCroceAnswer, pumpMapSearch, pumpSearch, scrollToTheLastResult;
+import 'radar_test.dart' show lastFrames, radarAt;
 import 'route_rain_test.dart' show openPage;
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
@@ -366,5 +372,43 @@ void main() {
       rain: {...fixture('route_rain_answer'), 'status': 'unavailable', 'reason': 'budget'},
     );
     expect(find.text('Weather unavailable right now · try again later'), findsWidgets);
+  });
+
+  atEverySize('the radar card: known frames, unavailable to refresh, and its legend', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({'radar.answer': jsonEncode(radarAt(lastFrames(12)))});
+    final preferences = await SharedPreferences.getInstance();
+    final api = FakeApi({
+      '/api/weather/v1/radar': (_) => (status: 503, body: {'title': 'Unavailable', 'status': 503}),
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dioProvider.overrideWithValue(api.dio()),
+          sharedPreferencesProvider.overrideWithValue(preferences),
+        ],
+        child: MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: const Scaffold(
+            body: MapWithPanel(map: SizedBox.expand(), focusOverlay: RadarFocus()),
+          ),
+        ),
+      ),
+    );
+    final radar = ProviderScope.containerOf(tester.element(find.byType(RadarFocus)))
+        .read(radarProvider.notifier);
+    final loading = radar.load();
+    await tester.pump(const Duration(seconds: 1));
+    await loading;
+    await tester.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    expect(find.byType(Slider), findsOneWidget);
+    await tester.ensureVisible(find.text('Legend ›'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Legend ›'));
+    await tester.pumpAndSettle();
+    radar.hide();
   });
 }

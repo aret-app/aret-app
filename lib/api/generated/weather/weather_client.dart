@@ -102,7 +102,7 @@ class WeatherClient {
 
   /// `GET /v1/radar`: the radar frames of the last two hours, with their tile URLs.
   ///
-  /// Rain radar frames of the last two hours (one every 5 minutes), oldest first, as map tiles over the region. Show the credit with the overlay and the frame's time.
+  /// Rain radar frames of the last two hours (one every 5 minutes), oldest first, as map tiles over the region. Show the credit with the overlay and the frame's time. Answers at once with the frames at hand: after a pause the last hour is fetched in the background within seconds, so while `stale` ask again shortly.
   Future<models.RadarAnswer> radar({
     Map<String, Object?> extra = const {
       "openapi.servers": [

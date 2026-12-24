@@ -93,7 +93,10 @@ void main() {
     final api = FakeApi({'/api/weather/v1/radar': (_) => (status: 200, body: answer)});
     final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(api.dio())]);
     addTearDown(container.dispose);
-    await tester.runAsync(container.read(radarProvider.notifier).load);
+    // Fewer than 12 frames: the radar asks again for 20 s, on the test's clock
+    final loading = container.read(radarProvider.notifier).load();
+    await tester.pump(Radar.patience + const Duration(seconds: 1));
+    await loading;
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
