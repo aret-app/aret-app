@@ -21,7 +21,9 @@ void main() {
   (RouteDaysAnswer, RouteDay) tomorrow([
     void Function(List<Map<String, Object?>>, Map<String, Object?>, Map<String, Object?>)? change,
   ]) {
-    final json = daysFixture(today: morning)..['data'] = real;
+    final json = daysFixture(today: morning)
+      ..['fetched_at'] = morning.toUtc().toIso8601String()
+      ..['data'] = real;
     final day = (json['days']! as List)[1] as Map<String, Object?>;
     day['alerts_checked'] = true;
     final departures = [for (final d in day['departures']! as List) d as Map<String, Object?>];
@@ -140,6 +142,50 @@ void main() {
     final lastButOne = data.$2.departures[data.$2.departures.length - 2].start;
     expect(compare(data, lastButOne.toLocal()).outlook, Outlook.tooLate);
   });
+
+  test('a storm at return overrides a low aggregate even without a storm marker', () {
+    final result = compare(
+      tomorrow((starts, _, _) {
+        for (final d in starts) {
+          d['max_probability_pct'] = 1;
+          d['storm_risk_from'] = null;
+          ((d['places'] as List).last as Map)['storm'] = true;
+        }
+      }),
+    );
+    expect(result.storms, isTrue);
+    expect(result.outlook, Outlook.adverse);
+  });
+
+  for (final gap in ['high point', 'return', 'horizon', 'age', 'overnight']) {
+    test('no window with a gap in $gap coverage', () {
+      final result = compare(
+        tomorrow((starts, _, answer) {
+          final d = starts.first;
+          final points = d['places'] as List;
+          switch (gap) {
+            case 'high point':
+              points.removeAt(1);
+            case 'return':
+              (points.last as Map)['probability_pct'] = null;
+            case 'horizon':
+              answer['forecast_until'] = d['end'];
+            case 'age':
+              answer['fetched_at'] = morning
+                  .subtract(const Duration(hours: 4))
+                  .toUtc()
+                  .toIso8601String();
+            case 'overnight':
+              d['end'] = DateTime.parse(d['end'] as String)
+                  .add(const Duration(days: 1))
+                  .toIso8601String();
+          }
+        }),
+      );
+      expect(result.outlook, Outlook.incomplete);
+      expect(result.best, isNull);
+    });
+  }
 
   test('a loop needs the final return position', () {
     final tour = fixture('tour_detail_answer');
