@@ -1,176 +1,195 @@
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:aret/features/weather/exposure.dart';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/fake_api.dart';
 
 void main() {
   final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);
-  final morning = DateTime(2026, 12, 22, 8);
-  final run = morning.subtract(const Duration(hours: 1)).toUtc();
-  const source = {
-    'attribution': 'Open-Meteo',
+  const real = {
+    'attribution': 'Weather data by Open-Meteo.com',
     'license': 'CC BY 4.0',
     'url': 'https://open-meteo.com',
   };
-  late int calls;
-  setUp(() => calls = 0);
-  ExposureSession session({
-    DateTime? time,
-    RouteView? selected,
-    void Function(int, Map<String, Object?>, List<Map<String, Object?>>)? change,
-  }) {
-    return ExposureSession(selected ?? route, run, (req, token) async {
-      final index = calls++;
-      expect(req.pace, 1);
-      expect(req.walkingMin, route.durationMin);
-      expect(req.points.length, route.samples.length);
-      final samples = [
-        for (final p in RouteRainAnswer.fromJson(fixture('route_rain_answer')).samples)
-          <String, Object?>{
-            ...p.toJson(),
-            'arrival': req.start
-                .add(
-                  Duration(seconds: (route.durationMin * 60 * p.distanceM / route.lengthM).round()),
-                )
-                .toIso8601String(),
-            'probability_pct': 10,
-            'precipitation_mm': 0,
-            'storm': false,
-          },
-      ];
-      final data = {
-        ...fixture('route_rain_answer'),
-        'duration_min': route.durationMin,
-        'samples': samples,
-        'alerts_checked': true,
-        'rain_likely_from': null,
-        'storm_risk_from': null,
-        'data': source,
-        'fetched_at': run.toIso8601String(),
-      };
-      change?.call(index, data, samples);
-      return RouteRainAnswer.fromJson(data);
-    }, now: () => time ?? morning);
+  // Early this morning: every departure of today and tomorrow is ahead
+  final morning = DateTime.now().copyWith(hour: 0, minute: 30);
+
+  /// The days fixture with real credits and alerts checked, changed by [change] (tomorrow's
+  /// departures, the day, the answer).
+  (RouteDaysAnswer, RouteDay) tomorrow([
+    void Function(List<Map<String, Object?>>, Map<String, Object?>, Map<String, Object?>)? change,
+  ]) {
+    final json = daysFixture(today: morning)..['data'] = real;
+    final day = (json['days']! as List)[1] as Map<String, Object?>;
+    day['alerts_checked'] = true;
+    final departures = [for (final d in day['departures']! as List) d as Map<String, Object?>];
+    day['departures'] = departures;
+    change?.call(departures, day, json);
+    final answer = RouteDaysAnswer.fromJson(json);
+    return (answer, answer.days[1]);
   }
 
-  test(
-    'four starts, delayed return included, worst percentage then mm then earliest, deduplicated',
-    () async {
-      final s = session(
-        change: (i, a, p) {
-          p.last['probability_pct'] = [49, 20, 20, 15, 20][i];
-          p.last['precipitation_mm'] = [0, 2, 1, 1, 1][i];
-        },
-      );
-      final first = s.compare();
-      expect(s.compare(), same(first));
-      final result = await first;
-      expect(result.count, 4);
-      expect(result.best?.start, DateTime(2026, 12, 22, 9, 30));
-      expect((await s.compare()).best, result.best);
-      expect(calls, 5);
-    },
-  );
-  for (final key in [
-    'probability_pct',
-    'precipitation_mm',
-    'storm',
-    'alerts',
-    'stale',
-    'alerts_checked',
-    'beyond_forecast',
-    'missing',
-    'end',
-    'network',
-    'time',
-    'run',
-    'demo',
-  ]) {
-    test('return / coverage: $key', () async {
-      final result = await session(
-        change: (i, a, p) {
-          switch (key) {
-            case 'storm':
-              p.last['storm'] = true;
-            case 'alerts':
-              a['alerts'] = [
-                {'date': '2026-12-22', 'zone': 'Test', 'level': 'orange', 'distance_m': 0},
-              ];
-            case 'missing':
-              p.removeAt(4);
-            case 'end':
-              p.removeLast();
-            case 'stale':
-            case 'beyond_forecast':
-              a[key] = true;
-            case 'alerts_checked':
-              a[key] = false;
-            case 'time':
-              p.last['arrival'] = p.first['arrival'];
-            case 'run':
-              a['fetched_at'] = morning.toUtc().toIso8601String();
-            case 'demo':
-              a['data'] = fixture('route_rain_answer')['data'];
-            case 'network':
-              throw Exception('offline');
-            default:
-              p.last[key] = null;
-          }
-        },
-      ).compare();
-      expect(result.best, isNull);
-      expect(
-        result.outlook,
-        ['alerts', 'storm'].contains(key) ? Outlook.adverse : Outlook.incomplete,
-      );
-      if (key == 'alerts') expect(result.alerts.single.zone, 'Test');
-    });
-  }
-  test('50% only on the delayed return rules out its candidate', () async {
-    final result = await session(
-      change: (i, a, p) {
-        if (i.isOdd) p.last['probability_pct'] = 50;
-      },
-    ).compare();
+  Comparison compare((RouteDaysAnswer, RouteDay) data, [DateTime? now]) =>
+      compareDay(route, data.$1, data.$2, now ?? morning);
+
+  test('each departure with the next, 30 minutes later: the least exposed, earliest of equals', () {
+    final result = compare(tomorrow());
+    expect(result.outlook, Outlook.compared);
+    expect(result.count, 16, reason: '17 departures from 06:00 to 14:00, each with the next');
+    // The demo rain comes in the early afternoon: the first departures are the least exposed
+    final first = (tomorrow().$2.departures.first.start).toLocal();
+    expect(result.best?.start, first);
+    expect(result.best?.probability, 5);
+    expect(result.rain, isTrue, reason: 'later departures meet the rain');
+  });
+
+  test('a storm on one departure rules out only the windows that include it', () {
+    final result = compare(
+      tomorrow((d, _, _) {
+        d[0]['storm_risk_from'] = {'distance_m': 4000, 'arrival': d[0]['end']};
+      }),
+    );
+    expect(result.outlook, Outlook.compared);
+    expect(result.storms, isTrue);
+    expect(result.best?.start, tomorrow().$2.departures[1].start.toLocal());
+  });
+
+  test('worst chance, then rain, then the earliest', () {
+    final result = compare(
+      tomorrow((d, _, _) {
+        for (final (i, departure) in d.indexed) {
+          departure['max_probability_pct'] = i == 4 || i == 5 ? 1 : 30;
+          departure['max_precipitation_mm'] = 0.2;
+          departure['rain_likely_from'] = null;
+          departure['storm_risk_from'] = null;
+        }
+      }),
+    );
+    expect(result.outlook, Outlook.compared);
+    expect(result.best?.start, tomorrow().$2.departures[4].start.toLocal());
+    expect(result.best?.probability, 1);
+  });
+
+  test('50% only on the delayed twin rules out its departure', () {
+    final result = compare(
+      tomorrow((d, _, _) {
+        for (final (i, departure) in d.indexed) {
+          departure['max_probability_pct'] = i.isOdd ? 50 : 10;
+          departure['rain_likely_from'] = null;
+          departure['storm_risk_from'] = null;
+        }
+      }),
+    );
     expect(result.outlook, Outlook.adverse);
     expect(result.rain, isTrue);
   });
-  test('no tomorrow, midnight margin and only one possible departure', () async {
-    expect(
-      (await session(time: DateTime(2026, 12, 22, 17, 30)).compare()).outlook,
-      Outlook.tooLate,
-    );
-    expect(calls, 0);
-    expect((await session(time: DateTime(2026, 12, 22, 17)).compare()).outlook, Outlook.incomplete);
-    expect(calls, 2);
+
+  for (final key in [
+    'storm',
+    'alerts',
+    'stale',
+    'unavailable',
+    'covered',
+    'missing',
+    'alerts_checked',
+    'demo',
+    'gap',
+  ]) {
+    test('never a reassuring result: $key', () {
+      final result = compare(
+        tomorrow((d, day, answer) {
+          switch (key) {
+            case 'storm':
+              for (final departure in d) {
+                departure['storm_risk_from'] = {'distance_m': 4000, 'arrival': departure['end']};
+              }
+            case 'alerts':
+              day['alerts'] = [
+                {'date': day['date'], 'zone': 'Test', 'level': 'orange', 'distance_m': 0},
+              ];
+            case 'stale':
+              answer['stale'] = true;
+            case 'unavailable':
+              d[2]['status'] = 'unavailable';
+            case 'covered':
+              d[2]['covered'] = false;
+            case 'missing':
+              d[2]['max_probability_pct'] = null;
+            case 'alerts_checked':
+              day['alerts_checked'] = false;
+            case 'demo':
+              answer['data'] = fixture('route_days_answer')['data'];
+            case 'gap':
+              d.removeAt(3);
+          }
+        }),
+      );
+      expect(result.best, isNull, reason: key);
+      expect(result.outlook, switch (key) {
+        'storm' || 'alerts' => Outlook.adverse,
+        _ => Outlook.incomplete,
+      }, reason: key);
+      if (key == 'alerts') expect(result.alerts.single.zone, 'Test');
+    });
+  }
+
+  test('too late: fewer than two departures still ahead', () {
+    final data = tomorrow();
+    final lastButOne = data.$2.departures[data.$2.departures.length - 2].start;
+    expect(compare(data, lastButOne.toLocal()).outlook, Outlook.tooLate);
   });
-  test('a loop needs the final return position', () async {
+
+  test('a loop needs the final return position', () {
     final tour = fixture('tour_detail_answer');
     final detail = tour['tour']! as Map<String, Object?>;
     detail['shape'] = 'loop';
-    RouteView loop() => RouteView.fromTour(TourDetailAnswer.fromJson(tour).tour);
-    expect((await session(selected: loop()).compare()).outlook, Outlook.compared);
-    final incomplete = loop();
-    incomplete.positions.last = incomplete.positions[incomplete.positions.length ~/ 2];
-    expect((await session(selected: incomplete).compare()).outlook, Outlook.incomplete);
-    expect(calls, 5);
+    final loop = RouteView.fromTour(TourDetailAnswer.fromJson(tour).tour);
+    final data = tomorrow();
+    expect(compareDay(loop, data.$1, data.$2, morning).outlook, Outlook.compared);
+    loop.positions.last = loop.positions[loop.positions.length ~/ 2];
+    expect(compareDay(loop, data.$1, data.$2, morning).outlook, Outlook.incomplete);
   });
-  test('no result when the last margin probe is incomplete', () async {
-    final result = await session(
-      change: (i, a, p) {
-        if (i == 4) p.last['precipitation_mm'] = null;
-      },
-    ).compare();
-    expect(result.outlook, Outlook.incomplete);
-    expect(result.best, isNull);
-  });
-  test('cancel stops the queue', () async {
-    final s = session();
-    final result = s.compare();
-    s.cancel();
-    expect((await result).best, isNull);
-    expect(calls, 1);
+
+  test(
+    'the planning session: one request, reused for five minutes, asked again after an error',
+    () async {
+      var calls = 0;
+      var fail = false;
+      var time = morning;
+      final session = PlanningSession(route, (request, token) async {
+        calls++;
+        expect(request.walkingMin, route.durationMin);
+        expect(request.points, hasLength(route.samples.length));
+        if (fail) throw Exception('offline');
+        return RouteDaysAnswer.fromJson(daysFixture());
+      }, now: () => time);
+      final first = session.load();
+      expect(session.load(), same(first));
+      await first;
+      await session.load();
+      expect(calls, 1);
+      time = time.add(const Duration(minutes: 6));
+      fail = true;
+      await expectLater(session.load(), throwsException);
+      expect(calls, 2);
+      fail = false;
+      await session.load();
+      expect(calls, 3, reason: 'a failure is not kept');
+    },
+  );
+
+  test('leaving the page cancels a request still running', () async {
+    CancelToken? seen;
+    final session = PlanningSession(route, (request, token) async {
+      seen = token;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      return RouteDaysAnswer.fromJson(daysFixture());
+    });
+    final pending = session.load();
+    session.dismiss();
+    expect(seen?.isCancelled, isTrue);
+    await pending;
   });
 }

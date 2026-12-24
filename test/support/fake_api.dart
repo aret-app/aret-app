@@ -14,8 +14,11 @@ class FakeApi implements HttpClientAdapter {
   final Map<String, Canned Function(RequestOptions request)> routes;
   final requests = <RequestOptions>[];
 
-  /// A Dio pointed at the local stack that answers from [routes].
-  Dio dio() => Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8080'))..httpClientAdapter = this;
+  /// A Dio pointed at the local stack that answers from [routes]. Answers are decoded on the test's
+  /// isolate: Dio's background isolate for large ones never runs under the widget-test clock.
+  Dio dio() => Dio(BaseOptions(baseUrl: 'http://127.0.0.1:8080'))
+    ..httpClientAdapter = this
+    ..transformer = FusedTransformer.sync();
 
   @override
   Future<ResponseBody> fetch(
@@ -50,3 +53,24 @@ Map<String, Object?> jsonBody(RequestOptions request) {
 /// A fixture from `test/fixtures/` (real answers of the local stack, public OSM-derived data).
 Map<String, Object?> fixture(String name) =>
     jsonDecode(File('test/fixtures/$name.json').readAsStringSync()) as Map<String, Object?>;
+
+/// The `POST /v1/route/days` fixture (weather-svc's demo, for the tour fixture) moved by whole days
+/// so that its first day is [today]'s date: its departures stay ahead whenever the tests run.
+Map<String, Object?> daysFixture({DateTime? today}) {
+  final answer = fixture('route_days_answer');
+  final first = DateTime.parse('${((answer['days']! as List).first as Map)['date']}T00:00:00Z');
+  final now = today ?? DateTime.now();
+  final shift = DateTime.utc(now.year, now.month, now.day).difference(first);
+  Object? move(Object? value) => switch (value) {
+    final Map<String, Object?> map => {for (final e in map.entries) e.key: move(e.value)},
+    final List<Object?> list => [for (final item in list) move(item)],
+    final String text when RegExp(r'^\d{4}-\d{2}-\d{2}T').hasMatch(text) => DateTime.parse(
+      text,
+    ).add(shift).toUtc().toIso8601String(),
+    final String text when RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text) => DateTime.parse(
+      '${text}T00:00:00Z',
+    ).add(shift).toIso8601String().substring(0, 10),
+    _ => value,
+  };
+  return move(answer)! as Map<String, Object?>;
+}

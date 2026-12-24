@@ -1,6 +1,6 @@
-/// Rain along a route, worked out on the phone: the request to weather-svc (`POST /v1/route`)
-/// at the standard CAI pace, where its answer's moments are on the route, and the
-/// 15-minute updates while walking, computed from the hourly forecasts of the grid cells the route
+/// Rain along a route, worked out on the phone: the requests to weather-svc (`POST /v1/route` and
+/// `POST /v1/route/days`) at the standard CAI pace, where its answer's moments are on the route, and
+/// the 15-minute updates while walking, computed from the hourly forecasts of the cells the route
 /// crosses (fetched once, then only every [ForecastCache.maxAge]) the way weather-svc computes its
 /// answer.
 library;
@@ -20,26 +20,36 @@ const likelyPct = 50;
 /// Distance between samples along the route, metres (weather-svc's `SAMPLE_STEP_M`).
 const sampleStepM = 500.0;
 
-/// Distance between the places whose forecast is fetched: the grid is 0.15°, about 15 km.
+/// Distance between the places whose forecast is fetched when an answer doesn't list its cells
+/// (weather-svc before it did).
 const forecastStepM = 10000.0;
+
+List<List<double>> _points(RouteView route) => [
+  for (final (i, sample) in route.samples.indexed)
+    [
+      _round(route.positions[i].longitude, 6),
+      _round(route.positions[i].latitude, 6),
+      _round(sample.ele, 1),
+    ],
+];
 
 /// The request for all of [route], setting off at [start] at the standard CAI pace (pace 1: the
 /// DIN 33466 times of the route cards). Sends the card's time and length, so the arrivals agree
 /// with the card.
 RouteRainRequest rainRequest(RouteView route, DateTime start) => RouteRainRequest(
-  points: [
-    for (final (i, sample) in route.samples.indexed)
-      [
-        _round(route.positions[i].longitude, 6),
-        _round(route.positions[i].latitude, 6),
-        _round(sample.ele, 1),
-      ],
-  ],
+  points: _points(route),
   start: start.toUtc(),
   pace: 1,
   walkingMin: route.durationMin,
   lengthM: route.lengthM,
 );
+
+/// The request for [route]'s departures of today and the next four days, at the CAI pace.
+RouteDaysRequest daysRequest(RouteView route) =>
+    RouteDaysRequest(points: _points(route), walkingMin: route.durationMin, lengthM: route.lengthM);
+
+/// Whether [status] is weather-svc's `unavailable`: no data, never "no rain".
+bool isUnavailable(ForecastStatus status) => status == ForecastStatus.unavailable;
 
 double _round(double value, int decimals) {
   final factor = math.pow(10, decimals);
@@ -101,8 +111,12 @@ LatLng _between(LatLng a, LatLng b, double t) => LatLng(
   a.longitude + (b.longitude - a.longitude) * t,
 );
 
-/// The places whose forecast covers [route]: its start, every [forecastStepM] and its end.
-List<LatLng> forecastPlaces(RouteView route) {
+/// The places whose forecast covers [route]: the centres of the cells weather-svc listed in
+/// [answer], or else its start, every [forecastStepM] and its end.
+List<LatLng> forecastPlaces(RouteView route, [RouteRainAnswer? answer]) {
+  if (answer != null && answer.cells.isNotEmpty) {
+    return [for (final cell in answer.cells) LatLng(cell.lat.toDouble(), cell.lon.toDouble())];
+  }
   final samples = route.samples;
   if (samples.isEmpty) return const [];
   return [
@@ -119,7 +133,8 @@ class ForecastCache {
 
   final Future<ForecastAnswer> Function(LatLng place) fetch;
 
-  /// weather-svc fetches every 12 hours: fetching again every 3 picks a new run up soon enough.
+  /// weather-svc keeps a cell for 3 hours, one model update: fetching again every 3 picks the
+  /// next one up soon enough.
   static const maxAge = Duration(hours: 3);
 
   /// One forecast per grid cell.
@@ -145,7 +160,8 @@ class ForecastCache {
       for (final place in places)
         fetch(place).then<ForecastAnswer?>((answer) => answer, onError: (Object _) => null),
     ]);
-    final found = answers.nonNulls.toList();
+    // A cell without hours (`unavailable`) is no forecast: the ones kept stay
+    final found = answers.nonNulls.where((answer) => answer.hours.isNotEmpty).toList();
     if (found.isEmpty) return cells;
     final seen = <(num, num)>{};
     cells = [
@@ -254,14 +270,23 @@ RouteRainAnswer localRouteRain({
   RouteMoment moment(RouteSample s) => RouteMoment(distanceM: s.distanceM, arrival: s.arrival);
   final rain = samples.where((s) => (s.probabilityPct ?? 0) >= likelyPct).firstOrNull;
   final storm = samples.where((s) => s.storm).firstOrNull;
+  final stale = cells.any((cell) => cell.stale);
+  final fetched = cells.map((cell) => cell.fetchedAt).nonNulls;
   return RouteRainAnswer(
     samples: samples,
     durationMin: (route.durationMin * share / 5).round() * 5,
     rainLikelyFrom: rain == null ? null : moment(rain),
     stormRiskFrom: storm == null ? null : moment(storm),
     beyondForecast: beyond,
-    fetchedAt: cells.map((cell) => cell.fetchedAt).reduce((x, y) => x.isBefore(y) ? x : y),
-    stale: cells.any((cell) => cell.stale),
+    status: samples.every((s) => s.probabilityPct == null)
+        ? ForecastStatus.unavailable
+        : stale
+        ? ForecastStatus.stale
+        : ForecastStatus.ok,
+    reason: beyond ? UnavailableReason.beyondHorizon : null,
+    fetchedAt: fetched.isEmpty ? null : fetched.reduce((x, y) => x.isBefore(y) ? x : y),
+    stale: stale,
+    cells: first.cells,
     data: cells.first.data,
     alerts: first.alerts,
     alertsChecked: first.alertsChecked,
