@@ -15,6 +15,7 @@ import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/layer_toggles.dart';
 import 'package:aret/features/map/map_screen.dart';
+import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
@@ -45,8 +46,16 @@ import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
 
-/// Small phone, phone, a short browser window (phones are portrait-only), tablet, desktop.
-const sizes = [Size(320, 568), Size(390, 844), Size(844, 390), Size(1024, 768), Size(1440, 900)];
+/// Small phones (an iPhone SE, a typical small Android), phone, a short browser window (phones are
+/// portrait-only), tablet, desktop.
+const sizes = [
+  Size(320, 568),
+  Size(360, 640),
+  Size(390, 844),
+  Size(844, 390),
+  Size(1024, 768),
+  Size(1440, 900),
+];
 const textScales = [1.0, 2.0];
 
 void main() {
@@ -348,6 +357,8 @@ void main() {
       '/api/places/v1/tours/detail': (_) => (status: 200, body: fixture('tour_detail_answer')),
       '/api/places/v1/plan': (_) => (status: 200, body: fixture('plan_answer')),
       '/api/weather/v1/route': (_) => (status: 200, body: fixture('route_rain_answer')),
+      // No banner about an unreachable backend over the map
+      '/api/places/health': (_) => (status: 200, body: {'status': 'ok'}),
     });
     await app(tester, '/map', signedIn: true, kratos: kratos);
     Future<void> settle() async {
@@ -361,8 +372,24 @@ void main() {
       for (final size in [1.0, 0.0]) {
         tester.widget<DraggableScrollableSheet>(sheet).controller!.jumpTo(size);
         await settle();
-        // Where the buttons fold into one, their menu opened
+        // The map's buttons (or their menu) and the credits stay whole and tappable
         final menu = find.byTooltip('Layers and view').hitTestable();
+        for (final control in [
+          if (menu.evaluate().isEmpty) ...[
+            'Relief',
+            'Routes',
+            'Fit the route',
+          ] else
+            'Layers and view',
+        ]) {
+          expect(find.byTooltip(control).hitTestable(), findsOneWidget, reason: control);
+        }
+        final credits = find.descendant(
+          of: find.byType(MapSources),
+          matching: find.byType(TextButton),
+        );
+        expect(credits.hitTestable(), findsOneWidget);
+        // Where the buttons fold into one, their menu opened
         if (menu.evaluate().isNotEmpty) {
           await tester.tap(menu);
           await settle();

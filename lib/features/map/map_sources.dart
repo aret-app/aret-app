@@ -11,63 +11,76 @@ import '../../app/minimal.dart';
 import '../weather/radar.dart';
 import 'map_layers.dart';
 
-/// Visible attribution and single entry point to the source licences.
+/// Visible attribution and single entry point to the source licences: the copyright line and
+/// "ⓘ Fonti"; only "ⓘ Fonti", a 44 pt target, in less than 56 pt of height (a raised panel on a
+/// small phone or with large text, see `MapWithPanel`). Both open the same sheet.
 class MapSources extends ConsumerWidget {
   const MapSources({super.key, this.includeRadar = true});
   final bool includeRadar;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final label = context.words('Sources', 'Fonti');
-    return Align(
-      alignment: Alignment.centerLeft,
-      heightFactor: 1,
-      child: TextButton(
-        style: TextButton.styleFrom(
-          minimumSize: const Size(48, 48),
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-        ),
-        onPressed: () => showModalBottomSheet<void>(
-          context: context,
-          useSafeArea: true,
-          isScrollControlled: true,
-          showDragHandle: true,
-          builder: (_) => _Sources(includeRadar),
-        ),
-        child: MediaQuery.withClampedTextScaling(
-          maxScaleFactor: 1.35,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Flexible(
-                child: _CreditChip(
-                  child: Text(
-                    '© OpenMapTiles · © OpenStreetMap contributors',
-                    style: const TextStyle(color: Colors.white, fontSize: 10, height: 1.1),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 5),
-              _CreditChip(
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.info_outline, color: Colors.white70, size: 13),
-                    const SizedBox(width: 4),
-                    Text(
-                      label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+    final sources = _CreditChip(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.info_outline, color: Colors.white70, size: 13),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
           ),
-        ),
+        ],
       ),
+    );
+    return LayoutBuilder(
+      builder: (context, box) {
+        final compact = box.maxHeight < 56;
+        return Align(
+          alignment: Alignment.centerLeft,
+          heightFactor: 1,
+          child: TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: compact ? const Size.square(44) : const Size(48, 48),
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            onPressed: () => showModalBottomSheet<void>(
+              context: context,
+              useSafeArea: true,
+              isScrollControlled: true,
+              showDragHandle: true,
+              builder: (_) => _Sources(includeRadar),
+            ),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.35,
+              child: compact
+                  ? Semantics(
+                      label: context.words(
+                        'Map sources: © OpenMapTiles, © OpenStreetMap contributors',
+                        'Fonti della mappa: © OpenMapTiles, © OpenStreetMap contributors',
+                      ),
+                      excludeSemantics: true,
+                      child: sources,
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Flexible(
+                          child: _CreditChip(
+                            child: Text(
+                              '© OpenMapTiles · © OpenStreetMap contributors',
+                              style: TextStyle(color: Colors.white, fontSize: 10, height: 1.1),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 5),
+                        sources,
+                      ],
+                    ),
+            ),
+          ),
+        );
+      },
     );
   }
 }

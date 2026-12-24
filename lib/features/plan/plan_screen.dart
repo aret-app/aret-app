@@ -170,6 +170,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             : null,
         profile: planned.route?.value != null,
         credit: const MapSources(),
+        // Room for one button in the corner
+        controls: 10 + 44 + 8,
         map: AretMap(
           bearing: _bearing,
           // Which way the planned route goes

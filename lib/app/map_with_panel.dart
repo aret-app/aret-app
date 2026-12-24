@@ -10,6 +10,10 @@ import 'package:material_ui/material_ui.dart';
 /// sheet over it. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
 const wideLayout = 800.0;
 
+/// The height of the credits' row under the map: their full line, or (a panel leaving the map
+/// little height) only their ⓘ chip, still a 44 pt target.
+const fullCredits = 56.0, compactCredits = 44.0;
+
 /// Keep a chart mounted while revealing the corresponding map position.
 class InspectProfile extends Notification {
   const InspectProfile(this.chart);
@@ -31,10 +35,16 @@ class MapWithPanel extends StatefulWidget {
     this.compact = false,
     this.profile = false,
     this.focusOverlay,
+    this.controls = 0,
   });
 
-  /// On phones, the panel sits at its natural height (up to 60 % of the window) instead of in a
-  /// draggable sheet: for a short panel such as a found place.
+  /// The height [overlay]'s controls need under the safe area and above the credits: a raised
+  /// panel never covers them (product owner, 2026-12-24).
+  final double controls;
+
+  /// On phones, the panel sits at its natural height (up to 60 % of the window, less where
+  /// [controls] need the room) instead of in a draggable sheet: for a short panel such as a found
+  /// place.
   final bool compact;
   final bool profile;
 
@@ -86,7 +96,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
     final focused = widget.focusOverlay != null;
     // The map keeps its place in the tree (first child) whether or not there is a panel, so
     // showing or hiding the panel never recreates the map
-    final bottom = widget.credit == null
+    // [credits]: the height of the credits' row
+    Widget? bottomWith(double credits) => widget.credit == null
         ? widget.bottom
         : SafeArea(
             top: false,
@@ -102,8 +113,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       children: [
                         Expanded(child: widget.bottom ?? const SizedBox.shrink()),
                         ConstrainedBox(
-                          // Over a tiny map (a small phone, text x2) less than 56 may be left
-                          constraints: BoxConstraints(maxHeight: min(56, box.maxHeight)),
+                          // Less than 56 (a small phone, text x2): MapSources shows only its ⓘ chip
+                          constraints: BoxConstraints(maxHeight: min(credits, box.maxHeight)),
                           child: widget.credit!,
                         ),
                       ],
@@ -118,7 +129,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
         ? null
         : KeyedSubtree(key: _overlay, child: widget.overlay!);
     // [inStack]: false while a place panel lays the overlay out above itself
-    Widget mapArea(double covered, {bool inStack = true}) => Stack(
+    Widget mapArea(double covered, {bool inStack = true, double credits = fullCredits}) => Stack(
       children: [
         MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -130,8 +141,11 @@ class _MapWithPanelState extends State<MapWithPanel> {
           Positioned.fill(child: widget.focusOverlay!)
         else ...[
           if (overlay != null && inStack)
-            Positioned.fill(bottom: covered + (widget.credit == null ? 0 : 56), child: overlay),
-          if (!underSheet) ?bottom,
+            Positioned.fill(
+              bottom: covered + (widget.credit == null ? 0 : credits),
+              child: overlay,
+            ),
+          if (!underSheet) ?bottomWith(credits),
         ],
       ],
     );
@@ -200,13 +214,28 @@ class _MapWithPanelState extends State<MapWithPanel> {
           const highest = .60;
           final initial = widget.profile ? middle : .42;
           final folded = (72 / height).clamp(.14, .42);
+          // Keep the attribution tappable even with the sheet fully extended.
+          final tallest = widget.credit == null
+              ? highest
+              : max(middle, min(highest, 1 - reserved / height));
+          // Under the safe area, the overlay's controls and the credits stay above the panel; the
+          // credits shrink to their chip where their full line would take the panel's room
+          double room(double credits) => 1 - (insets.top + widget.controls + credits) / height;
+          final credits = widget.credit == null
+              ? 0.0
+              : panel != null && room(fullCredits) < tallest
+              ? compactCredits
+              : fullCredits;
+          final top = max(folded, min(tallest, room(credits)));
+          final start = min(initial, top);
+          final bottom = bottomWith(credits);
           if (widget.compact && panel != null) {
             return Stack(
               children: [
                 // The credit follows the place panel at its natural height.
                 ListenableBuilder(
                   listenable: _sheet,
-                  builder: (_, _) => mapArea(0, inStack: false),
+                  builder: (_, _) => mapArea(0, inStack: false, credits: credits),
                 ),
                 Offstage(
                   offstage: focused,
@@ -217,11 +246,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                         child: Stack(
                           fit: StackFit.expand,
                           children: [
-                            if (overlay != null)
-                              Positioned.fill(
-                                bottom: widget.credit == null ? 0 : 56,
-                                child: overlay,
-                              ),
+                            if (overlay != null) Positioned.fill(bottom: credits, child: overlay),
                             MediaQuery.removePadding(
                               context: context,
                               removeBottom: true,
@@ -231,7 +256,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                         ),
                       ),
                       ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: height * highest),
+                        constraints: BoxConstraints(maxHeight: height * top),
                         child: Material(
                           key: const ValueKey('place-sheet'),
                           color: theme.colorScheme.surface,
@@ -262,7 +287,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       ? 0
                       : _sheet.isAttached
                       ? _sheet.size * height
-                      : initial * height,
+                      : start * height,
+                  credits: credits,
                 ),
               ),
               if (panel != null) ...[
@@ -270,12 +296,9 @@ class _MapWithPanelState extends State<MapWithPanel> {
                   offstage: focused,
                   child: DraggableScrollableSheet(
                     controller: _sheet,
-                    initialChildSize: initial,
+                    initialChildSize: start,
                     minChildSize: folded,
-                    // Keep the attribution tappable even with the sheet fully extended.
-                    maxChildSize: widget.credit == null
-                        ? highest
-                        : max(middle, min(highest, 1 - reserved / height)),
+                    maxChildSize: top,
                     builder: (context, scroll) => Material(
                       elevation: 6,
                       color: theme.colorScheme.surface,
@@ -328,7 +351,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                   ListenableBuilder(
                     listenable: _sheet,
                     builder: (context, _) {
-                      final sheet = height * (_sheet.isAttached ? _sheet.size : initial);
+                      final sheet = height * (_sheet.isAttached ? _sheet.size : start);
                       return Positioned(
                         left: 0,
                         top: 0,

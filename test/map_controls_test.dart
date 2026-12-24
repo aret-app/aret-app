@@ -13,6 +13,7 @@ import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/layer_toggles.dart';
 import 'package:aret/features/map/map_layers.dart';
+import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
@@ -32,6 +33,10 @@ import 'support/fake_kratos.dart';
 const _layers = ['Rilievo', 'Percorsi', 'Radar meteo'];
 const _fit = 'Centra sul percorso';
 const _menu = 'Livelli e vista';
+
+/// The least height a raised panel keeps in these tests, its handle included: a tour with Inizia
+/// at 320 × 568 with text x2 (97 pt). The panel never rises less than it folds (72 pt).
+const minimumPanel = 96.0;
 
 /// Records the camera moves [RouteLayers] asks for, animated or not, as JSON.
 class RecordingCamera implements MapLibreMapController {
@@ -136,7 +141,8 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
         }
 
-        // Mappa with a tour, raised and folded, then Pianifica raised and folded
+        // Mappa with a tour, raised and folded, then Pianifica's route raised and folded: the panel
+        // now stops under one button, so the row (or the menu) always shows whole
         final (column, row, collapsed) = (
           TogglesLayout.column,
           TogglesLayout.row,
@@ -146,9 +152,9 @@ void main() {
           (390, 1.0): [row, column, row, column],
           (390, 2.0): [row, column, row, column],
           (360, 1.0): [collapsed, column, row, column],
-          (360, 2.0): [collapsed, row, collapsed, row],
-          (320, 1.0): [collapsed, row, row, row],
-          (320, 2.0): [collapsed, collapsed, collapsed, row],
+          (360, 2.0): [collapsed, row, row, row],
+          (320, 1.0): [collapsed, column, row, row],
+          (320, 2.0): [collapsed, collapsed, row, row],
         }[(screen.width.round(), scale)]!;
 
         final sheetFinder = find.descendant(
@@ -159,28 +165,43 @@ void main() {
             .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
             .controller!;
 
-        /// The buttons, clear of the status bar, [top] (on Mappa) and the panel, and [reachable]
-        /// there; whether they form a column, a row or a single menu button.
-        TogglesLayout layoutOf(String reason, {Finder? top, bool reachable = true}) {
+        /// The panel: the sheet, a place's panel at its own height, or none.
+        Rect? panel() => switch (find.byKey(const ValueKey('place-sheet'))) {
+          final place when place.evaluate().isNotEmpty => tester.getRect(place),
+          _ when sheetFinder.evaluate().isNotEmpty => tester.getRect(sheetFinder.first),
+          _ => null,
+        };
+        final credits = find.descendant(
+          of: find.byType(MapSources),
+          matching: find.byType(TextButton),
+        );
+
+        /// The map's buttons whole and tappable: under the status bar and [top] (Escursione or the
+        /// search field), above the credits, apart; the credits tappable above the panel. Which
+        /// layout they take.
+        TogglesLayout check(String reason, {Finder? top}) {
           final collapsed = find.byTooltip(_menu).evaluate().isNotEmpty;
-          final names = collapsed ? [_menu] : [..._layers, _fit];
+          final fit = find.byTooltip(_fit).evaluate().isNotEmpty;
+          final names = collapsed ? [_menu] : [..._layers, if (fit) _fit];
           final buttons = [for (final b in names) tester.getRect(find.byTooltip(b))];
           final above = top == null ? Rect.zero : tester.getRect(top);
-          final panel = tester.getRect(sheetFinder.first);
+          final source = tester.getRect(credits);
           for (final (i, b) in buttons.indexed) {
-            final why = '$reason, button $i';
+            final why = '$reason, ${names[i]}';
             expect(b.size, const Size.square(44), reason: why);
             expect(b.top, greaterThan(47), reason: why);
             expect(b.right, lessThanOrEqualTo(screen.width - 10), reason: why);
             expect(b.overlaps(above), isFalse, reason: why);
-            // Out of reach, they are clipped by the overlay, which ends above the credits
-            if (reachable) expect(b.bottom, lessThanOrEqualTo(panel.top - 56), reason: why);
+            expect(b.bottom, lessThanOrEqualTo(source.top + .01), reason: why);
             if (i > 0) expect(b.overlaps(buttons[i - 1]), isFalse, reason: why);
+            expect(find.byTooltip(names[i]).hitTestable(), findsOneWidget, reason: why);
           }
-          for (final b in names) {
-            if (!reachable) break;
-            expect(find.byTooltip(b).hitTestable(), findsOneWidget, reason: '$reason, $b');
+          expect(source.height, greaterThanOrEqualTo(44), reason: '$reason, credits');
+          expect(source.top, greaterThanOrEqualTo(47), reason: '$reason, credits');
+          if (panel() case final panel?) {
+            expect(source.bottom, lessThanOrEqualTo(panel.top + .01), reason: '$reason, credits');
           }
+          expect(credits.hitTestable(), findsOneWidget, reason: '$reason, credits');
           if (collapsed) {
             for (final b in [..._layers, _fit]) {
               expect(find.byTooltip(b), findsNothing, reason: '$reason: only the menu');
@@ -196,6 +217,10 @@ void main() {
           return TogglesLayout.column;
         }
 
+        /// The full credits line where the map has room, its ⓘ chip where it has not.
+        bool compactCredits() =>
+            find.text('© OpenMapTiles · © OpenStreetMap contributors').evaluate().isEmpty;
+
         /// In a column or collapsed, the first button starts at [top]: the corner's margin, or
         /// under the search.
         void startsAt(String reason, double top) {
@@ -209,10 +234,9 @@ void main() {
           expect(first.right, closeTo(screen.width - 11, .5), reason: reason);
         }
 
-        /// The open menu: inside the screen's safe area, its items reachable by scrolling.
+        /// The open menu: inside the screen's safe area, its items reachable by scrolling; a tap
+        /// outside closes it.
         Future<void> menuFits(String reason) async {
-          await tester.ensureVisible(find.byTooltip(_menu));
-          await tester.pump();
           await tester.tap(find.byTooltip(_menu));
           await settle();
           final menu = tester.getRect(
@@ -222,25 +246,34 @@ void main() {
           expect(menu.bottom, lessThanOrEqualTo(screen.height - 34), reason: reason);
           expect(menu.left, greaterThanOrEqualTo(0), reason: reason);
           expect(menu.right, lessThanOrEqualTo(screen.width), reason: reason);
-          for (final item in [..._layers, _fit]) {
+          for (final item in [..._layers, if (find.text(_fit).evaluate().isNotEmpty) _fit]) {
             await tester.ensureVisible(find.text(item));
             await tester.pump();
             expect(find.text(item).hitTestable(), findsOneWidget, reason: '$reason, $item');
           }
-          // A tap outside closes it, nothing else happens
           await tester.tapAt(const Offset(20, 300));
           await settle();
-          expect(find.text(_fit), findsNothing, reason: reason);
+          expect(find.text(_layers[0]), findsNothing, reason: reason);
+        }
+
+        /// [check] with the sheet raised, then folded; the raised panel's height.
+        Future<double> raiseAndFold(String reason, {Finder? top}) async {
+          sheet().jumpTo(1);
+          await settle();
+          expect(sheet().size, lessThanOrEqualTo(.60 + 1e-9), reason: reason);
+          final layout = check('$reason raised', top: top);
+          final raised = sheet().pixels;
+          if (layout == TogglesLayout.collapsed) await menuFits('$reason raised');
+          sheet().jumpTo(0);
+          await settle();
+          check('$reason folded', top: top);
+          return raised;
         }
 
         /// Whether the buttons, or the menu's items, include the fit; Escape closes the menu.
         Future<bool> offersFit() async {
           if (find.byTooltip(_menu).evaluate().isEmpty) {
             return find.byTooltip(_fit).evaluate().isNotEmpty;
-          }
-          // Out of reach (see below): what the menu would list
-          if (find.byTooltip(_menu).hitTestable().evaluate().isEmpty) {
-            return tester.widget<LayerToggles>(find.byType(LayerToggles)).onFit != null;
           }
           await tester.tap(find.byTooltip(_menu));
           await settle();
@@ -253,6 +286,8 @@ void main() {
 
         const corner = 47 + 10.0;
         double underSearch() => tester.getRect(find.byType(PlaceSearchField)).bottom + 10;
+        final search = find.byType(PlaceSearchField);
+        final small = screen.height < 800;
 
         final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
         final explore = scope.read(exploreProvider.notifier);
@@ -261,6 +296,8 @@ void main() {
         await mapReady(tester, RecordingCamera());
         expect(find.byTooltip(_fit), findsNothing);
         startsAt('bare map', underSearch());
+        check('bare map', top: search);
+        expect(compactCredits(), isFalse, reason: 'the full line over the bare map');
         final tours = fixture('tours_answer');
         explore.select(
           PlaceHit.fromJson({
@@ -272,34 +309,23 @@ void main() {
         await settle();
         expect(find.byTooltip(_fit), findsNothing);
         startsAt('place', underSearch());
-        // The place panel at its own height: the column stays clear of it
-        final place = tester.getRect(find.byKey(const ValueKey('place-sheet')));
-        for (final b in find.byTooltip(_menu).evaluate().isEmpty ? _layers : [_menu]) {
-          expect(tester.getRect(find.byTooltip(b)).bottom, lessThanOrEqualTo(place.top), reason: b);
-        }
 
         await tester.runAsync(explore.loadTours);
         await settle();
         expect(await offersFit(), isTrue, reason: 'the tours to a place');
         startsAt('tours', underSearch());
+        final list = await raiseAndFold('tours', top: search);
         final first = scope.read(exploreProvider).tours!.value!.tours.first;
         await tester.runAsync(() => explore.openTour(first));
         await settle();
-        // The way back is Escursione; no X back to the start. A small phone shows a tour's map only
-        // between the status bar and the credits: there the overlay scrolls (see the report on #76)
-        final roomy = screen.height > 800;
-        final escursione = find.text('Escursione');
-        expect(roomy ? escursione.hitTestable() : escursione, findsOneWidget);
+        // The way back is Escursione; no X back to the start
+        expect(find.text('Escursione').hitTestable(), findsOneWidget);
         expect(find.byTooltip('Chiudi'), findsNothing);
         expect(find.byIcon(Icons.close), findsNothing);
         final back = find.ancestor(of: find.text('Escursione'), matching: find.byType(TextButton));
         sheet().jumpTo(1);
         await settle();
-        expect(sheet().size, lessThanOrEqualTo(.60 + 1e-9));
-        // With text x2 a small phone keeps 41 pt (360 × 640) or 10 (320 × 568) of map above the
-        // credits: the menu button, beside Escursione, is cut short or scrolls into view
-        final tiny = screen.width < 350 && scale > 1;
-        final raised = layoutOf('Mappa raised', top: back, reachable: roomy || scale == 1);
+        final raised = check('Mappa raised', top: back);
         expect(raised, expected[0], reason: 'Mappa raised');
         // Beside Escursione, where the X was, when both fit on the line
         final line = tester.getRect(back);
@@ -307,15 +333,14 @@ void main() {
           find.byTooltip(raised == TogglesLayout.collapsed ? _menu : _fit),
         );
         if (last.top < line.bottom) expect(last.right, closeTo(screen.width - 11, 1));
-        if (raised == TogglesLayout.collapsed && !tiny) await menuFits('Mappa raised');
-        sheet().jumpTo(0);
-        await settle();
-        final folded = layoutOf('Mappa folded', top: back, reachable: roomy || scale == 1);
-        expect(folded, expected[1], reason: 'Mappa folded');
+        final tour = await raiseAndFold('tour', top: back);
+        // A small phone's tour: the ⓘ chip leaves the panel its room
+        if (screen.width < 350) expect(compactCredits(), isTrue, reason: 'the chip at 320');
+        expect(check('Mappa folded', top: back), expected[1], reason: 'Mappa folded');
         // The corner right of Escursione is free: level with it
         startsAt('tour', corner);
-        if (folded != TogglesLayout.row) {
-          final first = folded == TogglesLayout.collapsed ? _menu : _layers[0];
+        if (expected[1] != TogglesLayout.row) {
+          final first = expected[1] == TogglesLayout.collapsed ? _menu : _layers[0];
           expect(tester.getRect(find.byTooltip(first)).top, tester.getRect(back).top);
         }
         // Escursione leads back to the list, whose panel has its own back and close
@@ -330,28 +355,32 @@ void main() {
         expect(find.byTooltip('Chiudi'), findsNothing);
         expect(find.byTooltip(_fit), findsNothing, reason: 'nothing planned yet');
         startsAt('Pianifica, empty', corner);
+        final empty = await raiseAndFold('Pianifica empty');
         final planner = scope.read(plannerProvider.notifier);
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
+        await settle();
+        final point = await raiseAndFold('Pianifica one point');
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609))));
         await settle();
         expect(await offersFit(), isTrue, reason: 'a planned route');
+        final route = await raiseAndFold('Pianifica route');
         sheet().jumpTo(1);
         await settle();
-        expect(sheet().size, lessThanOrEqualTo(.60 + 1e-9));
-        // Under Pianifica's Inizia less than a button's height may be left: nothing fits there
-        final planRaised = layoutOf('Pianifica raised', reachable: roomy || scale == 1);
-        expect(planRaised, expected[2], reason: 'Pianifica raised');
-        if (planRaised == TogglesLayout.collapsed && (roomy || scale == 1)) {
-          await menuFits('Pianifica raised');
-        }
+        expect(check('Pianifica raised'), expected[2], reason: 'Pianifica raised');
         sheet().jumpTo(0);
         await settle();
-        expect(
-          layoutOf('Pianifica folded', reachable: roomy || scale == 1),
-          expected[3],
-          reason: 'Pianifica folded',
-        );
+        expect(check('Pianifica folded'), expected[3], reason: 'Pianifica folded');
         startsAt('Pianifica, planned', corner);
+        // Inizia whole under the panel, never scrolled out of its area
+        final action = find.byKey(const ValueKey('route-action'));
+        final start = find.descendant(of: action, matching: find.byType(FilledButton));
+        expect(tester.getRect(action).contains(tester.getRect(start).center), isTrue);
+        expect(tester.getRect(start).bottom, lessThanOrEqualTo(tester.getRect(action).bottom));
+        // The room a raised panel always keeps for its content, and the phones' 60 %
+        for (final height in [list, tour, empty, point, route]) {
+          expect(height, greaterThanOrEqualTo(minimumPanel), reason: 'a raised panel');
+        }
+        if (!small) expect(compactCredits(), isFalse, reason: 'the full line on a large phone');
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 200));
       });

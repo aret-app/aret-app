@@ -262,6 +262,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               )
             : null,
         credit: const MapSources(),
+        // Room for one button: the menu beside Escursione, else under the search field
+        controls: detail != null
+            ? 10 + max(_topSize.height, 44) + 8
+            : 10 + _topSize.height + 10 + 44 + 8,
         map: AretMap(
           bearing: _bearing,
           // Which way the open tour goes
