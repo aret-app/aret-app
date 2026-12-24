@@ -4,8 +4,11 @@ import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, ResponseBody, CancelToken;
 
+import 'models/cache_usage.dart' as models show CacheUsage;
 import 'models/forecast_answer.dart' as models show ForecastAnswer;
 import 'models/radar_answer.dart' as models show RadarAnswer;
+import 'models/route_days_answer.dart' as models show RouteDaysAnswer;
+import 'models/route_days_request.dart' as models show RouteDaysRequest;
 import 'models/route_rain_answer.dart' as models show RouteRainAnswer;
 import 'models/route_rain_request.dart' as models show RouteRainRequest;
 
@@ -14,9 +17,9 @@ class WeatherClient {
 
   final Dio _transport;
 
-  /// `GET /v1/forecast?lat=&lon=`: hourly rain at the grid point nearest to a place.
+  /// `GET /v1/forecast?lat=&lon=`: the hourly forecast of the cell holding a place.
   ///
-  /// Hourly rain for the next 24 hours at the forecast grid point on land (0.15°, about 15 km) nearest to the place. Values cover the hour before each time.
+  /// Hourly forecast (rain, storms, temperature, wind, freezing level, cloud, visibility, snow) from the current hour to the end of the forecast (about 5 to 6 days, `until`), for the forecast cell holding the place: cells are about 7 km across, so the place is at most 5 km from the cell's centre, where Open-Meteo is asked. Values cover the hour before each time. `status` says whether there is data: `unavailable` (with an empty list) is never "no rain".
   Future<models.ForecastAnswer> forecast({
     Map<String, Object?> extra = const {
       "openapi.servers": [
@@ -57,6 +60,44 @@ class WeatherClient {
       cancelToken: cancelToken,
     );
     return models.ForecastAnswer.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// `GET /v1/forecast/usage`: Open-Meteo calls spent against our limits, and the cells kept.
+  ///
+  /// Open-Meteo calls spent in the last day, hour and minute against our caps (9,000, 4,500 and 500 by default, under the free plan's 10,000, 5,000 and 600), the pause after a 429, and the forecast cells kept and hot. For monitoring.
+  Future<models.CacheUsage> forecastUsage({
+    Map<String, Object?> extra = const {
+      "openapi.servers": [
+        {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
+      ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/weather/v1/forecast/usage",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.CacheUsage.fromJson(response.data as Map<String, Object?>);
   }
 
   /// `GET /v1/radar`: the radar frames of the last two hours, with their tile URLs.
@@ -170,7 +211,7 @@ class WeatherClient {
 
   /// `POST /v1/route`: when the hiker reaches each point of a route, and the forecast there then.
   ///
-  /// Arrival times every 500 m along the route (DIN 33466 times scaled by the hiker's pace) with the forecast for each hour of arrival, and the Protezione Civile alerts on the zones it crosses or passes within 5 km of on the day of the hike. Absence of rain or of alerts in the answer never means it will stay dry or safe.
+  /// Arrival times every 500 m along the route (DIN 33466 times scaled by the hiker's pace) with the forecast for each hour of arrival, from the forecast cell holding each sample (about 7 km across, at most 5 km from its centre), and the Protezione Civile alerts on the zones it crosses or passes within 5 km of on the day of the hike. Arrivals past the end of the forecast have no values. `status` says whether there is data. Absence of rain or of alerts in the answer never means it will stay dry or safe.
   Future<models.RouteRainAnswer> routeRain({
     Map<String, Object?> extra = const {
       "openapi.servers": [
@@ -211,5 +252,50 @@ class WeatherClient {
       cancelToken: cancelToken,
     );
     return models.RouteRainAnswer.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// `POST /v1/route/days`: the route for every departure of today and the next four days.
+  ///
+  /// For today and the next four days (in Italy), every 30 minutes from 06:00 to 14:00 (today: those still ahead), the walk at the standard CAI pace (DIN 33466 times, as on the route card): where rain becomes likely or a storm is a risk, the peaks, and the conditions at the start, the high point and the end (temperature corrected to each place's elevation with 0.65 °C per 100 m, wind and gusts, cloud, visibility, freezing level against the place's elevation). One request: computed from cached forecast cells (about 7 km across, every place at most 5 km from its cell's centre). A cell covers valley and peak alike: only the temperature is corrected for height, so wind on ridges and conditions on summits can be much worse. Departures past the end of the forecast have no values (`status` `unavailable`, reason `beyond_horizon`). Numbers only: never present an answer as a promise of dry or safe weather.
+  Future<models.RouteDaysAnswer> routeDays({
+    Map<String, Object?> extra = const {
+      "openapi.servers": [
+        {"url": "http://127.0.0.1:8080", "description": "Local stack (aret-backend compose.yaml)"},
+      ],
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Kratos session JWT from /kratos/sessions/whoami?tokenize_as=aret",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+    required models.RouteDaysRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/weather/v1/route/days",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.RouteDaysAnswer.fromJson(response.data as Map<String, Object?>);
   }
 }

@@ -2,23 +2,37 @@
 
 import 'credit.dart';
 import 'forecast_hour.dart';
+import 'forecast_status.dart';
+import 'unavailable_reason.dart';
 
 /// `GET /v1/forecast`.
 class ForecastAnswer {
   const ForecastAnswer({
-    /// Longitude of the forecast grid point used (0.15° grid, about 15 km, land points only).
+    /// Longitude of the centre of the forecast cell used (about 7 km across; the place is at most
+    /// 5 km from it).
     required this.lon,
 
-    /// Latitude of the forecast grid point used.
+    /// Latitude of the cell's centre.
     required this.lat,
 
-    /// From the current hour on.
+    /// From the current hour to the end of the forecast (about 5 to 6 days); empty when
+    /// `status` is `unavailable`.
     required this.hours,
 
-    /// When weather-svc fetched the forecast (RFC 3339).
-    required this.fetchedAt,
+    /// `ok`, `stale` or `unavailable` (then `hours` is empty: say so, never "no rain").
+    required this.status,
+    this.reason,
 
-    /// True when the forecast is older than two refresh intervals (12 hours by default).
+    /// When weather-svc fetched the forecast (RFC 3339); null when unavailable.
+    this.fetchedAt,
+
+    /// End of the last hour forecast (RFC 3339): nothing is served past it.
+    this.until,
+
+    /// Elevation the temperatures are for (the cell's centre), metres.
+    this.elevationM,
+
+    /// True when `status` is `stale`: older than 3 hours.
     required this.stale,
 
     /// Source credit.
@@ -32,7 +46,23 @@ class ForecastAnswer {
     hours: (json["hours"] as List<Object?>)
         .map((item) => ForecastHour.fromJson(item as Map<String, Object?>))
         .toList(),
-    fetchedAt: DateTime.parse(json["fetched_at"] as String).toUtc(),
+    status: ForecastStatus.fromJson(json["status"]),
+    reason: json.containsKey("reason")
+        ? json["reason"] == null
+              ? null
+              : UnavailableReason.fromJson(json["reason"])
+        : null,
+    fetchedAt: json.containsKey("fetched_at")
+        ? json["fetched_at"] == null
+              ? null
+              : DateTime.parse(json["fetched_at"] as String).toUtc()
+        : null,
+    until: json.containsKey("until")
+        ? json["until"] == null
+              ? null
+              : DateTime.parse(json["until"] as String).toUtc()
+        : null,
+    elevationM: json.containsKey("elevation_m") ? json["elevation_m"] as num? : null,
     stale: json["stale"] as bool,
     data: Credit.fromJson(json["data"] as Map<String, Object?>),
     additionalProperties: {
@@ -41,25 +71,49 @@ class ForecastAnswer {
     },
   );
 
-  /// Longitude of the forecast grid point used (0.15° grid, about 15 km, land points only).
+  /// Longitude of the centre of the forecast cell used (about 7 km across; the place is at most
+  /// 5 km from it).
   final num lon;
 
-  /// Latitude of the forecast grid point used.
+  /// Latitude of the cell's centre.
   final num lat;
 
-  /// From the current hour on.
+  /// From the current hour to the end of the forecast (about 5 to 6 days); empty when
+  /// `status` is `unavailable`.
   final List<ForecastHour> hours;
 
-  /// When weather-svc fetched the forecast (RFC 3339).
-  final DateTime fetchedAt;
+  /// `ok`, `stale` or `unavailable` (then `hours` is empty: say so, never "no rain").
+  final ForecastStatus status;
 
-  /// True when the forecast is older than two refresh intervals (12 hours by default).
+  final UnavailableReason? reason;
+
+  /// When weather-svc fetched the forecast (RFC 3339); null when unavailable.
+  final DateTime? fetchedAt;
+
+  /// End of the last hour forecast (RFC 3339): nothing is served past it.
+  final DateTime? until;
+
+  /// Elevation the temperatures are for (the cell's centre), metres.
+  final num? elevationM;
+
+  /// True when `status` is `stale`: older than 3 hours.
   final bool stale;
 
   /// Source credit.
   final Credit data;
 
-  static const _knownKeys = <String>{"lon", "lat", "hours", "fetched_at", "stale", "data"};
+  static const _knownKeys = <String>{
+    "lon",
+    "lat",
+    "hours",
+    "status",
+    "reason",
+    "fetched_at",
+    "until",
+    "elevation_m",
+    "stale",
+    "data",
+  };
 
   final Map<String, Object?> additionalProperties;
 
@@ -69,7 +123,11 @@ class ForecastAnswer {
     "lon": this.lon,
     "lat": this.lat,
     "hours": this.hours.map((item) => item.toJson()).toList(),
-    "fetched_at": this.fetchedAt.toUtc().toIso8601String(),
+    "status": this.status.toJson(),
+    if (this.reason != null) "reason": this.reason?.toJson(),
+    if (this.fetchedAt != null) "fetched_at": this.fetchedAt?.toUtc().toIso8601String(),
+    if (this.until != null) "until": this.until?.toUtc().toIso8601String(),
+    if (this.elevationM != null) "elevation_m": this.elevationM,
     "stale": this.stale,
     "data": this.data.toJson(),
   };

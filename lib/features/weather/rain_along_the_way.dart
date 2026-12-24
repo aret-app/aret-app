@@ -52,6 +52,25 @@ String _stormLine(RouteMoment moment, bool italian) => italian
 
 String _km(num metres, bool italian) => km(metres, italian: italian).split(' ').first;
 
+/// The placeholder when there is no forecast (weather-svc's `unavailable`, an error, no data):
+/// never a line that could read as "no rain".
+String weatherUnavailable({bool italian = false}) => italian
+    ? 'Meteo non disponibile al momento · riprova più tardi'
+    : 'Weather unavailable right now · try again later';
+
+/// The line for an outdated forecast, with the time it was fetched.
+String staleLine(DateTime? fetchedAt, {bool italian = false}) => switch (fetchedAt) {
+  final at? =>
+    italian
+        ? 'Previsione non aggiornata · aggiornata alle ${clock(at)}'
+        : 'Outdated forecast · updated at ${clock(at)}',
+  null => italian ? 'Previsione non aggiornata' : 'Outdated forecast',
+};
+
+/// No sample has a forecast, or weather-svc says so.
+bool _unavailable(RouteRainAnswer answer) =>
+    isUnavailable(answer.status) || answer.samples.every((s) => s.probabilityPct == null);
+
 /// The forecast has a chance for every point of the route.
 bool _complete(RouteRainAnswer answer) =>
     answer.samples.isNotEmpty &&
@@ -94,7 +113,8 @@ String? _alertAway(RouteAlert alert, bool italian) => alert.distanceM == 0
     : '${km(alert.distanceM)} from the route';
 
 /// What the panel says: the status line first (the storm risk or likely rain that comes first,
-/// else that none is forecast, with the forecast's time), then a later storm risk, demo data, what
+/// else that none is forecast, with the forecast's time; the placeholder without data; the
+/// outdated line, never a "none likely", for old data), then a later storm risk, demo data, what
 /// the forecast doesn't cover, an outdated forecast and one line per alert.
 List<String> rainSummary(
   RouteRainAnswer answer, {
@@ -104,15 +124,19 @@ List<String> rainSummary(
 }) {
   final rain = answer.rainLikelyFrom;
   final storm = answer.stormRiskFrom;
-  final forecast = clock(answer.fetchedAt);
+  final forecast = answer.fetchedAt == null ? '' : clock(answer.fetchedAt!);
   final complete = _complete(answer);
+  final unavailable = _unavailable(answer);
+  final staleFirst = !unavailable && answer.stale && rain == null && storm == null;
   return [
-    if (_stormFirst(answer))
+    if (unavailable)
+      weatherUnavailable(italian: italian)
+    else if (_stormFirst(answer))
       _stormLine(storm!, italian)
     else if (rain != null)
       _rainLine(rain, italian)
-    else if (answer.samples.every((s) => s.probabilityPct == null))
-      italian ? 'Previsione non disponibile' : 'Forecast unavailable'
+    else if (staleFirst)
+      staleLine(answer.fetchedAt, italian: italian)
     else if (complete)
       italian
           ? 'Nessuna pioggia probabile prevista fino all’arrivo (previsione delle $forecast)'
@@ -123,16 +147,16 @@ List<String> rainSummary(
                 '(previsione delle $forecast)'
           : 'No likely rain forecast on the part the forecast covers (forecast of $forecast)',
     // A storm after the rain still gets its line: it is the bigger risk
-    if (storm != null && !_stormFirst(answer)) _stormLine(storm, italian),
+    if (!unavailable && storm != null && !_stormFirst(answer)) _stormLine(storm, italian),
     if (includeDemo && isDemo(answer.data))
       italian ? 'DEMO: dati meteo simulati' : 'DEMO DATA, not real weather',
-    if (answer.beyondForecast)
+    if (!unavailable && answer.beyondForecast)
       italian
           ? 'L’ultimo tratto del percorso non è coperto dalla previsione'
           : 'The last part of the route is past the forecast'
-    else if (!complete && answer.samples.any((s) => s.probabilityPct != null))
+    else if (!unavailable && !complete)
       italian ? 'Previsione mancante per parte del percorso' : 'No forecast for part of the route',
-    if (answer.stale) italian ? 'Previsione non aggiornata' : 'Outdated forecast',
+    if (answer.stale && !unavailable && !staleFirst) staleLine(answer.fetchedAt, italian: italian),
     if (includeAlerts)
       for (final alert in answer.alerts) alertLine(alert, italian: italian),
   ];
@@ -180,7 +204,11 @@ class RainAlongTheWay extends ConsumerStatefulWidget {
 }
 
 class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
-  ExposureSession? _session;
+  late final _planning = PlanningSession(
+    widget.route,
+    (request, token) =>
+        ref.read(aretApiProvider).weather.routeDays(body: request, cancelToken: token),
+  );
   List<RouteAlert> _additionalAlerts = const [];
   final _revision = ValueNotifier(0);
   AsyncValue<RouteRainAnswer> _answer = const AsyncLoading();
@@ -208,7 +236,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
   @override
   void dispose() {
     _timer?.cancel();
-    _session?.cancel();
+    _planning.cancel();
     _revision.dispose();
     super.dispose();
   }
@@ -224,8 +252,6 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
       () => ref.read(aretApiProvider).weather.routeRain(body: rainRequest(widget.route, now)),
     );
     if (!mounted) return;
-    _session?.cancel();
-    _session = null;
     final result = answer.value;
     if (result != null &&
         (isDemo(result.data) || isDemo(result.alertsData)) &&
@@ -238,20 +264,6 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
       );
       return;
     }
-    if (result != null &&
-        !result.stale &&
-        !isDemo(result.data) &&
-        !isDemo(result.alertsData) &&
-        result.alertsChecked &&
-        result.alerts.isEmpty &&
-        !result.beyondForecast) {
-      final weather = ref.read(aretApiProvider).weather;
-      _session = ExposureSession(
-        widget.route,
-        result.fetchedAt,
-        (request, token) => weather.routeRain(body: request, cancelToken: token),
-      );
-    }
     _show(answer, from: 0, at: now, local: false);
     _first = answer.value;
   }
@@ -259,7 +271,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
   /// Updates every [refreshEvery] while [walking], and once now; stops otherwise.
   void _follow(bool walking) {
     _timer?.cancel();
-    if (walking) _session?.dismiss();
+    if (walking) _planning.dismiss();
     _timer = walking ? Timer.periodic(refreshEvery, (_) => _update()) : null;
     if (walking) unawaited(_update());
   }
@@ -276,7 +288,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     final now = DateTime.now();
     final share = remainingShare(widget.route, from);
     final cells = await _cache.forPlaces(
-      forecastPlaces(widget.route),
+      forecastPlaces(widget.route, first),
       now: now,
       until: now.add(Duration(minutes: (widget.route.durationMin * share).ceil())),
     );
@@ -321,10 +333,16 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
         ? <String>[]
         : rainSummary(value, italian: italian, includeAlerts: false);
     final theme = Theme.of(context);
-    final warning = value != null && (value.rainLikelyFrom != null || value.stormRiskFrom != null);
+    final warning =
+        value != null &&
+        !_unavailable(value) &&
+        (value.rainLikelyFrom != null || value.stormRiskFrom != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        // No answer at all (no signal, a server error): the same placeholder as no data
+        if (value == null && _answer.hasError)
+          _Placeholder(text: weatherUnavailable(italian: italian)),
         if (value != null) ...[
           for (final alert in [...value.alerts, ..._additionalAlerts]) _Alert(alert: alert),
           if (!value.alertsChecked)
@@ -339,7 +357,9 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Icon(
-                  _stormFirst(value)
+                  _unavailable(value)
+                      ? Icons.cloud_off_outlined
+                      : _stormFirst(value)
                       ? Icons.thunderstorm_outlined
                       : value.rainLikelyFrom != null
                       ? Icons.umbrella_outlined
@@ -371,14 +391,15 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                 ? context.words('Loading…', 'Caricamento…')
                 : context.words('Unavailable', 'Non disponibile'),
             onTap: () async {
-              final session = _session;
               final walking = _walkingHere(ref.read(recordingProvider));
-              final comparison = walking ? null : session?.compare();
+              final days = walking ? null : _planning.load();
+              // Today's alerts found for other departures join the card's
               unawaited(
-                comparison?.then((result) {
-                  if (!mounted || session != _session || result.alerts.isEmpty) return;
+                days?.then((answer) {
+                  final today = answer.days.firstOrNull?.alerts ?? const <RouteAlert>[];
+                  if (!mounted || today.isEmpty) return;
                   setState(
-                    () => _additionalAlerts = result.alerts
+                    () => _additionalAlerts = today
                         .where(
                           (a) => !(_answer.value?.alerts ?? []).any(
                             (b) => alertLine(a) == alertLine(b),
@@ -386,7 +407,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                         )
                         .toList(),
                   );
-                }),
+                }, onError: (Object _) {}),
               );
               final radar = await Navigator.of(context).push<bool>(
                 MaterialPageRoute(
@@ -394,7 +415,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                     valueListenable: _revision,
                     builder: (context, _, _) => _WeatherPage(
                       route: widget.route,
-                      comparison: comparison,
+                      days: days,
                       walking: walking,
                       title: widget.route.title,
                       answer: _answer,
@@ -405,7 +426,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
                   ),
                 ),
               );
-              session?.dismiss();
+              _planning.dismiss();
               if (mounted && radar == true) widget.onRadar?.call();
             },
           ),
@@ -500,11 +521,13 @@ class _Alert extends StatelessWidget {
 
 class _WeatherPage extends StatelessWidget {
   final RouteView route;
-  final Future<Comparison>? comparison;
+
+  /// The next days' departures; null while walking (the page is about the part left).
+  final Future<RouteDaysAnswer>? days;
   final bool walking;
   const _WeatherPage({
     required this.route,
-    required this.comparison,
+    required this.days,
     required this.walking,
     required this.title,
     required this.answer,
@@ -595,13 +618,14 @@ class _WeatherPage extends StatelessWidget {
                   alignment: WrapAlignment.spaceBetween,
                   spacing: 10,
                   children: [
-                    Text(
-                      context.words(
-                        'Forecast of ${dayAndClock(value.fetchedAt)}',
-                        'Previsione del ${dayAndClock(value.fetchedAt, italian: true)}',
+                    if (value.fetchedAt case final fetched?)
+                      Text(
+                        context.words(
+                          'Forecast of ${dayAndClock(fetched)}',
+                          'Previsione del ${dayAndClock(fetched, italian: true)}',
+                        ),
+                        style: Minimal.note(context, 11),
                       ),
-                      style: Minimal.note(context, 11),
-                    ),
                     if (updated != null)
                       Text(
                         context.words('Data at ${clock(updated!)}', 'Dati alle ${clock(updated!)}'),
@@ -735,14 +759,10 @@ class _WeatherPage extends StatelessWidget {
                 ],
               ),
             ),
-          if (!walking && !remaining)
-            _ExposureCard(route: route, answer: value, comparison: comparison),
+          if (!walking && !remaining && days != null) _NextDays(route: route, days: days!),
         ] else if (answer.hasError) ...[
-          Text(
-            context.words('Comparison unavailable', 'Confronto non disponibile'),
-            style: Minimal.heading,
-          ),
-          Text(describeApiError(answer.error!, italian: it)),
+          _Placeholder(text: weatherUnavailable(italian: it)),
+          Text(describeApiError(answer.error!, italian: it), style: Minimal.note(context)),
         ] else
           const LinearProgressIndicator(),
         Minimal.rule,
@@ -753,11 +773,13 @@ class _WeatherPage extends StatelessWidget {
             trailing: context.words('Open map', 'Apri mappa'),
             onTap: () => Navigator.pop(context, true),
           ),
-        if (value != null)
-          Disclosure(
-            title: context.words('Data, sources and limits', 'Dati, fonti e limiti'),
-            child: RainDetails(answer: value, updated: updated!, remaining: remaining),
-          ),
+        // The credits stay reachable even without an answer
+        Disclosure(
+          title: context.words('Data, sources and limits', 'Dati, fonti e limiti'),
+          child: value != null
+              ? RainDetails(answer: value, updated: updated!, remaining: remaining)
+              : const _Credits(),
+        ),
       ],
     );
   }
@@ -794,8 +816,8 @@ class RainDetails extends StatelessWidget {
         if (answer.stale)
           Text(
             context.words(
-              'Outdated: the forecast is more than 12 hours old.',
-              'Previsione non aggiornata: ha più di 12 ore.',
+              'Outdated: the forecast is more than 3 hours old and could not be updated.',
+              'Previsione non aggiornata: ha più di 3 ore e non è stato possibile aggiornarla.',
             ),
             style: TextStyle(color: theme.colorScheme.error),
           ),
@@ -848,8 +870,38 @@ class RainDetails extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: 8),
+        Text(
+          context.words(
+            'Forecast for cells about 7 km across, each place at most 5 km from its cell\'s '
+                'centre. Temperatures at the start, high point and end are moved to their '
+                'elevation (0.65 °C per 100 m); wind, cloud and rain are the cell\'s: ridges and '
+                'summits can be much worse.',
+            'Previsione per celle di circa 7 km, ogni luogo a non più di 5 km dal centro della '
+                'sua cella. Le temperature di partenza, punto più alto e arrivo sono riportate '
+                'alla loro quota (0,65 °C ogni 100 m); vento, nuvole e pioggia sono della cella: '
+                'su creste e vette possono essere molto peggiori.',
+          ),
+          style: small,
+        ),
         const SizedBox(height: 12),
-        for (final source in [answer.data, answer.alertsData])
+        _CreditLinks(sources: [answer.data, answer.alertsData]),
+      ],
+    );
+  }
+}
+
+/// The weather sources' credits as links.
+class _CreditLinks extends StatelessWidget {
+  const _CreditLinks({required this.sources});
+  final List<Credit> sources;
+  @override
+  Widget build(BuildContext context) {
+    final small = Theme.of(context).textTheme.bodySmall;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final source in sources)
           TextButton.icon(
             style: TextButton.styleFrom(minimumSize: const Size(48, 48), padding: EdgeInsets.zero),
             onPressed: () async {
@@ -866,6 +918,44 @@ class RainDetails extends StatelessWidget {
   }
 }
 
+/// The credits when no answer came: the sources the page would show.
+class _Credits extends StatelessWidget {
+  const _Credits();
+  @override
+  Widget build(BuildContext context) => const _CreditLinks(
+    sources: [
+      Credit(
+        attribution: 'Weather data by Open-Meteo.com',
+        license: 'CC BY 4.0',
+        url: 'https://open-meteo.com/',
+      ),
+      Credit(
+        attribution: 'Bollettino di criticità nazionale, Dipartimento della Protezione Civile',
+        license: 'CC BY 4.0',
+        url: 'https://github.com/pcm-dpc/DPC-Bollettini-Criticita-Idrogeologica-Idraulica',
+      ),
+    ],
+  );
+}
+
+/// "No forecast": a short line with its icon, never read as "no rain".
+class _Placeholder extends StatelessWidget {
+  const _Placeholder({required this.text});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Icon(Icons.cloud_off_outlined, size: 20, color: Theme.of(context).colorScheme.primary),
+        const SizedBox(width: 8),
+        Expanded(child: Text(text, style: Minimal.label)),
+      ],
+    ),
+  );
+}
+
 BoxDecoration _panel(BuildContext context) {
   final scheme = Theme.of(context).colorScheme;
   return BoxDecoration(
@@ -875,16 +965,377 @@ BoxDecoration _panel(BuildContext context) {
   );
 }
 
-class _ExposureCard extends StatefulWidget {
-  const _ExposureCard({required this.route, required this.answer, required this.comparison});
+String _number(num value, bool italian, [int digits = 0]) {
+  final text = value.toStringAsFixed(digits);
+  return italian ? text.replaceAll('.', ',') : text;
+}
+
+/// Today and the next four days from one `POST /v1/route/days` answer: a day picker, the day's
+/// departures with their rain and storm risk, the conditions at the start, the high point and the
+/// end for the chosen departure, and the least exposed window of the day.
+class _NextDays extends StatefulWidget {
+  const _NextDays({required this.route, required this.days});
   final RouteView route;
-  final RouteRainAnswer answer;
-  final Future<Comparison>? comparison;
+  final Future<RouteDaysAnswer> days;
+  @override
+  State<_NextDays> createState() => _NextDaysState();
+}
+
+class _NextDaysState extends State<_NextDays> {
+  int _day = 0;
+  DateTime? _departure;
+
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+    future: widget.days,
+    builder: (context, snapshot) {
+      final it = context.italian;
+      final heading = Padding(
+        padding: const EdgeInsets.only(top: 14, bottom: 8),
+        child: Text(context.words('Next days', 'Prossimi giorni'), style: Minimal.heading),
+      );
+      final answer = snapshot.data;
+      if (snapshot.connectionState == ConnectionState.waiting) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            heading,
+            Text(context.words('Comparing departures…', 'Confronto degli orari…')),
+          ],
+        );
+      }
+      if (answer == null || isUnavailable(answer.status) || answer.days.isEmpty) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            heading,
+            _Placeholder(text: weatherUnavailable(italian: it)),
+          ],
+        );
+      }
+      final day = answer.days[_day.clamp(0, answer.days.length - 1)];
+      // Whole hours in the list; the half hours still count in the comparison
+      final shown = day.departures.where((d) => d.start.toLocal().minute == 0).toList();
+      final chosen = shown.where((d) => d.start == _departure).firstOrNull ?? shown.firstOrNull;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          heading,
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (i, d) in answer.days.indexed)
+                _DayPill(
+                  label: i == 0
+                      ? context.words('Today', 'Oggi')
+                      : switch (DateTime.tryParse(d.date)) {
+                          final date? => _shortDay(date, it),
+                          null => d.date,
+                        },
+                  selected: d == day,
+                  onTap: () => setState(() {
+                    _day = i;
+                    _departure = null;
+                  }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (answer.stale)
+            Text(staleLine(answer.fetchedAt, italian: it), style: Minimal.note(context)),
+          for (final alert in day.alerts) _Alert(alert: alert),
+          if (!day.alertsChecked)
+            Text(
+              context.words(
+                'Alerts not known yet for this day',
+                'Allerte non ancora note per questo giorno',
+              ),
+              style: Minimal.note(context),
+            ),
+          if (shown.isEmpty)
+            Text(
+              context.words(
+                'No departure left to assess today',
+                'Nessuna partenza ancora valutabile oggi',
+              ),
+              style: Minimal.label,
+            )
+          else ...[
+            Container(
+              margin: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: _panel(context),
+              child: Column(
+                children: [
+                  for (final d in shown)
+                    _DepartureRow(
+                      departure: d,
+                      selected: d == chosen,
+                      onTap: () => setState(() => _departure = d.start),
+                    ),
+                ],
+              ),
+            ),
+            if (chosen != null) ...[
+              const SizedBox(height: 10),
+              _Places(route: widget.route, departure: chosen),
+              const SizedBox(height: 6),
+              Text(
+                context.words(
+                  'At estimated passage, setting off at ${clock(chosen.start)} at the CAI pace. '
+                      'Even 0% does not rule out rain.',
+                  'Al passaggio stimato, partendo alle ${clock(chosen.start)} al passo CAI. Anche '
+                      'lo 0% non esclude pioggia.',
+                ),
+                style: Minimal.note(context),
+              ),
+            ],
+          ],
+          _ExposureCard(route: widget.route, answer: answer, day: day, today: _day == 0),
+        ],
+      );
+    },
+  );
+}
+
+/// `Wed 2 Dec`'s short form for a pill: `mer 2`.
+String _shortDay(DateTime date, bool italian) =>
+    day(date, italian: italian).split(' ').take(2).join(' ');
+
+/// One day in the picker: tinted while chosen, as the map's layer buttons.
+class _DayPill extends StatelessWidget {
+  const _DayPill({required this.label, required this.selected, required this.onTap});
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+          alignment: Alignment.center,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            color: selected ? scheme.primary.withValues(alpha: .18) : null,
+            border: Border.all(color: selected ? scheme.primary : scheme.outlineVariant),
+          ),
+          child: Text(
+            label,
+            style: Minimal.label.copyWith(color: selected ? scheme.primary : null),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A departure: when, when back, and the highest chance of rain on the way; the storm or rain
+/// risk in words when there is one; a dash without data.
+class _DepartureRow extends StatelessWidget {
+  const _DepartureRow({required this.departure, required this.selected, required this.onTap});
+  final RouteDeparture departure;
+  final bool selected;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final d = departure;
+    final scheme = Theme.of(context).colorScheme;
+    final none = isUnavailable(d.status);
+    final risk = d.stormRiskFrom != null
+        ? context.words('Storm risk', 'Rischio temporali')
+        : d.rainLikelyFrom != null
+        ? context.words('Rain likely', 'Pioggia probabile')
+        : none
+        ? context.words('No forecast', 'Senza previsione')
+        : null;
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 44),
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          color: selected ? scheme.primary.withValues(alpha: .10) : null,
+          child: Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Text('${clock(d.start)} → ${clock(d.end)}', style: Minimal.label),
+              ),
+              Icon(
+                d.stormRiskFrom != null
+                    ? Icons.thunderstorm_outlined
+                    : none
+                    ? Icons.cloud_off_outlined
+                    : Icons.water_drop_outlined,
+                size: 18,
+                color: risk != null && !none ? scheme.error : scheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                flex: 4,
+                child: Text(
+                  [
+                    switch (d.maxProbabilityPct) {
+                      final pct? => '${pct.round()}%',
+                      null => '—',
+                    },
+                    ?risk,
+                  ].join(' · '),
+                  style: Minimal.label.copyWith(color: risk != null && !none ? scheme.error : null),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// `wind 12 · gusts 40 km/h`.
+String _windLine(BuildContext context, num wind, num? gusts) {
+  final parts = [
+    context.words('wind ${wind.round()}', 'vento ${wind.round()}'),
+    if (gusts != null) context.words('gusts ${gusts.round()}', 'raffiche ${gusts.round()}'),
+  ];
+  return '${parts.join(' · ')} km/h';
+}
+
+/// The conditions at the start, the high point and the end for one departure.
+class _Places extends StatelessWidget {
+  const _Places({required this.route, required this.departure});
+  final RouteView route;
+  final RouteDeparture departure;
+  @override
+  Widget build(BuildContext context) {
+    final it = context.italian;
+    final primary = Theme.of(context).colorScheme.primary;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: _panel(context),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final stacked = box.maxWidth < MediaQuery.textScalerOf(context).scale(295);
+          final cells = [
+            for (final p in departure.places)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Column(
+                  children: [
+                    Text(
+                      switch (p.place) {
+                        PlaceKindKnown(value: PlaceKindValue.start) => context.words(
+                          'Start',
+                          'Partenza',
+                        ),
+                        PlaceKindKnown(value: PlaceKindValue.highPoint) => context.words(
+                          'High point',
+                          'Punto più alto',
+                        ),
+                        _ =>
+                          route.shape == 'one way'
+                              ? context.words('Finish', 'Arrivo')
+                              : context.words('Return', 'Rientro'),
+                      },
+                      style: Minimal.label,
+                      textAlign: TextAlign.center,
+                    ),
+                    Text(
+                      [
+                        clock(p.arrival),
+                        km(p.distanceM, italian: it),
+                        if (p.elevationM case final m?) '${m.round()} m',
+                      ].join(' · '),
+                      style: Minimal.note(context),
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 5),
+                    Icon(
+                      p.storm ? Icons.thunderstorm_outlined : Icons.water_drop_outlined,
+                      color: primary,
+                    ),
+                    Text(
+                      p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
+                      style: Minimal.number,
+                    ),
+                    if (p.precipitationMm case final mm?)
+                      Text('${_number(mm, it, 1)} mm', style: Minimal.note(context)),
+                    if (p.storm)
+                      Text(
+                        context.words('Storm risk', 'Rischio temporali'),
+                        style: Minimal.label,
+                        textAlign: TextAlign.center,
+                      ),
+                    if (p.temperatureC case final t?)
+                      Text('${_number(t, it)} °C', style: Minimal.label),
+                    if (p.windKmh case final wind?)
+                      Text(
+                        _windLine(context, wind, p.gustsKmh),
+                        style: Minimal.note(context),
+                        textAlign: TextAlign.center,
+                      ),
+                    if (p.freezingLevelM case final zero?)
+                      Text(
+                        context.words('0 °C at ${zero.round()} m', '0 °C a ${zero.round()} m'),
+                        style: Minimal.note(context),
+                        textAlign: TextAlign.center,
+                      ),
+                    if (p.cloudCoverPct case final cloud?)
+                      Text(
+                        [
+                          context.words('cloud ${cloud.round()}%', 'nuvole ${cloud.round()}%'),
+                          if (p.visibilityM case final v?)
+                            context.words(
+                              'visibility ${_number(v / 1000, it, v < 1000 ? 1 : 0)} km',
+                              'visibilità ${_number(v / 1000, it, v < 1000 ? 1 : 0)} km',
+                            ),
+                        ].join(' · '),
+                        style: Minimal.note(context),
+                        textAlign: TextAlign.center,
+                      ),
+                  ],
+                ),
+              ),
+          ];
+          return stacked
+              ? Column(children: cells)
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [for (final cell in cells) Expanded(child: cell)],
+                );
+        },
+      ),
+    );
+  }
+}
+
+class _ExposureCard extends StatefulWidget {
+  const _ExposureCard({
+    required this.route,
+    required this.answer,
+    required this.day,
+    required this.today,
+  });
+  final RouteView route;
+  final RouteDaysAnswer answer;
+  final RouteDay day;
+  final bool today;
   @override
   State<_ExposureCard> createState() => _ExposureCardState();
 }
 
 class _ExposureCardState extends State<_ExposureCard> {
+  // Departures pass while the page is open: compared again every 30 seconds
   late final Timer _expiry;
   @override
   void initState() {
@@ -902,126 +1353,104 @@ class _ExposureCardState extends State<_ExposureCard> {
   Widget build(BuildContext context) {
     final route = widget.route;
     final answer = widget.answer;
-    return FutureBuilder(
-      future: widget.comparison,
-      builder: (context, snapshot) {
-        final result = snapshot.data ?? const Comparison(Outlook.incomplete);
-        final best = result.best;
-        final now = DateTime.now();
-        final tooLate = probes(now, route.durationMin).length < 2;
-        final blocked = answer.alerts.isNotEmpty || result.alerts.isNotEmpty;
-        final state = tooLate
-            ? Outlook.tooLate
-            : best != null &&
-                  (!best.start.isAfter(now) ||
-                      blocked ||
-                      now.difference(answer.fetchedAt) > const Duration(hours: 12))
-            ? Outlook.incomplete
-            : result.outlook;
-        final extra = result.alerts.where(
-          (a) => !answer.alerts.any((b) => alertLine(a) == alertLine(b)),
-        );
-        final reasons = [
-          if (blocked) context.words('official alerts', 'allerte ufficiali'),
-          if (result.storms) context.words('storm risk', 'rischio temporali'),
-          if (result.rain) context.words('likely rain', 'pioggia probabile'),
-        ];
-        final finish = route.shape == 'one way'
-            ? context.words('arrival', 'arrivo')
-            : context.words('return', 'rientro');
-        return Container(
-          margin: const EdgeInsets.only(top: 12, bottom: 8),
-          padding: const EdgeInsets.all(14),
-          decoration: _panel(context),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final result = compareDay(route, answer, widget.day, DateTime.now());
+    final best = result.best;
+    final state = result.outlook;
+    final blocked = result.alerts.isNotEmpty;
+    final reasons = [
+      if (blocked) context.words('official alerts', 'allerte ufficiali'),
+      if (result.storms) context.words('storm risk', 'rischio temporali'),
+      if (result.rain) context.words('likely rain', 'pioggia probabile'),
+    ];
+    final finish = route.shape == 'one way'
+        ? context.words('arrival', 'arrivo')
+        : context.words('return', 'rientro');
+    return Container(
+      margin: const EdgeInsets.only(top: 12, bottom: 8),
+      padding: const EdgeInsets.all(14),
+      decoration: _panel(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              for (final alert in extra) _Alert(alert: alert),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Icon(Icons.schedule, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      context.words(
-                        'Least exposure to rain and thunderstorms',
-                        'Fascia meno esposta alla pioggia e ai temporali',
-                      ),
-                      style: Minimal.heading,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              if (snapshot.connectionState == ConnectionState.waiting)
-                Text(context.words('Comparing departures…', 'Confronto degli orari…'))
-              else ...[
-                Text(switch (state) {
-                  Outlook.tooLate => context.words(
-                    'No departure can be assessed today',
-                    'Nessuna fascia valutabile oggi',
-                  ),
-                  Outlook.incomplete => context.words(
-                    'Insufficient data for comparison',
-                    'Dati insufficienti per il confronto',
-                  ),
-                  Outlook.adverse => context.words(
-                    'No favourable window',
-                    'Nessuna fascia favorevole',
-                  ),
-                  Outlook.compared =>
-                    '${context.words("Start", "Partenza")} ${clock(best!.start)} · $finish ${clock(best.start.add(Duration(minutes: route.durationMin)))}',
-                }, style: Minimal.label.copyWith(fontSize: 15)),
-                if (state == Outlook.compared)
-                  Text(
-                    context.words(
-                      'Lowest exposure among ${result.count} departures. Peak ${best!.probability.round()}% · ${best.mm.toStringAsFixed(1)} mm.',
-                      'Minore esposizione tra ${result.count} partenze. Massimi ${best.probability.round()}% · ${best.mm.toStringAsFixed(1).replaceAll(".", ",")} mm.',
-                    ),
-                    style: Minimal.note(context),
-                  ),
-                if (reasons.isNotEmpty && state != Outlook.compared)
-                  Text(reasons.join(' · '), style: Minimal.label),
-                if (state == Outlook.incomplete)
-                  Text(
-                    context.words(
-                      'Need two complete departures, current forecasts and verified alerts.',
-                      'Servono due orari completi, previsioni aggiornate e allerte verificate.',
-                    ),
-                    style: Minimal.note(context),
-                  ),
-                if (state == Outlook.adverse || state == Outlook.compared)
-                  Text(
-                    context.words(
-                      'Full sample coverage · forecast ${dayAndClock(answer.fetchedAt)}',
-                      'Campioni completi · previsione del ${dayAndClock(answer.fetchedAt, italian: true)}',
-                    ),
-                    style: Minimal.note(context),
-                  ),
-              ],
-              const SizedBox(height: 8),
-              Disclosure(
-                title: context.words('Comparison method', 'Metodo di confronto'),
+              Icon(Icons.schedule, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
                 child: Text(
                   context.words(
-                    'Selected route only · ${hoursMinutes(route.durationMin)} at CAI pace · 30 min delay margin.',
-                    'Solo itinerario selezionato · ${hoursMinutes(route.durationMin)} al passo CAI · margine di ritardo 30 min.',
+                    'Least exposure to rain and thunderstorms',
+                    'Fascia meno esposta alla pioggia e ai temporali',
                   ),
-                  style: Minimal.note(context),
+                  style: Minimal.heading,
                 ),
-              ),
-              Text(
-                context.words(
-                  'Excludes wind, snow/ice, visibility, terrain and other hazards. Check official bulletins and conditions on site. You or your guide decide.',
-                  'Vento, neve/ghiaccio, visibilità, terreno e altri rischi esclusi. Consulta i bollettini ufficiali e verifica sul posto. La decisione spetta a te o alla guida.',
-                ),
-                style: Minimal.note(context),
               ),
             ],
           ),
-        );
-      },
+          const SizedBox(height: 8),
+          Text(switch (state) {
+            Outlook.tooLate =>
+              widget.today
+                  ? context.words(
+                      'No departure can be assessed today',
+                      'Nessuna fascia valutabile oggi',
+                    )
+                  : context.words('No departure can be assessed', 'Nessuna fascia valutabile'),
+            Outlook.incomplete => context.words(
+              'Insufficient data for comparison',
+              'Dati insufficienti per il confronto',
+            ),
+            Outlook.adverse => context.words('No favourable window', 'Nessuna fascia favorevole'),
+            Outlook.compared =>
+              '${context.words("Start", "Partenza")} ${clock(best!.start)} · $finish ${clock(best.start.add(Duration(minutes: route.durationMin)))}',
+          }, style: Minimal.label.copyWith(fontSize: 15)),
+          if (state == Outlook.compared)
+            Text(
+              context.words(
+                'Lowest exposure among ${result.count} departures. Peak ${best!.probability.round()}% · ${_number(best.mm, false, 1)} mm.',
+                'Minore esposizione tra ${result.count} partenze. Massimi ${best.probability.round()}% · ${_number(best.mm, true, 1)} mm.',
+              ),
+              style: Minimal.note(context),
+            ),
+          if (reasons.isNotEmpty && state != Outlook.compared)
+            Text(reasons.join(' · '), style: Minimal.label),
+          if (state == Outlook.incomplete)
+            Text(
+              context.words(
+                'Need two complete departures, current forecasts and verified alerts.',
+                'Servono due orari completi, previsioni aggiornate e allerte verificate.',
+              ),
+              style: Minimal.note(context),
+            ),
+          if ((state == Outlook.adverse || state == Outlook.compared) && answer.fetchedAt != null)
+            Text(
+              context.words(
+                'Full sample coverage · forecast ${dayAndClock(answer.fetchedAt!)}',
+                'Campioni completi · previsione del ${dayAndClock(answer.fetchedAt!, italian: true)}',
+              ),
+              style: Minimal.note(context),
+            ),
+          const SizedBox(height: 8),
+          Disclosure(
+            title: context.words('Comparison method', 'Metodo di confronto'),
+            child: Text(
+              context.words(
+                'Selected route only · ${hoursMinutes(route.durationMin)} at CAI pace · departures 06:00–14:00 every 30 min · 30 min delay margin.',
+                'Solo itinerario selezionato · ${hoursMinutes(route.durationMin)} al passo CAI · partenze 06:00–14:00 ogni 30 min · margine di ritardo 30 min.',
+              ),
+              style: Minimal.note(context),
+            ),
+          ),
+          Text(
+            context.words(
+              'Excludes wind, snow/ice, visibility, terrain and other hazards. Check official bulletins and conditions on site. You or your guide decide.',
+              'Vento, neve/ghiaccio, visibilità, terreno e altri rischi esclusi. Consulta i bollettini ufficiali e verifica sul posto. La decisione spetta a te o alla guida.',
+            ),
+            style: Minimal.note(context),
+          ),
+        ],
+      ),
     );
   }
 }

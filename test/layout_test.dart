@@ -14,6 +14,7 @@ import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
+import 'package:aret/features/weather/time_format.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'near_tours_test.dart' show nearToursAnswer, pania;
 import 'place_search_test.dart'
     show monteCroceAnswer, pumpMapSearch, pumpSearch, scrollToTheLastResult;
+import 'route_rain_test.dart' show openPage;
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
@@ -288,27 +290,36 @@ void main() {
     await scrollToTheLastResult(tester);
   });
 
-  atEverySize('the rain panel and its details', (tester) async {
+  Future<void> weatherPage(
+    WidgetTester tester, {
+    required int days,
+    Map<String, Object?>? rain,
+  }) async {
     final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);
     final api = FakeApi({
       '/api/weather/v1/route': (_) => (
         status: 200,
-        body: {
-          ...fixture('route_rain_answer'),
-          'stale': true,
-          'alerts': [
+        body:
+            rain ??
             {
-              'date': '2026-12-02',
-              'zone': 'Serchio-Garfagnana-Lima',
-              'level': 'orange',
-              'storms': 'orange',
-              'floods': 'yellow',
-              'landslides': 'yellow',
-              'distance_m': 2300,
+              ...fixture('route_rain_answer'),
+              'stale': true,
+              'alerts': [
+                {
+                  'date': '2026-12-02',
+                  'zone': 'Serchio-Garfagnana-Lima',
+                  'level': 'orange',
+                  'storms': 'orange',
+                  'floods': 'yellow',
+                  'landslides': 'yellow',
+                  'distance_m': 2300,
+                },
+              ],
             },
-          ],
-        },
       ),
+      '/api/weather/v1/route/days': (_) => days == 200
+          ? (status: 200, body: daysFixture())
+          : (status: days, body: {'title': 'Unavailable', 'status': days}),
     });
     await tester.pumpWidget(
       ProviderScope(
@@ -325,11 +336,35 @@ void main() {
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Weather on route'));
-    await tester.tap(find.text('Weather on route'));
-    await tester.pumpAndSettle();
+    await openPage(tester);
+  }
+
+  atEverySize('the rain panel and its details', (tester) async {
+    await weatherPage(tester, days: 200);
     await tester.ensureVisible(find.text('Data, sources and limits'));
     await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();
     expect(find.text('Rain along the way'), findsOneWidget);
+  });
+
+  atEverySize('the next days: a day, its departures and the conditions', (tester) async {
+    await weatherPage(tester, days: 200);
+    expect(find.text('Next days'), findsOneWidget);
+    final last = RouteDaysAnswer.fromJson(daysFixture()).days.last;
+    final label = day(DateTime.parse(last.date)).split(' ').take(2).join(' ');
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('High point'));
+    expect(find.textContaining(' → '), findsNWidgets(9));
+  });
+
+  atEverySize('the weather page and its card without a forecast', (tester) async {
+    await weatherPage(
+      tester,
+      days: 503,
+      rain: {...fixture('route_rain_answer'), 'status': 'unavailable', 'reason': 'budget'},
+    );
+    expect(find.text('Weather unavailable right now · try again later'), findsWidgets);
   });
 }

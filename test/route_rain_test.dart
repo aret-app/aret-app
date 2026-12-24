@@ -34,6 +34,16 @@ void expectNoDryWords(List<String> lines) {
   }
 }
 
+/// Opens the weather page and lets the fake API answer the next days' request.
+Future<void> openPage(WidgetTester tester) async {
+  await tester.tap(find.text('Weather on route'));
+  for (var i = 0; i < 3; i++) {
+    await tester.pump();
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+  }
+  await tester.pumpAndSettle();
+}
+
 const _tourId = 'node/3140315349~way/299132725';
 
 /// A forecast for one grid cell: [hours] hours from the one holding [from], with the chance
@@ -62,6 +72,7 @@ ForecastAnswer cell(
           storm: storm?.call(i) ?? false,
         ),
     ],
+    status: stale ? ForecastStatus.stale : ForecastStatus.ok,
     fetchedAt: DateTime.utc(2026, 12, 2, 6),
     stale: stale,
     data: const Credit(
@@ -146,7 +157,7 @@ void main() {
 
     test('neither: none likely until the end, with the forecast\'s time', () {
       final calm = with_({'rain_likely_from': null, 'storm_risk_from': null, 'data': real});
-      final at = clock(calm.fetchedAt);
+      final at = clock(calm.fetchedAt!);
       expect(rainSummary(calm), ['No likely rain forecast until the end (forecast of $at)']);
       expect(rainSummary(calm, italian: true), [
         'Nessuna pioggia probabile prevista fino all’arrivo (previsione delle $at)',
@@ -167,21 +178,61 @@ void main() {
       expectNoDryWords([...lines, ...rainSummary(beyond)]);
     });
 
+    test('unavailable: the placeholder, nothing that reads as no rain', () {
+      for (final change in [
+        {'status': 'unavailable', 'reason': 'budget'},
+        {
+          'samples': [
+            for (final s in server.samples)
+              {...s.toJson(), 'probability_pct': null, 'precipitation_mm': null},
+          ],
+        },
+      ]) {
+        final none = with_({
+          ...change,
+          'rain_likely_from': null,
+          'storm_risk_from': null,
+          'data': real,
+        });
+        expect(rainSummary(none), ['Weather unavailable right now · try again later']);
+        expect(rainSummary(none, italian: true), [
+          'Meteo non disponibile al momento · riprova più tardi',
+        ]);
+        expectNoDryWords([...rainSummary(none), ...rainSummary(none, italian: true)]);
+      }
+    });
+
+    test('outdated without rain: the outdated line with its time, never "none likely"', () {
+      final old = with_({
+        'status': 'stale',
+        'stale': true,
+        'rain_likely_from': null,
+        'storm_risk_from': null,
+        'data': real,
+      });
+      final at = clock(old.fetchedAt!);
+      expect(rainSummary(old), ['Outdated forecast · updated at $at']);
+      expect(rainSummary(old, italian: true), ['Previsione non aggiornata · aggiornata alle $at']);
+      expectNoDryWords([...rainSummary(old), ...rainSummary(old, italian: true)]);
+      expect(rainSummary(old).join(), isNot(contains('No likely rain')));
+    });
+
     test('outdated, demo and alerts each get a short line', () {
       final answer = with_({
         'stale': true,
         'alerts': [alert],
         'alerts_checked': true,
       });
+      final at = clock(answer.fetchedAt!);
       expect(
         rainSummary(answer),
-        containsAll(['DEMO DATA, not real weather', 'Outdated forecast']),
+        containsAll(['DEMO DATA, not real weather', 'Outdated forecast · updated at $at']),
       );
       expect(
         rainSummary(answer, italian: true),
         containsAll([
           'DEMO: dati meteo simulati',
-          'Previsione non aggiornata',
+          'Previsione non aggiornata · aggiornata alle $at',
           'Allerta arancione (temporali, frane) – Serchio-Garfagnana-Lima, mer 2 dic',
         ]),
       );
@@ -218,6 +269,11 @@ void main() {
     expect(whereOnRoute(route, 0, from: 10), route.positions[10]);
     expect(whereOnRoute(route, 1e9), route.positions.last);
     expect(forecastPlaces(route), [route.positions.first, route.positions.last]);
+    // With weather-svc's cells: exactly their centres, so every point has its own cell
+    expect(forecastPlaces(route, server), [
+      const LatLng(44.0055, 10.3569),
+      const LatLng(44.0685, 10.3687),
+    ]);
   });
 
   group('worked out on the phone', () {
@@ -332,7 +388,17 @@ void main() {
     bool production = false,
     List<List<WeatherMark>>? marks,
     Map<String, Object?> change = const {},
+    int? days,
   }) async {
+    Map<String, Object?> daysBody() {
+      if (days != null && days != 200) return {'title': 'Unavailable', 'status': days};
+      final json = daysFixture()..['data'] = real;
+      for (final day in json['days']! as List) {
+        (day as Map<String, Object?>)['alerts_checked'] = true;
+      }
+      return json;
+    }
+
     final api = FakeApi({
       '/api/weather/v1/route': (_) => (
         status: 200,
@@ -343,6 +409,7 @@ void main() {
           ...change,
         },
       ),
+      '/api/weather/v1/route/days': (_) => (status: days ?? 200, body: daysBody()),
       '/api/weather/v1/forecast': (request) => (
         status: 200,
         body: cell(10.35, 44.1, DateTime.now().toUtc(), pct: (h) => h == 1 ? 90 : 10).toJson(),
@@ -449,8 +516,7 @@ void main() {
         'storm_risk_from': null,
       },
     );
-    await tester.tap(find.text('Weather on route'));
-    await tester.pumpAndSettle();
+    await openPage(tester);
     expect(find.text('—'), findsNWidgets(3));
     expect(find.text('0%'), findsNothing);
     expect(find.text('Least exposure to rain and thunderstorms'), findsOneWidget);
@@ -498,6 +564,121 @@ void main() {
     await tester.tap(find.text('Data, sources and limits'));
     await tester.pumpAndSettle();
     expect(find.textContaining('for the rest of the route from its point nearest'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  /// Every text on screen, for the wording rules.
+  List<String> texts(WidgetTester tester) => [
+    for (final t in tester.widgetList<Text>(find.byType(Text))) t.data ?? '',
+  ];
+
+  testWidgets('the Meteo page: one request for five days, departures and conditions', (
+    tester,
+  ) async {
+    final api = await panel(tester);
+    Iterable<String> days() =>
+        api.requests.map((r) => r.uri.path).where((p) => p == '/api/weather/v1/route/days');
+    expect(days(), isEmpty, reason: 'asked only when the page opens');
+    await openPage(tester);
+    expect(days(), hasLength(1), reason: 'one request instead of one per departure');
+    expect(api.requests.where((r) => r.uri.path == '/api/weather/v1/route'), hasLength(1));
+    expect(jsonBody(api.requests.last)['walking_min'], 330);
+
+    // Five days to pick from; tomorrow: its whole-hour departures, 06:00 to 14:00
+    final answer = RouteDaysAnswer.fromJson(daysFixture());
+    expect(find.text('Next days'), findsOneWidget);
+    expect(find.text('Today'), findsOneWidget);
+    final tomorrow = answer.days[1];
+    final label = day(DateTime.parse(tomorrow.date)).split(' ').take(2).join(' ');
+    await tester.ensureVisible(find.text(label));
+    await tester.tap(find.text(label));
+    await tester.pumpAndSettle();
+    final first = tomorrow.departures.first;
+    expect(find.text('${clock(first.start)} → ${clock(first.end)}'), findsOneWidget);
+    expect(find.textContaining(' → '), findsNWidgets(9));
+    // The conditions at the start, the high point and the return of the first departure
+    expect(find.text('High point'), findsOneWidget);
+    expect(find.textContaining('1853 m'), findsOneWidget);
+    final high = first.places[1];
+    expect(find.text('${high.temperatureC!.round()} °C'), findsWidgets);
+    expect(find.textContaining('0 °C at 2600 m'), findsWidgets);
+    expect(find.textContaining('gusts'), findsWidgets);
+    // Another departure: its own numbers
+    final later = tomorrow.departures[8];
+    await tester.ensureVisible(find.text('${clock(later.start)} → ${clock(later.end)}'));
+    await tester.tap(find.text('${clock(later.start)} → ${clock(later.end)}'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('setting off at ${clock(later.start)}'), findsOneWidget);
+    // The least exposed window of that day, from the same answer
+    expect(find.text('Least exposure to rain and thunderstorms'), findsOneWidget);
+    expect(find.textContaining('Lowest exposure among 16 departures'), findsOneWidget);
+    expectNoDryWords(texts(tester));
+
+    // Back and again within five minutes: no new request
+    Navigator.of(tester.element(find.text('Next days'))).pop();
+    await tester.pumpAndSettle();
+    await openPage(tester);
+    expect(days(), hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('no forecast for the next days: the placeholder, the credits still there', (
+    tester,
+  ) async {
+    await panel(tester, days: 503);
+    await openPage(tester);
+    expect(find.text('Next days'), findsOneWidget);
+    expect(find.text('Weather unavailable right now · try again later'), findsOneWidget);
+    expect(find.text('Least exposure to rain and thunderstorms'), findsNothing);
+    await tester.ensureVisible(find.text('Data, sources and limits'));
+    await tester.tap(find.text('Data, sources and limits'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Protezione Civile'), findsOneWidget);
+    expectNoDryWords(texts(tester));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the card: unavailable or no answer shows the placeholder; outdated its time', (
+    tester,
+  ) async {
+    await panel(tester, change: {'status': 'unavailable', 'reason': 'provider', 'data': real});
+    expect(find.text('Weather unavailable right now · try again later'), findsOneWidget);
+    expect(find.byIcon(Icons.cloud_off_outlined), findsOneWidget);
+    expectNoDryWords(texts(tester));
+    await tester.pumpWidget(const SizedBox());
+
+    await panel(
+      tester,
+      change: {
+        'status': 'stale',
+        'stale': true,
+        'rain_likely_from': null,
+        'storm_risk_from': null,
+        'data': real,
+      },
+    );
+    expect(find.textContaining('Outdated forecast · updated at'), findsOneWidget);
+    expect(find.textContaining('No likely rain'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('no answer at all (no signal): the placeholder on the card', (tester) async {
+    final api = FakeApi({});
+    final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(api.dio())]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: RainAlongTheWay(route: route)),
+          ),
+        ),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.pumpAndSettle();
+    expect(find.text('Weather unavailable right now · try again later'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
