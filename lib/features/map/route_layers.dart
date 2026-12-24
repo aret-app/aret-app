@@ -637,7 +637,8 @@ class RouteLayers {
   }
 
   /// Fits the camera to [points], keeping [bottom] logical pixels clear (a sheet over the map).
-  Future<void> fit(Iterable<LatLng> points, {double bottom = 40}) async {
+  /// A [margin] replaces all of that padding (a map without controls to keep clear).
+  Future<void> fit(Iterable<LatLng> points, {double bottom = 40, EdgeInsets? margin}) async {
     final all = points.toList();
     if (all.isEmpty) return;
     var (south, west, north, east) = (90.0, 180.0, -90.0, -180.0);
@@ -647,16 +648,16 @@ class RouteLayers {
       west = math.min(west, p.longitude);
       east = math.max(east, p.longitude);
     }
-    final rect = viewport?.call();
+    final rect = margin == null ? viewport?.call() : null;
     // In a short window the requested padding may leave no area to fit.
     if (rect != null && rect.height < 48) return;
     await map.animateCamera(
       CameraUpdate.newLatLngBounds(
         LatLngBounds(southwest: LatLng(south, west), northeast: LatLng(north, east)),
-        left: 40,
-        top: rect?.top ?? 80,
-        right: rect == null ? 40 : 80,
-        bottom: math.max(bottom, _bottomInset),
+        left: margin?.left ?? 40,
+        top: margin?.top ?? rect?.top ?? 80,
+        right: margin?.right ?? (rect == null ? 40 : 80),
+        bottom: margin?.bottom ?? math.max(bottom, _bottomInset),
       ),
     );
   }

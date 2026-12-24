@@ -60,6 +60,7 @@ class AretMap extends ConsumerStatefulWidget {
     this.bearing,
     this.recordingRoute,
     this.radar = true,
+    this.fixed = false,
   });
 
   final ValueChanged<RouteLayers> onReady;
@@ -79,6 +80,10 @@ class AretMap extends ConsumerStatefulWidget {
 
   /// Whether to draw the rain radar when it is on: not over past hikes (Attività).
   final bool radar;
+
+  /// A map that only shows (a past hike): no gestures, no hiker's position; only the code moves
+  /// its camera.
+  final bool fixed;
 
   @override
   ConsumerState<AretMap> createState() => _AretMapState();
@@ -369,7 +374,14 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       // Our own compass (CompassButton): the built-in one would sit under the search bar
       compassEnabled: false,
       // Phones show where the hiker is; the route panel needs it to start a recording at the start
-      myLocationEnabled: !kIsWeb,
+      myLocationEnabled: !kIsWeb && !widget.fixed,
+      rotateGesturesEnabled: !widget.fixed,
+      scrollGesturesEnabled: !widget.fixed,
+      zoomGesturesEnabled: !widget.fixed,
+      tiltGesturesEnabled: !widget.fixed,
+      // Null keeps the web's defaults on the other maps (it needs all five to change any)
+      doubleClickZoomEnabled: widget.fixed ? false : null,
+      dragEnabled: !widget.fixed,
       onUserLocationUpdated: (location) =>
           ref.read(userPositionProvider.notifier).update(location.position),
       onCameraMove: (position) => widget.bearing?.value = position.bearing,

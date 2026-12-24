@@ -559,6 +559,15 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
   List<RecordedFix>? _drawn;
   bool _fitted = false;
 
+  /// The running recording's map, which moves as before; a past hike's shows its trace and stays.
+  bool _live = false;
+
+  /// The size of a past hike's map and how much of its bottom is covered, as last fitted.
+  (Size, double)? _frame;
+
+  /// Whether the map was last laid out for a phone: the other layout builds a new map.
+  bool? _phone;
+
   @override
   void dispose() {
     _bearing.dispose();
@@ -573,61 +582,97 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     await layers.showLines([
       if (line.length >= 2) (lines: [line], color: routeColor),
     ]);
+    if (!_live) return _fitTrace();
     if (line.isEmpty || _fitted || !mounted) return;
     _fitted = true;
     await layers.fit(line);
   }
 
+  /// A past hike's whole trace in the map's free part: clear of the credits and of anything
+  /// covering the map's bottom, never where the hiker is now.
+  Future<void> _fitTrace() async {
+    final layers = _layers;
+    final frame = _frame;
+    final line = [for (final fix in _drawn ?? const <RecordedFix>[]) fix.position];
+    if (layers == null || frame == null || line.isEmpty || !mounted) return;
+    final (size, covered) = frame;
+    // The credits take the bottom 60 px above what covers it, as on the other maps
+    final margin = EdgeInsets.fromLTRB(24, 24, 24, covered + 60);
+    if (size.height - margin.vertical < 48 || size.width - margin.horizontal < 48) return;
+    await layers.fit(minimumBox(line), margin: margin);
+  }
+
   @override
   Widget build(BuildContext context) {
+    final status = ref.watch(recordingProvider);
+    _live = status.recording && status.id == widget.id;
     final fixes = ref.watch(hikeFixesProvider(widget.id));
     if (fixes case AsyncData(:final value)) _draw(value);
     final line = [for (final fix in fixes.value ?? const <RecordedFix>[]) fix.position];
     final phone = MediaQuery.sizeOf(context).width < wideLayout;
+    if (phone != _phone) {
+      _phone = phone;
+      _layers = null;
+    }
+    // Only the running recording's camera follows the chart's cursor
+    void mark(LatLng? spot) => _layers?.mark(spot, follow: _live);
     final preview = MapWithPanel(
       credit: const MapSources(includeRadar: false),
-      map: AretMap(
-        bearing: _bearing,
-        // Past hikes: no weather
-        radar: false,
-        // Which way the hike went
-        flow: line.length < 2 ? null : [line],
-        onReady: (layers) {
-          _layers = layers;
-          _drawn = null;
-          _fitted = false;
-          if (ref.read(hikeFixesProvider(widget.id)).value case final value?) _draw(value);
+      // Refits a past hike when its map changes size (rotation, the wide layout) or gets covered
+      map: LayoutBuilder(
+        builder: (context, box) {
+          final frame = (box.biggest, MediaQuery.paddingOf(context).bottom);
+          if (!_live && frame != _frame) {
+            _frame = frame;
+            // Once MapLibre has the new size too
+            WidgetsBinding.instance.addPostFrameCallback((_) => _fitTrace());
+          }
+          return AretMap(
+            bearing: _bearing,
+            // Past hikes: no weather
+            radar: false,
+            fixed: !_live,
+            // Which way the hike went
+            flow: line.length < 2 ? null : [line],
+            onReady: (layers) {
+              _layers = layers;
+              _drawn = null;
+              _fitted = false;
+              if (ref.read(hikeFixesProvider(widget.id)).value case final value?) _draw(value);
+            },
+          );
         },
       ),
-      // The layers on the map's right edge, as on the other maps: no radar over past hikes
-      overlay: SafeArea(
-        child: Align(
-          alignment: Alignment.topRight,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const LayerToggles(radar: false),
-                CompassButton(
-                  bearing: _bearing,
-                  onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      panel: phone
+      // The layers on the map's right edge, as on the other maps, while recording: no radar over
+      // past hikes, and no buttons at all over their still map
+      overlay: !_live
           ? null
-          : TrackDetailPanel(id: widget.id, onMark: (spot) => _layers?.mark(spot, follow: true)),
+          : SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const LayerToggles(radar: false),
+                      CompassButton(
+                        bearing: _bearing,
+                        onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+      panel: phone ? null : TrackDetailPanel(id: widget.id, onMark: mark),
     );
     if (!phone) return preview;
     return MinimalPage(
       children: [
         TrackDetailPanel(
           id: widget.id,
-          onMark: (spot) => _layers?.mark(spot, follow: true),
+          onMark: mark,
           preview: ClipRRect(
             borderRadius: BorderRadius.circular(16),
             child: SizedBox(height: 218, child: preview),
@@ -636,6 +681,19 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
       ],
     );
   }
+}
+
+/// [line] with the corners of a box about 400 m across around its middle: a single point or a
+/// short trace shows some of the ground around it, not the map's closest zoom.
+List<LatLng> minimumBox(List<LatLng> line) {
+  final lats = [for (final p in line) p.latitude];
+  final lons = [for (final p in line) p.longitude];
+  final lat = (lats.reduce(math.min) + lats.reduce(math.max)) / 2;
+  final lon = (lons.reduce(math.min) + lons.reduce(math.max)) / 2;
+  const half = .0018;
+  // Degrees of longitude shrink with latitude
+  final across = half / math.cos(lat * math.pi / 180);
+  return [...line, LatLng(lat - half, lon - across), LatLng(lat + half, lon + across)];
 }
 
 /// A hike's fixes: the phone's recording when it has one (the running one too), else the
