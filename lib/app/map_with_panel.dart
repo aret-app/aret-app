@@ -191,6 +191,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
           // Preserve room for the header, selected point and source link.
           final reserved = insets.top + (widget.profile ? 174.0 : 128.0);
           const middle = .56;
+          // At most this share of the window: a third of the map always shows above a raised panel
+          const highest = .65;
           final initial = widget.profile ? middle : .42;
           final folded = (72 / height).clamp(.14, .42);
           if (widget.compact && panel != null) {
@@ -210,7 +212,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                         ),
                       ),
                       ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: height * .70),
+                        constraints: BoxConstraints(maxHeight: height * highest),
                         child: Material(
                           key: const ValueKey('place-sheet'),
                           color: theme.colorScheme.surface,
@@ -253,8 +255,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
                     minChildSize: folded,
                     // Keep the attribution tappable even with the sheet fully extended.
                     maxChildSize: widget.credit == null
-                        ? .92
-                        : max(middle, min(.92, 1 - reserved / height)),
+                        ? highest
+                        : max(middle, min(highest, 1 - reserved / height)),
                     builder: (context, scroll) => Material(
                       elevation: 6,
                       color: theme.colorScheme.surface,
