@@ -238,7 +238,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 minutes: detail.value.tour.durationMin,
                 lines: RouteView.fromTour(detail.value.tour).lines,
                 route: (kind: 'tour', ref: detail.value.tour.id),
-                title: _TourPanel._tourTitle(detail.value, italian: context.italian),
                 loop: true,
               )
             : null,
@@ -837,7 +836,6 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
                     [for (final c in line) LatLng(c[1].toDouble(), c[0].toDouble())],
                 ],
                 route: (kind: 'route', ref: '${route.osmId}'),
-                title: route.displayTitle(italian: context.italian),
               ),
             ),
             _ => const SizedBox.shrink(),

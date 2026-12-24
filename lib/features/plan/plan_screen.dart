@@ -153,7 +153,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 minutes: route.durationMin,
                 lines: RouteView.fromPlan(route, title: planTitle).lines,
                 route: planRecording(route, trace: planned.trace),
-                title: planTitle,
                 loop: planned.roundTrip,
               )
             : null,

@@ -237,6 +237,10 @@ void main() {
   }
 
   testWidgets('the list: running first, then by date, each with its numbers', (tester) async {
+    // Every card on screen
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     recorder(
       local: [
         _local('b', 'Sentiero 42', _t0, completed: false, route: {'kind': 'route', 'ref': '42'}),
@@ -258,23 +262,26 @@ void main() {
     }
     final tops = [for (final t in titles) tester.getTopLeft(find.text(t)).dy];
     expect(tops, orderedEquals([...tops]..sort()));
-    expect(find.text('In progress'), findsOneWidget);
-    expect(find.text('To complete'), findsOneWidget);
-    // On the phone: from its fixes, with the moving time; only on the account: its summary
+    expect(find.textContaining('In progress'), findsOneWidget);
+    expect(find.textContaining('To complete'), findsOneWidget);
+    // On the phone: from its fixes; only on the account: its summary. Total time on every card
     expect(find.text('2.0 km'), findsNWidgets(3));
-    expect(find.text('20 min'), findsNWidgets(3));
-    expect(find.text('Moving time'), findsNWidgets(3));
+    expect(find.text('25 min'), findsNWidgets(3));
     expect(find.text('↗ 100 m'), findsNWidgets(3));
     expect(find.text('8.1 km'), findsOneWidget);
     expect(find.text('3 h 30'), findsOneWidget);
-    expect(find.text('Time'), findsOneWidget);
+    expect(find.text('Time'), findsNWidgets(4));
+    expect(find.text('Moving time'), findsNothing);
     expect(find.text('↗ 841 m'), findsOneWidget);
-    // What each followed: a free recording, nothing
-    expect(find.text('Trail'), findsOneWidget);
+    // What each followed, as a tag: Free for a free recording
+    expect(find.text('In progress · Free'), findsOneWidget);
+    expect(find.text('Free'), findsOneWidget);
+    expect(find.text('To complete · Trail · On phone and account'), findsOneWidget);
     expect(find.text('Tour'), findsOneWidget);
-    expect(find.text('Plan'), findsNothing);
-    // The trace's shape for those on the phone; none without points
-    expect(find.byType(TraceShape), findsNWidgets(3));
+    expect(find.textContaining('Plan'), findsNothing);
+    // The trace's shape for those on the phone; an empty frame without points
+    final shapes = tester.widgetList<TraceShape>(find.byType(TraceShape));
+    expect([for (final s in shapes) s.line.isNotEmpty], [true, true, true, false]);
     // Sync is silent
     expect(find.textContaining('sync'), findsNothing);
   });
@@ -297,19 +304,42 @@ void main() {
     await pump(tester, const SizedBox(), router: router);
     final card = find.byType(ActivityCard);
     expect(tester.getSize(card).height, greaterThanOrEqualTo(48));
-    final node = tester.getSemantics(find.descendant(of: card, matching: find.byType(InkWell)));
+    final node = tester.getSemantics(
+      find.descendant(of: card, matching: find.byType(InkWell)).first,
+    );
     expect(node, isSemantics(isButton: true, hasTapAction: true));
     expect(node.label, contains('Escursione del 20 dic'));
     expect(node.label, contains('2.0 km'));
-    await tester.tap(find.byType(TraceShape));
+    // Its delete button: apart for screen readers, 48 px, and it never opens the hike
+    final delete = _deleteButton('Escursione del 20 dic');
+    expect(tester.getSize(delete), const Size(48, 48));
+    expect(
+      tester.getSemantics(find.descendant(of: delete, matching: find.byType(IconButton))),
+      isSemantics(
+        label: 'Delete “Escursione del 20 dic”',
+        tooltip: '',
+        isButton: true,
+        hasTapAction: true,
+        isEnabled: true,
+      ),
+    );
+    expect(node.label, isNot(contains('Delete')));
+    await tester.tap(delete);
+    await tester.pumpAndSettle();
+    expect(find.text('hike a'), findsNothing);
+    expect(find.text('Delete “Escursione del 20 dic” from this iPhone?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TraceShape).first);
     await tester.pumpAndSettle();
     expect(find.text('hike a'), findsOneWidget, reason: 'the whole card opens it');
     semantics.dispose();
   });
 
   group('deleting', () {
-    Future<void> swipe(WidgetTester tester, String name, {double by = 140}) async {
-      await tester.drag(find.text(name), Offset(-by, 0));
+    /// Taps the delete button on hike [name]'s card.
+    Future<void> deleteCard(WidgetTester tester, String name) async {
+      await tester.tap(_deleteButton(name));
       await tester.pumpAndSettle();
     }
 
@@ -324,7 +354,7 @@ void main() {
     String path(RequestOptions request) => '${request.method} ${request.uri.path}';
     Canned gone(RequestOptions _) => (status: 204, body: '');
 
-    testWidgets('only on this phone: a swipe and a confirmation, then from the phone alone', (
+    testWidgets('only on this phone: the card\'s button, a confirmation, then the phone alone', (
       tester,
     ) async {
       final calls = recorder(local: [_local('a', 'Local hike', _t0)]);
@@ -335,14 +365,9 @@ void main() {
         api: api,
         saved: {'recording.sync': false, 'recording.title.a': 'Renamed'},
       );
-      // A short drag is not a swipe; a swipe only shows the button
-      await swipe(tester, 'Local hike', by: 30);
-      expect(find.text('Delete'), findsNothing);
       for (final choice in ['Cancel', 'Delete']) {
-        await swipe(tester, 'Local hike');
         expect(deletes(calls), isEmpty);
-        await tester.tap(find.text('Delete'));
-        await tester.pumpAndSettle();
+        await deleteCard(tester, 'Local hike');
         expect(find.text('Delete “Local hike” from this iPhone?'), findsOneWidget);
         expect(find.text('This cannot be undone.'), findsOneWidget);
         await tester.tap(find.text(choice));
@@ -374,9 +399,7 @@ void main() {
           'recording.closed.$phoneId': true,
         },
       );
-      await swipe(tester, 'Synced hike');
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
+      await deleteCard(tester, 'Synced hike');
       expect(
         find.text('Delete “Synced hike” from this iPhone and from your account?'),
         findsOneWidget,
@@ -405,9 +428,7 @@ void main() {
         // Sync since turned off: the deletion goes anyway, the hiker asked for it
         saved: {'recording.sync': false, 'recording.uploaded.$phoneId': 4},
       );
-      await swipe(tester, 'Synced hike');
-      await tester.tap(find.text('Delete'));
-      await tester.pumpAndSettle();
+      await deleteCard(tester, 'Synced hike');
       await tester.tap(find.text('Delete'));
       await settle(tester);
       expect(deletes(calls).single.arguments, phoneId);
@@ -448,9 +469,7 @@ void main() {
         remote: [summary('c', 'Remote hike', '07-01')],
       );
       for (final shown in [true, false]) {
-        await swipe(tester, 'Remote hike');
-        await tester.tap(find.text('Delete'));
-        await tester.pumpAndSettle();
+        await deleteCard(tester, 'Remote hike');
         expect(find.text('Delete “Remote hike” from your account?'), findsOneWidget);
         await tester.tap(find.text('Delete'));
         await settle(tester);
@@ -466,8 +485,8 @@ void main() {
     testWidgets('the running recording can\'t be deleted', (tester) async {
       recorder(status: {'recording': true, 'points': 4, 'id': 'd', 'title': 'Hike now'});
       await pump(tester, const TracksScreen());
-      await swipe(tester, 'Hike now');
-      expect(find.text('Delete'), findsNothing);
+      expect(find.text('Hike now'), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline), findsNothing, reason: 'no button on its card');
       await pump(tester, const SingleChildScrollView(child: _panel));
       expect(find.text('Hike now'), findsOneWidget);
       expect(find.text('Delete'), findsNothing);
@@ -814,5 +833,10 @@ List<LatLng> _densify(List<LatLng> line, double stepM) => [
 ];
 
 void _noMark(LatLng? _) {}
+
+/// The delete button on hike [name]'s card. Its tooltip stays out of the semantics (the label
+/// says the same), where `find.byTooltip` looks for it.
+Finder _deleteButton(String name) =>
+    find.byWidgetPredicate((w) => w is Tooltip && w.message == 'Delete “$name”');
 
 const _panel = TrackDetailPanel(id: 'd', onMark: _noMark);
