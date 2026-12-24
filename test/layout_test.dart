@@ -13,7 +13,9 @@ import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
 import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/explore.dart';
+import 'package:aret/features/map/layer_toggles.dart';
 import 'package:aret/features/map/map_screen.dart';
+import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
@@ -44,8 +46,16 @@ import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
 
-/// Small phone, phone, a short browser window (phones are portrait-only), tablet, desktop.
-const sizes = [Size(320, 568), Size(390, 844), Size(844, 390), Size(1024, 768), Size(1440, 900)];
+/// Small phones (an iPhone SE, a typical small Android), phone, a short browser window (phones are
+/// portrait-only), tablet, desktop.
+const sizes = [
+  Size(320, 568),
+  Size(360, 640),
+  Size(390, 844),
+  Size(844, 390),
+  Size(1024, 768),
+  Size(1440, 900),
+];
 const textScales = [1.0, 2.0];
 
 void main() {
@@ -347,6 +357,8 @@ void main() {
       '/api/places/v1/tours/detail': (_) => (status: 200, body: fixture('tour_detail_answer')),
       '/api/places/v1/plan': (_) => (status: 200, body: fixture('plan_answer')),
       '/api/weather/v1/route': (_) => (status: 200, body: fixture('route_rain_answer')),
+      // No banner about an unreachable backend over the map
+      '/api/places/health': (_) => (status: 200, body: {'status': 'ok'}),
     });
     await app(tester, '/map', signedIn: true, kratos: kratos);
     Future<void> settle() async {
@@ -360,6 +372,31 @@ void main() {
       for (final size in [1.0, 0.0]) {
         tester.widget<DraggableScrollableSheet>(sheet).controller!.jumpTo(size);
         await settle();
+        // The map's buttons (or their menu) and the credits stay whole and tappable
+        final menu = find.byTooltip('Layers and view').hitTestable();
+        for (final control in [
+          if (menu.evaluate().isEmpty) ...[
+            'Relief',
+            'Routes',
+            'Fit the route',
+          ] else
+            'Layers and view',
+        ]) {
+          expect(find.byTooltip(control).hitTestable(), findsOneWidget, reason: control);
+        }
+        final credits = find.descendant(
+          of: find.byType(MapSources),
+          matching: find.byType(TextButton),
+        );
+        expect(credits.hitTestable(), findsOneWidget);
+        // Where the buttons fold into one, their menu opened
+        if (menu.evaluate().isNotEmpty) {
+          await tester.tap(menu);
+          await settle();
+          expect(find.text('Relief'), findsOneWidget);
+          await tester.tapAt(const Offset(4, 200));
+          await settle();
+        }
       }
     }
 
@@ -376,7 +413,7 @@ void main() {
     // The fit button shows once the map is ready
     await mapReady(tester, RecordingCamera());
     await settle();
-    expect(find.byTooltip('Fit the route'), findsOneWidget);
+    expect(tester.widget<LayerToggles>(find.byType(LayerToggles)).onFit, isNotNull);
     await raiseAndFold();
     final planner = scope.read(plannerProvider.notifier);
     await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
@@ -385,10 +422,39 @@ void main() {
     await settle();
     await mapReady(tester, RecordingCamera());
     await settle();
-    expect(find.byTooltip('Fit the route'), findsOneWidget);
+    expect(tester.widget<LayerToggles>(find.byType(LayerToggles)).onFit, isNotNull);
     await raiseAndFold();
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  atEverySize('the map buttons folded into one, their menu open', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: Scaffold(
+            body: SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: LayerToggles(layout: TogglesLayout.collapsed, onFit: () {}),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Layers and view'));
+    await tester.pumpAndSettle();
+    // The last item, scrolled to where text x2 needs it
+    await tester.ensureVisible(find.text('Fit the route'));
+    await tester.pumpAndSettle();
+    expect(find.text('Fit the route').hitTestable(), findsOneWidget);
   });
 
   atEverySize('a past hike\'s detail with its still map', (tester) async {
