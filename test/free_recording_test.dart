@@ -27,7 +27,7 @@ const _nearEnd = LatLng(44.001, 10.05);
 const _far = LatLng(44.03, 10.025);
 const RecordingRoute _id = (kind: 'route', ref: '42');
 
-const _button = StartRecordingButton(lines: _route, route: _id, title: 'Sentiero 42');
+const _button = StartRecordingButton(lines: _route, route: _id);
 
 /// Puts the phone at [at], as the map would.
 void _standAt(WidgetTester tester, LatLng at) =>
@@ -171,9 +171,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
+    // Named as a free recording: route names can be long
+    final title = freeRecordingTitle(DateTime.now(), italian: false);
     expect(recorder.named('start').single.arguments, {
       'route': {'kind': 'route', 'ref': '42'},
-      'title': 'Sentiero 42',
+      'title': title,
       // LatLng normalises longitudes, with rounding noise
       'end': [closeTo(10.05, 1e-9), 44.0],
       'loop': false,
@@ -183,7 +185,7 @@ void main() {
     expect(find.text('Planned route'), findsOneWidget);
     Navigator.pop(tester.element(find.text('Finish recording')));
     await tester.pumpAndSettle();
-    expect(find.text('Sentiero 42'), findsOneWidget);
+    expect(find.text(title), findsOneWidget);
     expect(find.text('1 break · 5 min'), findsOneWidget);
     // Read incrementally: the second update asks only for what is new
     await _nativeEvent({...recorder.status, 'points': 3});
@@ -191,6 +193,25 @@ void main() {
     expect(find.text('Stop · 3 points'), findsOneWidget);
     expect(recorder.named('points').map((call) => (call.arguments as Map)['from']), [0, 2]);
   });
+
+  // Inizia on a tour or a trail, a plan, and Ripeti (which opens one of them): the same button
+  for (final kind in ['tour', 'route', 'plan']) {
+    testWidgets('a $kind\'s hike gets the short default name, and keeps what it followed', (
+      tester,
+    ) async {
+      final recorder = mockRecorder();
+      final button = StartRecordingButton(lines: _route, route: (kind: kind, ref: 'x'));
+      await tester.pumpWidget(await app(button));
+      await tester.pumpAndSettle();
+      _standAt(tester, _near);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start'));
+      await tester.pumpAndSettle();
+      final started = recorder.named('start').single.arguments as Map;
+      expect(started['title'], freeRecordingTitle(DateTime.now(), italian: false));
+      expect(started['route'], {'kind': kind, 'ref': 'x'});
+    });
+  }
 
   testWidgets('zero fixes: cancel or discard without creating an activity', (tester) async {
     final recorder = mockRecorder(

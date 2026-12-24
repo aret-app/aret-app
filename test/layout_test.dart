@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
 import 'package:aret/app/map_with_panel.dart';
+import 'package:aret/app/minimal.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/account/account.dart';
@@ -15,11 +16,13 @@ import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/route/route_view.dart';
+import 'package:aret/features/tracks/tracks.dart';
 import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:aret/features/weather/radar.dart';
 import 'package:aret/features/weather/radar_bar.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
 import 'package:aret/features/weather/time_format.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -156,6 +159,137 @@ void main() {
       scrollable: find.descendant(of: find.byType(TracksScreen), matching: find.byType(Scrollable)),
     );
     expect(find.byType(ActivityCard), findsWidgets);
+    expect(find.byIcon(Icons.delete_outline), findsWidgets, reason: 'on the stopped hikes');
+  });
+
+  atEverySize('activity cards of every kind: one size, one layout', (tester) async {
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const channel = MethodChannel('app.aret/free_recording');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'status':
+          return {'recording': true, 'points': 2, 'id': 'run', 'title': 'Escursione del 24 dic'};
+        case 'points':
+          if ((call.arguments as Map)['id'] == 'zero' || (call.arguments as Map)['from'] != 0) {
+            return <Object>[];
+          }
+          return [
+            {'lat': 44.0, 'lon': 10.0, 'elevation': 1000.0, 'time': 1765353600.0},
+            {'lat': 44.009, 'lon': 10.0, 'elevation': 1100.0, 'time': 1765354200.0},
+          ];
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    LocalRecording phone(String id, String title, {String? kind, bool completed = true}) =>
+        LocalRecording.fromMap({
+          'id': id,
+          'title': title,
+          'started': 1765353600.0,
+          'seconds': 600.0,
+          'points': id == 'zero' ? 0 : 2,
+          'completed': completed,
+          if (kind != null) 'route': {'kind': kind, 'ref': '1'},
+        });
+    TrackSummary account(String id, String title, {String? kind}) => TrackSummary.fromJson({
+      ...summary(id, title, '12-10'),
+      if (kind != null) 'route': {'kind': kind, 'ref': '1'},
+    });
+    // A long name from search, kept by an older recording
+    const long = 'Verso Pania Secca da Parcheggio vicino a Foce del Piglionico';
+    final started = DateTime.utc(2025, 12, 10, 8);
+    final cards = [
+      const ActivityCard.running(id: 'run', title: 'Escursione del 24 dic'),
+      ActivityCard(Activity(id: 'free', started: started, local: phone('free', 'Free hike'))),
+      ActivityCard(
+        Activity(
+          id: 'tour',
+          started: started,
+          local: phone('tour', long, kind: 'tour'),
+        ),
+      ),
+      ActivityCard(
+        Activity(
+          id: 'trail',
+          started: started,
+          local: phone('trail', 'Sentiero 7', kind: 'route', completed: false),
+        ),
+      ),
+      ActivityCard(
+        Activity(
+          id: 'plan',
+          started: started,
+          local: phone('plan', 'Piano', kind: 'plan'),
+          remote: account('plan', 'Piano', kind: 'plan'),
+        ),
+      ),
+      ActivityCard(
+        Activity(
+          id: 'acct',
+          started: started,
+          remote: account('acct', 'Procinto', kind: 'tour'),
+        ),
+      ),
+      ActivityCard(Activity(id: 'acct2', started: started, remote: account('acct2', ''))),
+      ActivityCard(Activity(id: 'zero', started: started, local: phone('zero', 'No points'))),
+    ];
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          sharedPreferencesProvider.overrideWithValue(preferences),
+          freeRecordingSupportedProvider.overrideWithValue(true),
+        ],
+        child: MaterialApp(
+          theme: lightTheme(),
+          darkTheme: darkTheme(),
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Column(children: cards),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Rect within(Finder card, Finder part) {
+      final rect = tester.getRect(find.descendant(of: card, matching: part).first);
+      return rect.shift(-tester.getTopLeft(card));
+    }
+
+    final found = find.byType(ActivityCard);
+    expect(found, findsNWidgets(cards.length));
+    final first = found.at(1);
+    for (var i = 0; i < cards.length; i++) {
+      final card = found.at(i);
+      expect(tester.getSize(card), tester.getSize(first), reason: 'card $i');
+      // The title, the metrics and the delete button in the same places
+      // A title is as wide as its text, on one line
+      final title = within(card, find.byType(Text));
+      expect(
+        (title.topLeft, title.height),
+        (within(first, find.byType(Text)).topLeft, within(first, find.byType(Text)).height),
+        reason: 'card $i',
+      );
+      expect(within(card, find.byType(MetricStrip)), within(first, find.byType(MetricStrip)));
+      if (i > 0) {
+        expect(within(card, find.byType(IconButton)), within(first, find.byType(IconButton)));
+      }
+    }
+    expect(find.descendant(of: found.first, matching: find.byType(IconButton)), findsNothing);
+    // The long name: one line, cut short on a phone
+    final title = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(long), matching: find.byType(RichText)),
+    );
+    expect(title.maxLines, 1);
+    if (tester.view.physicalSize.width < 800) expect(title.didExceedMaxLines, isTrue);
   });
 
   atEverySize('a hike\'s numbers in the panel', (tester) async {

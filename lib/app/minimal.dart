@@ -154,6 +154,7 @@ class MetricStrip extends StatelessWidget {
     this.icons,
     this.center = false,
     this.framed = false,
+    this.uniform = false,
   });
 
   /// Each cell: its value and its label.
@@ -164,6 +165,10 @@ class MetricStrip extends StatelessWidget {
 
   /// Smaller figures and padding (tour rows in a list).
   final bool compact;
+
+  /// Each value and each label on a line of its own, whatever their length, so that strips line
+  /// up from card to card: a value too long for its line shrinks, a label is cut short.
+  final bool uniform;
 
   @override
   Widget build(BuildContext context) {
@@ -204,14 +209,35 @@ class MetricStrip extends StatelessWidget {
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     SizedBox(
-                      width: stacked ? null : double.infinity,
-                      child: Text(
+                      width: stacked && !uniform ? null : double.infinity,
+                      child: switch (Text(
                         value,
                         textAlign: center && !stacked ? TextAlign.center : TextAlign.start,
                         style: compact ? Minimal.label : Minimal.number,
-                      ),
+                        // The same height whichever glyphs (a dash for a missing value)
+                        strutStyle: uniform
+                            ? StrutStyle.fromTextStyle(
+                                compact ? Minimal.label : Minimal.number,
+                                forceStrutHeight: true,
+                              )
+                            : null,
+                      )) {
+                        final text when uniform => FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: center && !stacked
+                              ? Alignment.center
+                              : AlignmentDirectional.centerStart,
+                          child: text,
+                        ),
+                        final text => text,
+                      },
                     ),
-                    Text(label, style: Minimal.note(context, 10)),
+                    Text(
+                      label,
+                      maxLines: uniform ? 1 : null,
+                      overflow: uniform ? TextOverflow.ellipsis : null,
+                      style: Minimal.note(context, 10),
+                    ),
                   ],
                 ),
               ),

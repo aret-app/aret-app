@@ -253,13 +253,13 @@ class _StopRecordingButtonState extends ConsumerState<StopRecordingButton> {
 
 /// In a route's panel: starts recording once the hiker is within [startReachM] of the route's
 /// [lines], anywhere along it, or resumes the route's recording the hiker stopped to finish later;
-/// until then it shows how far the route is. While recording it opens the dashboard.
+/// until then it shows how far the route is. While recording it opens the dashboard. A new hike is
+/// named as a free recording is (route names can be long); what it followed is kept apart.
 class StartRecordingButton extends ConsumerStatefulWidget {
   const StartRecordingButton({
     super.key,
     required this.lines,
     required this.route,
-    required this.title,
     this.loop = false,
     this.plannedM,
     this.minutes,
@@ -270,9 +270,6 @@ class StartRecordingButton extends ConsumerStatefulWidget {
 
   /// Which route this is, kept with the recording.
   final RecordingRoute route;
-
-  /// The route's title, kept with the recording.
-  final String title;
 
   /// Whether the hike ends where it started (a loop or an out-and-back): else at the last point.
   final bool loop;
@@ -297,7 +294,7 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
             ? recorder.start(resume: resume.id)
             : recorder.start(
                 route: widget.route,
-                title: widget.title,
+                title: freeRecordingTitle(DateTime.now(), italian: context.italian),
                 end: lines.isEmpty ? null : (widget.loop ? lines.first.first : lines.last.last),
                 loop: widget.loop,
               ),
