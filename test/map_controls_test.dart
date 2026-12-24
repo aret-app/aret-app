@@ -5,8 +5,10 @@
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
 import 'package:aret/app/config.dart';
+import 'package:aret/app/glass.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/layer_toggles.dart';
+import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -112,11 +114,27 @@ void main() {
           return false;
         }
 
+        /// In a column, the first button starts at [top]: the corner's margin, or under the search.
+        void startsAt(String reason, double top) {
+          // The round glass, whose 1 px border is outside the 44 pt button
+          Rect glass(String b) =>
+              tester.getRect(find.ancestor(of: find.byTooltip(b), matching: find.byType(Glass)));
+          final first = glass(_layers[0]);
+          final second = glass(_layers[1]);
+          if ((first.right - second.right).abs() > 1) return; // a row
+          expect(first.top, closeTo(top, .5), reason: reason);
+          expect(first.right, closeTo(screen.width - 11, .5), reason: reason);
+        }
+
+        const corner = 47 + 10.0;
+        double underSearch() => tester.getRect(find.byType(PlaceSearchField)).bottom + 10;
+
         final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
         final explore = scope.read(exploreProvider.notifier);
         // The bare map and a place: nothing to frame
         await settle();
         expect(find.byTooltip(_fit), findsNothing);
+        startsAt('bare map', underSearch());
         final tours = fixture('tours_answer');
         explore.select(
           PlaceHit.fromJson({
@@ -127,6 +145,7 @@ void main() {
         );
         await settle();
         expect(find.byTooltip(_fit), findsNothing);
+        startsAt('place', underSearch());
         // The place panel at its own height: the column stays clear of it
         final place = tester.getRect(find.byKey(const ValueKey('place-sheet')));
         for (final b in _layers) {
@@ -136,6 +155,7 @@ void main() {
         await tester.runAsync(explore.loadTours);
         await settle();
         expect(find.byTooltip(_fit), findsOneWidget, reason: 'the tours to a place');
+        startsAt('tours', underSearch());
         final first = scope.read(exploreProvider).tours!.value!.tours.first;
         await tester.runAsync(() => explore.openTour(first));
         await settle();
@@ -159,6 +179,11 @@ void main() {
         await settle();
         final folded = row('Mappa folded', top: back, reachable: roomy || scale == 1);
         if (roomy) expect(folded, isFalse, reason: 'back to a column');
+        // The corner right of Escursione is free: level with it
+        startsAt('tour', corner);
+        if (!folded) {
+          expect(tester.getRect(find.byTooltip(_layers[0])).top, tester.getRect(back).top);
+        }
         // Escursione leads back to the list, whose panel has its own back and close
         await tester.tap(find.text('Escursione'));
         await settle();
@@ -169,6 +194,7 @@ void main() {
         await settle();
         expect(find.byTooltip('Chiudi'), findsNothing);
         expect(find.byTooltip(_fit), findsNothing, reason: 'nothing planned yet');
+        startsAt('Pianifica, empty', corner);
         final planner = scope.read(plannerProvider.notifier);
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609))));
@@ -182,6 +208,7 @@ void main() {
         await settle();
         final plannedFolded = row('Pianifica folded', reachable: roomy || scale == 1);
         if (roomy) expect(plannedFolded, isFalse, reason: 'back to a column');
+        startsAt('Pianifica, planned', corner);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 200));
       });

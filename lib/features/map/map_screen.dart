@@ -315,15 +315,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 if (mounted && size != null && size != _topSize) setState(() => _topSize = size);
               });
               final fit = path.isEmpty ? null : () => _layers?.fit(path);
-              // A column under the top unless the panel would cover it: then a row, beside the
-              // back button where it fits (product owner, 2026-12-24)
+              // From the top right corner, beside the back button where it fits, else under the top;
+              // a row where the panel would cover the column (product owner, 2026-12-24)
               final extent = LayerToggles(onFit: fit).extent;
-              final horizontal =
-                  panel != null && bounds.maxHeight < 10 + _topSize.height + 12 + extent + 8;
-              final beside =
-                  horizontal &&
-                  detail != null &&
-                  bounds.maxWidth - 22 >= _topSize.width + 8 + extent;
+              bool besideBack(double width) =>
+                  detail != null && bounds.maxWidth - 22 >= _topSize.width + 8 + width;
+              final below = besideBack(44) ? 0 : _topSize.height + 10;
+              final horizontal = panel != null && bounds.maxHeight < 10 + below + extent + 8;
+              final beside = besideBack(horizontal ? extent : 44);
               final toggles = LayerToggles(onFit: fit, horizontal: horizontal);
               return SingleChildScrollView(
                 hitTestBehavior: HitTestBehavior.deferToChild,
@@ -334,6 +333,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                     if (detail != null)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Flexible(
                             child: Glass(
@@ -375,7 +375,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                         ),
                       ),
                     if (!_editing) ...[
-                      if (!beside) ...[const SizedBox(height: 12), toggles],
+                      if (!beside) ...[const SizedBox(height: 10), toggles],
                       CompassButton(
                         bearing: _bearing,
                         onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
