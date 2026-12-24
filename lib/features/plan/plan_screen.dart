@@ -191,7 +191,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           },
         ),
         // The layers on the map's right edge, as on the map section: a row when the panel would
-        // cover their column
+        // cover their column, one menu button when the row has no room either
         overlay: SafeArea(
           child: LayoutBuilder(
             builder: (context, bounds) => Align(
@@ -204,7 +204,14 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                   children: [
                     LayerToggles(
                       onFit: fit,
-                      horizontal: bounds.maxHeight < 10 + LayerToggles(onFit: fit).extent + 8,
+                      layout: switch (LayerToggles(onFit: fit).extent) {
+                        final extent when bounds.maxHeight >= 10 + extent + 8 =>
+                          TogglesLayout.column,
+                        final extent
+                            when bounds.maxWidth - 22 >= extent && bounds.maxHeight >= 10 + 44 =>
+                          TogglesLayout.row,
+                        _ => TogglesLayout.collapsed,
+                      },
                     ),
                     CompassButton(
                       bearing: _bearing,

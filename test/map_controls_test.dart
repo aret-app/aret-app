@@ -8,13 +8,17 @@ import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
 import 'package:aret/app/config.dart';
 import 'package:aret/app/glass.dart';
+import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/layer_toggles.dart';
+import 'package:aret/features/map/map_layers.dart';
 import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/route/route_view.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
@@ -27,6 +31,7 @@ import 'support/fake_kratos.dart';
 
 const _layers = ['Rilievo', 'Percorsi', 'Radar meteo'];
 const _fit = 'Centra sul percorso';
+const _menu = 'Livelli e vista';
 
 /// Records the camera moves [RouteLayers] asks for, animated or not, as JSON.
 class RecordingCamera implements MapLibreMapController {
@@ -95,7 +100,7 @@ Future<void> mapReady(WidgetTester tester, RecordingCamera camera) async {
 }
 
 void main() {
-  for (final screen in [const Size(390, 844), const Size(320, 568)]) {
+  for (final screen in [const Size(390, 844), const Size(360, 640), const Size(320, 568)]) {
     for (final scale in [1.0, 2.0]) {
       testWidgets('no X; the buttons make way for the panel at $screen, text x$scale', (
         tester,
@@ -131,6 +136,21 @@ void main() {
           await tester.pump(const Duration(milliseconds: 500));
         }
 
+        // Mappa with a tour, raised and folded, then Pianifica raised and folded
+        final (column, row, collapsed) = (
+          TogglesLayout.column,
+          TogglesLayout.row,
+          TogglesLayout.collapsed,
+        );
+        final expected = {
+          (390, 1.0): [row, column, row, column],
+          (390, 2.0): [row, column, row, column],
+          (360, 1.0): [collapsed, column, row, column],
+          (360, 2.0): [collapsed, row, collapsed, row],
+          (320, 1.0): [collapsed, row, row, row],
+          (320, 2.0): [collapsed, collapsed, collapsed, row],
+        }[(screen.width.round(), scale)]!;
+
         final sheetFinder = find.descendant(
           of: find.byType(DraggableScrollableSheet),
           matching: find.byType(Material),
@@ -140,11 +160,11 @@ void main() {
             .controller!;
 
         /// The buttons, clear of the status bar, [top] (on Mappa) and the panel, and [reachable]
-        /// there; whether they form a row.
-        bool row(String reason, {Finder? top, bool reachable = true}) {
-          final buttons = [
-            for (final b in [..._layers, _fit]) tester.getRect(find.byTooltip(b)),
-          ];
+        /// there; whether they form a column, a row or a single menu button.
+        TogglesLayout layoutOf(String reason, {Finder? top, bool reachable = true}) {
+          final collapsed = find.byTooltip(_menu).evaluate().isNotEmpty;
+          final names = collapsed ? [_menu] : [..._layers, _fit];
+          final buttons = [for (final b in names) tester.getRect(find.byTooltip(b))];
           final above = top == null ? Rect.zero : tester.getRect(top);
           final panel = tester.getRect(sheetFinder.first);
           for (final (i, b) in buttons.indexed) {
@@ -157,29 +177,78 @@ void main() {
             if (reachable) expect(b.bottom, lessThanOrEqualTo(panel.top - 56), reason: why);
             if (i > 0) expect(b.overlaps(buttons[i - 1]), isFalse, reason: why);
           }
-          for (final b in [..._layers, _fit]) {
+          for (final b in names) {
             if (!reachable) break;
             expect(find.byTooltip(b).hitTestable(), findsOneWidget, reason: '$reason, $b');
           }
-          if (buttons.every((b) => (b.top - buttons.first.top).abs() < 1)) return true;
+          if (collapsed) {
+            for (final b in [..._layers, _fit]) {
+              expect(find.byTooltip(b), findsNothing, reason: '$reason: only the menu');
+            }
+            return TogglesLayout.collapsed;
+          }
+          if (buttons.every((b) => (b.top - buttons.first.top).abs() < 1)) return TogglesLayout.row;
           expect(
             buttons.every((b) => (b.right - buttons.first.right).abs() < 1),
             isTrue,
             reason: '$reason: a column or a row',
           );
-          return false;
+          return TogglesLayout.column;
         }
 
-        /// In a column, the first button starts at [top]: the corner's margin, or under the search.
+        /// In a column or collapsed, the first button starts at [top]: the corner's margin, or
+        /// under the search.
         void startsAt(String reason, double top) {
           // The round glass, whose 1 px border is outside the 44 pt button
           Rect glass(String b) =>
               tester.getRect(find.ancestor(of: find.byTooltip(b), matching: find.byType(Glass)));
-          final first = glass(_layers[0]);
-          final second = glass(_layers[1]);
-          if ((first.right - second.right).abs() > 1) return; // a row
+          final collapsed = find.byTooltip(_menu).evaluate().isNotEmpty;
+          final first = glass(collapsed ? _menu : _layers[0]);
+          if (!collapsed && (first.right - glass(_layers[1]).right).abs() > 1) return; // a row
           expect(first.top, closeTo(top, .5), reason: reason);
           expect(first.right, closeTo(screen.width - 11, .5), reason: reason);
+        }
+
+        /// The open menu: inside the screen's safe area, its items reachable by scrolling.
+        Future<void> menuFits(String reason) async {
+          await tester.ensureVisible(find.byTooltip(_menu));
+          await tester.pump();
+          await tester.tap(find.byTooltip(_menu));
+          await settle();
+          final menu = tester.getRect(
+            find.ancestor(of: find.text(_layers[0]), matching: find.byType(SingleChildScrollView)),
+          );
+          expect(menu.top, greaterThanOrEqualTo(47), reason: reason);
+          expect(menu.bottom, lessThanOrEqualTo(screen.height - 34), reason: reason);
+          expect(menu.left, greaterThanOrEqualTo(0), reason: reason);
+          expect(menu.right, lessThanOrEqualTo(screen.width), reason: reason);
+          for (final item in [..._layers, _fit]) {
+            await tester.ensureVisible(find.text(item));
+            await tester.pump();
+            expect(find.text(item).hitTestable(), findsOneWidget, reason: '$reason, $item');
+          }
+          // A tap outside closes it, nothing else happens
+          await tester.tapAt(const Offset(20, 300));
+          await settle();
+          expect(find.text(_fit), findsNothing, reason: reason);
+        }
+
+        /// Whether the buttons, or the menu's items, include the fit; Escape closes the menu.
+        Future<bool> offersFit() async {
+          if (find.byTooltip(_menu).evaluate().isEmpty) {
+            return find.byTooltip(_fit).evaluate().isNotEmpty;
+          }
+          // Out of reach (see below): what the menu would list
+          if (find.byTooltip(_menu).hitTestable().evaluate().isEmpty) {
+            return tester.widget<LayerToggles>(find.byType(LayerToggles)).onFit != null;
+          }
+          await tester.tap(find.byTooltip(_menu));
+          await settle();
+          final offered = find.text(_fit).evaluate().isNotEmpty;
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+          await settle();
+          expect(find.text(_layers[0]), findsNothing, reason: 'Escape closes the menu');
+          return offered;
         }
 
         const corner = 47 + 10.0;
@@ -205,13 +274,13 @@ void main() {
         startsAt('place', underSearch());
         // The place panel at its own height: the column stays clear of it
         final place = tester.getRect(find.byKey(const ValueKey('place-sheet')));
-        for (final b in _layers) {
+        for (final b in find.byTooltip(_menu).evaluate().isEmpty ? _layers : [_menu]) {
           expect(tester.getRect(find.byTooltip(b)).bottom, lessThanOrEqualTo(place.top), reason: b);
         }
 
         await tester.runAsync(explore.loadTours);
         await settle();
-        expect(find.byTooltip(_fit), findsOneWidget, reason: 'the tours to a place');
+        expect(await offersFit(), isTrue, reason: 'the tours to a place');
         startsAt('tours', underSearch());
         final first = scope.read(exploreProvider).tours!.value!.tours.first;
         await tester.runAsync(() => explore.openTour(first));
@@ -227,19 +296,27 @@ void main() {
         sheet().jumpTo(1);
         await settle();
         expect(sheet().size, lessThanOrEqualTo(.60 + 1e-9));
-        expect(row('Mappa raised', top: back, reachable: roomy), isTrue);
+        // With text x2 a small phone keeps 41 pt (360 × 640) or 10 (320 × 568) of map above the
+        // credits: the menu button, beside Escursione, is cut short or scrolls into view
+        final tiny = screen.width < 350 && scale > 1;
+        final raised = layoutOf('Mappa raised', top: back, reachable: roomy || scale == 1);
+        expect(raised, expected[0], reason: 'Mappa raised');
         // Beside Escursione, where the X was, when both fit on the line
         final line = tester.getRect(back);
-        final fit = tester.getRect(find.byTooltip(_fit));
-        if (fit.top < line.bottom) expect(fit.right, closeTo(screen.width - 11, 1));
+        final last = tester.getRect(
+          find.byTooltip(raised == TogglesLayout.collapsed ? _menu : _fit),
+        );
+        if (last.top < line.bottom) expect(last.right, closeTo(screen.width - 11, 1));
+        if (raised == TogglesLayout.collapsed && !tiny) await menuFits('Mappa raised');
         sheet().jumpTo(0);
         await settle();
-        final folded = row('Mappa folded', top: back, reachable: roomy || scale == 1);
-        if (roomy) expect(folded, isFalse, reason: 'back to a column');
+        final folded = layoutOf('Mappa folded', top: back, reachable: roomy || scale == 1);
+        expect(folded, expected[1], reason: 'Mappa folded');
         // The corner right of Escursione is free: level with it
         startsAt('tour', corner);
-        if (!folded) {
-          expect(tester.getRect(find.byTooltip(_layers[0])).top, tester.getRect(back).top);
+        if (folded != TogglesLayout.row) {
+          final first = folded == TogglesLayout.collapsed ? _menu : _layers[0];
+          expect(tester.getRect(find.byTooltip(first)).top, tester.getRect(back).top);
         }
         // Escursione leads back to the list, whose panel has its own back and close
         await tester.tap(find.text('Escursione'));
@@ -257,15 +334,23 @@ void main() {
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609))));
         await settle();
-        expect(find.byTooltip(_fit), findsOneWidget, reason: 'a planned route');
+        expect(await offersFit(), isTrue, reason: 'a planned route');
         sheet().jumpTo(1);
         await settle();
         expect(sheet().size, lessThanOrEqualTo(.60 + 1e-9));
-        expect(row('Pianifica raised', reachable: roomy || scale == 1), isTrue);
+        // Under Pianifica's Inizia less than a button's height may be left: nothing fits there
+        final planRaised = layoutOf('Pianifica raised', reachable: roomy || scale == 1);
+        expect(planRaised, expected[2], reason: 'Pianifica raised');
+        if (planRaised == TogglesLayout.collapsed && (roomy || scale == 1)) {
+          await menuFits('Pianifica raised');
+        }
         sheet().jumpTo(0);
         await settle();
-        final plannedFolded = row('Pianifica folded', reachable: roomy || scale == 1);
-        if (roomy) expect(plannedFolded, isFalse, reason: 'back to a column');
+        expect(
+          layoutOf('Pianifica folded', reachable: roomy || scale == 1),
+          expected[3],
+          reason: 'Pianifica folded',
+        );
         startsAt('Pianifica, planned', corner);
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(milliseconds: 200));
@@ -482,4 +567,269 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 200));
   });
+
+  const platforms = TargetPlatformVariant({TargetPlatform.iOS, TargetPlatform.android});
+
+  /// The collapsed buttons in the top right corner, in English, with [onFit] and [radar].
+  Future<ProviderContainer> pumpMenu(
+    WidgetTester tester, {
+    VoidCallback? onFit,
+    bool radar = true,
+  }) async {
+    // Turning the radar on loads its frames: unavailable here
+    final api = FakeApi({
+      '/api/weather/v1/radar': (_) => (status: 503, body: {'title': 'Unavailable', 'status': 503}),
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [dioProvider.overrideWithValue(api.dio())],
+        child: MaterialApp(
+          home: Scaffold(
+            body: SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: Padding(
+                  padding: const EdgeInsets.all(11),
+                  child: LayerToggles(layout: TogglesLayout.collapsed, radar: radar, onFit: onFit),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    // Glass learns the transparency setting after its first frame
+    await tester.pump();
+    return ProviderScope.containerOf(tester.element(find.byType(LayerToggles)));
+  }
+
+  testWidgets('collapsed, one button: its label, size and a dot while a layer is on', (
+    tester,
+  ) async {
+    final scope = await pumpMenu(tester, onFit: () {});
+    final button = find.byTooltip('Layers and view');
+    expect(tester.getSize(button), const Size.square(44));
+    expect(find.byIcon(Icons.layers_outlined), findsOneWidget);
+    for (final b in ['Relief', 'Routes', 'Weather radar', 'Fit the route']) {
+      expect(find.byTooltip(b), findsNothing, reason: 'folded into the menu: $b');
+    }
+    // Relief and routes are on at first: the dot, and its count for screen readers
+    bool dot() => tester.widget<Badge>(find.byType(Badge)).isLabelVisible;
+    expect(dot(), isTrue);
+    expect(
+      tester.getSemantics(button),
+      isSemantics(isButton: true, tooltip: 'Layers and view', value: '2 on'),
+    );
+    scope.read(mapLayersProvider.notifier)
+      ..setRelief(false)
+      ..setRoutes(false);
+    await tester.pump();
+    expect(dot(), isFalse, reason: 'no layer on');
+    expect(tester.getSemantics(button), isNot(isSemantics(value: '2 on')));
+    scope.read(mapLayersProvider.notifier).setRoutes(true);
+    await tester.pump();
+    expect(dot(), isTrue);
+    expect(tester.getSemantics(button), isSemantics(value: '1 on'));
+  }, variant: platforms);
+
+  testWidgets('the menu: each item switches its layer or fits, then closes', (tester) async {
+    var fits = 0;
+    final scope = await pumpMenu(tester, onFit: () => fits++);
+    MapLayers layers() => scope.read(mapLayersProvider);
+    Future<void> choose(String item) async {
+      await tester.tap(find.byTooltip('Layers and view'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(item));
+      await tester.pumpAndSettle();
+      expect(find.text(item), findsNothing, reason: 'closed after $item');
+    }
+
+    await tester.tap(find.byTooltip('Layers and view'));
+    await tester.pumpAndSettle();
+    // Anchored under the button, inside the screen
+    final menu = tester.getRect(
+      find.ancestor(of: find.text('Relief'), matching: find.byType(SingleChildScrollView)),
+    );
+    expect(menu.top, greaterThanOrEqualTo(tester.getRect(find.byTooltip('Layers and view')).top));
+    expect(menu.right, lessThanOrEqualTo(tester.view.physicalSize.width));
+    // On: filled icon and selected; off: outlined
+    expect(find.byIcon(Icons.terrain), findsOneWidget);
+    expect(find.byIcon(Icons.route), findsOneWidget);
+    expect(find.byIcon(Icons.radar_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.crop_free), findsOneWidget);
+    expect(
+      tester.getSemantics(find.text('Relief')),
+      isSemantics(isButton: true, isSelected: true, label: 'Relief'),
+    );
+    expect(
+      tester.getSemantics(find.text('Weather radar')),
+      isSemantics(isButton: true, isSelected: false, label: 'Weather radar'),
+    );
+    expect(
+      tester.getSemantics(find.text('Fit the route')),
+      isSemantics(isButton: true, label: 'Fit the route'),
+    );
+    // The keyboard's focus moved into the menu
+    expect(
+      ModalRoute.of(FocusManager.instance.primaryFocus!.context!),
+      ModalRoute.of(tester.element(find.text('Relief'))),
+    );
+    await tester.tapAt(const Offset(20, 500));
+    await tester.pumpAndSettle();
+
+    await choose('Relief');
+    expect(layers().relief, isFalse);
+    await tester.tap(find.byTooltip('Layers and view'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.terrain_outlined), findsOneWidget, reason: 'off: outlined');
+    expect(
+      tester.getSemantics(find.text('Relief')),
+      isSemantics(isSelected: false, label: 'Relief'),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Relief'), findsNothing, reason: 'Escape closes it');
+    await choose('Routes');
+    expect(layers().routes, isFalse);
+    await choose('Weather radar');
+    expect(layers().radar, isTrue);
+    await choose('Weather radar');
+    expect(layers().radar, isFalse);
+    await choose('Fit the route');
+    expect(fits, 1);
+    expect((layers().relief, layers().routes), (false, false), reason: 'the fit switches nothing');
+  }, variant: platforms);
+
+  testWidgets('the menu without a path or a radar lists only what the buttons would', (
+    tester,
+  ) async {
+    await pumpMenu(tester, radar: false);
+    await tester.tap(find.byTooltip('Layers and view'));
+    await tester.pumpAndSettle();
+    expect(find.text('Relief'), findsOneWidget);
+    expect(find.text('Routes'), findsOneWidget);
+    expect(find.text('Weather radar'), findsNothing);
+    expect(find.text('Fit the route'), findsNothing);
+  }, variant: platforms);
+
+  testWidgets('on a small phone the system back and a tap outside close the menu, not the tour', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    // iOS's Reduce Transparency, off
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('aret/reduceTransparency'),
+      MockStreamHandler.inline(onListen: (_, events) => events.success(false)),
+    );
+    final kratos = FakeKratos();
+    kratos.api.routes.addAll({
+      '/api/places/v1/tours': (_) => (status: 200, body: fixture('tours_answer')),
+      '/api/places/v1/tours/detail': (_) => (status: 200, body: fixture('tour_detail_answer')),
+      '/api/weather/v1/route': (_) => (status: 200, body: fixture('route_rain_answer')),
+    });
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      kratos: kratos,
+      canRecord: true,
+      saved: {'ui.language': 'it'},
+    );
+    // A small phone: Android's status bar and gesture bar over edge-to-edge content
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+    Future<void> settle() async {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+      await tester.pumpAndSettle();
+    }
+
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)));
+    final explore = scope.read(exploreProvider.notifier);
+    final tours = fixture('tours_answer');
+    explore.select(
+      PlaceHit.fromJson({...tours['place']! as Map<String, Object?>, 'type': 'peak', 'score': 1}),
+    );
+    await tester.runAsync(explore.loadTours);
+    await tester.runAsync(
+      () => explore.openTour(scope.read(exploreProvider).tours!.value!.tours.first),
+    );
+    await settle();
+    final camera = RecordingCamera();
+    await mapReady(tester, camera);
+    tester
+        .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
+        .controller!
+        .jumpTo(1);
+    await settle();
+    final menu = find.byTooltip(_menu).hitTestable();
+    expect(menu, findsOneWidget);
+
+    Future<void> open() async {
+      await tester.tap(menu);
+      await settle();
+      expect(find.text(_fit), findsOneWidget);
+      // Inside the safe area, above the system bars
+      final items = tester.getRect(
+        find.ancestor(of: find.text(_layers[0]), matching: find.byType(SingleChildScrollView)),
+      );
+      expect(items.top, greaterThanOrEqualTo(24));
+      expect(items.bottom, lessThanOrEqualTo(568 - 16));
+    }
+
+    bool tourOpen() => scope.read(exploreProvider).tour != null;
+    // The system back (Android's button or gesture) closes the menu and stays on the tour
+    await open();
+    expect(await tester.binding.handlePopRoute(), isTrue);
+    await settle();
+    expect(find.text(_fit), findsNothing);
+    expect(tourOpen(), isTrue);
+    expect(find.text('Escursione'), findsOneWidget);
+    // Android's predictive back gesture (if the app opts in to it) does the same
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await open();
+      Future<void> gesture(String method, [Object? arguments]) =>
+          tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+            SystemChannels.backGesture.name,
+            SystemChannels.backGesture.codec.encodeMethodCall(MethodCall(method, arguments)),
+            (_) {},
+          );
+      for (final progress in [0.0, .5]) {
+        await gesture(progress == 0 ? 'startBackGesture' : 'updateBackGestureProgress', {
+          'touchOffset': [2.0, 300.0],
+          'progress': progress,
+          'swipeEdge': 0,
+        });
+        await tester.pump();
+      }
+      await gesture('commitBackGesture');
+      await settle();
+      expect(find.text(_fit), findsNothing, reason: 'the back gesture closes the menu');
+      expect(tourOpen(), isTrue);
+    }
+    // A tap outside, on the map, closes it too and selects nothing
+    await open();
+    await tester.tapAt(const Offset(60, 130));
+    await settle();
+    expect(find.text(_fit), findsNothing);
+    expect(tourOpen(), isTrue);
+    // Centra closes the menu and frames the path, as its button does
+    await open();
+    camera.moves.clear();
+    await tester.tap(find.text(_fit));
+    await settle();
+    expect(find.text(_fit), findsNothing);
+    expect(fitOf(camera.moves.single).padding, hasLength(4));
+    // A second back, with the menu closed, leaves the tour for its list as before
+    await tester.binding.handlePopRoute();
+    await settle();
+    expect(tourOpen(), isFalse);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 200));
+  }, variant: platforms);
 }

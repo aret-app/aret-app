@@ -321,14 +321,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 _ => null,
               };
               // From the top right corner, beside the back button where it fits, else under the top;
-              // a row where the panel would cover the column (product owner, 2026-12-24)
+              // a row where the panel would cover the column, one menu button where the row has no
+              // room either, beside the back button or under the top (product owner, 2026-12-24)
               final extent = LayerToggles(onFit: fit).extent;
               bool besideBack(double width) =>
                   detail != null && bounds.maxWidth - 22 >= _topSize.width + 8 + width;
-              final below = besideBack(44) ? 0 : _topSize.height + 10;
-              final horizontal = panel != null && bounds.maxHeight < 10 + below + extent + 8;
-              final beside = besideBack(horizontal ? extent : 44);
-              final toggles = LayerToggles(onFit: fit, horizontal: horizontal);
+              // Under its top margin, and under the top unless beside the back button
+              bool fits(double height, {required bool beside}) =>
+                  bounds.maxHeight >= 10 + (beside ? 0 : _topSize.height + 10) + height;
+              final layout = panel == null || fits(extent + 8, beside: besideBack(44))
+                  ? TogglesLayout.column
+                  : besideBack(extent) ||
+                        (bounds.maxWidth - 22 >= extent && fits(44, beside: false))
+                  ? TogglesLayout.row
+                  : TogglesLayout.collapsed;
+              // The menu button stays beside the back button, which shortens its label if it must
+              // (a small phone, large text): under it there is no room either
+              final beside = layout == TogglesLayout.collapsed
+                  ? detail != null
+                  : besideBack(layout == TogglesLayout.row ? extent : 44);
+              final toggles = LayerToggles(onFit: fit, layout: layout);
               return SingleChildScrollView(
                 hitTestBehavior: HitTestBehavior.deferToChild,
                 padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
@@ -353,6 +365,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                 label: Text(
                                   context.words('Hike', 'Escursione'),
                                   style: Minimal.label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ),
