@@ -46,6 +46,10 @@ class _Camera implements MapLibreMapController {
   @override
   Future<bool?> moveCamera(CameraUpdate update) => animateCamera(update);
 
+  /// North up and flat: no turn before a fit.
+  @override
+  CameraPosition? get cameraPosition => null;
+
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
 }

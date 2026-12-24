@@ -49,8 +49,10 @@ void main() {
             .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
             .controller!;
         expect(sheet.size, closeTo(.56, .01));
-        sheet.jumpTo(.92);
+        // Raised as far as it goes: 40 % of the map still shows above it
+        sheet.jumpTo(1);
         await t.pumpAndSettle();
+        expect(sheet.size, closeTo(.60, .001));
         await t.ensureVisible(chart);
         await t.pumpAndSettle();
         final rect = t.getRect(chart);

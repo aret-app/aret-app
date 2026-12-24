@@ -1,4 +1,4 @@
-/// The map's layer switches: relief, pre-built routes, rain radar.
+/// The map's layer switches (relief, pre-built routes, rain radar) and its recentring button.
 library;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,14 +10,24 @@ import 'map_layers.dart';
 
 /// Round glass buttons in a column at the map's top right, one per layer: Rilievo, Percorsi and,
 /// with [radar], Radar meteo (product owner, 2026-12-20). Active layers use a tinted surface.
+/// With [onFit], a fourth button frames the whole path again (product owner, 2026-12-24).
 class LayerToggles extends ConsumerWidget {
-  const LayerToggles({super.key, this.radar = true, this.horizontal = false});
+  const LayerToggles({super.key, this.radar = true, this.horizontal = false, this.onFit});
 
   /// Whether to offer the rain radar (not over past hikes).
   final bool radar;
 
   /// Use a single row when the sheet leaves little vertical space.
   final bool horizontal;
+
+  /// Fits the camera to the path on the map; no button without one.
+  final VoidCallback? onFit;
+
+  /// The buttons' length along their column or row: 44 each, 8 between.
+  double get extent {
+    final buttons = 2 + (radar ? 1 : 0) + (onFit == null ? 0 : 1);
+    return buttons * 44 + (buttons - 1) * 8;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -46,6 +56,20 @@ class LayerToggles extends ConsumerWidget {
             symbol: Icons.radar_outlined,
             label: context.words('Weather radar', 'Radar meteo'),
             onChanged: switches.setRadar,
+          ),
+        if (onFit case final fit?)
+          Glass(
+            radius: 22,
+            child: IconButton(
+              tooltip: context.words('Fit the route', 'Centra sul percorso'),
+              style: IconButton.styleFrom(
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                fixedSize: const Size.square(44),
+                foregroundColor: Theme.of(context).colorScheme.onSurface,
+              ),
+              icon: const Icon(Icons.crop_free, size: 20),
+              onPressed: fit,
+            ),
           ),
       ],
     );

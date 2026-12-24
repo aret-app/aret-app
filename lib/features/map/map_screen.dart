@@ -60,12 +60,18 @@ class MapScreen extends ConsumerStatefulWidget {
 }
 
 class _MapScreenState extends ConsumerState<MapScreen> {
+  /// Set once the map's style has loaded; until then there is no fit button to tap in vain.
   RouteLayers? _layers;
 
   /// The search field has focus: the panel and the map controls make way for its results.
   bool _editing = false;
 
   final _bearing = ValueNotifier<double>(0);
+
+  /// The search field or the back button at the top, measured after layout: what is left for the
+  /// layer buttons.
+  final _top = GlobalKey();
+  Size _topSize = const Size(0, 48);
 
   @override
   void dispose() {
@@ -74,6 +80,21 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   }
 
   LatLng _at(List<num> position) => LatLng(position[1].toDouble(), position[0].toDouble());
+
+  /// The path on the map, to frame: the open tour, the tours to a place or a pre-built route.
+  List<LatLng> _path(ExploreState state) => [
+    if (state.tour?.value?.tour case final tour?)
+      ...RouteView.fromTour(tour).lines.expand((line) => line)
+    else if (state.tours?.value?.tours case final tours?)
+      for (final t in tours)
+        for (final line in t.geometry.coordinates)
+          for (final c in line) _at(c)
+    else if (state.route case final route?)
+      for (final line
+          in ref.read(routeDetailProvider(route.osmId)).value?.route.geometry.coordinates ??
+              const <List<List<num>>>[])
+        for (final c in line) _at(c),
+  ];
 
   /// Draws what the state shows: tours in their colours, or one tour with its places.
   Future<void> _draw(ExploreState state) async {
@@ -102,7 +123,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       final route = RouteView.fromTour(tour);
       await layers.showLines([(lines: route.lines, color: routeColor)]);
       await layers.showPlaces([for (final p in route.placesPassed) _at(p.position)]);
-      await layers.fit(route.lines.expand((line) => line));
+      await layers.fit(_path(state));
     } else if (tours != null) {
       await layers.showLines([
         for (final (i, t) in tours.indexed)
@@ -114,11 +135,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           ),
       ]);
       await layers.showPlaces([]);
-      await layers.fit([
-        for (final t in tours)
-          for (final line in t.geometry.coordinates)
-            for (final c in line) _at(c),
-      ]);
+      await layers.fit(_path(state));
     } else {
       await layers.showLines([]);
       await layers.showPlaces([]);
@@ -185,6 +202,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final explore = ref.read(exploreProvider.notifier);
     final detail = state.tour;
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
+    // A pre-built route's line comes with its detail
+    if (state.route case final route?) ref.watch(routeDetailProvider(route.osmId));
+    final path = _path(state);
     final panel = _editing
         ? null
         : switch (state) {
@@ -259,7 +279,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             _ => null,
           },
           onReady: (layers) async {
-            _layers = layers;
+            if (!mounted) return;
+            setState(() => _layers = layers);
             // Tapping a tour's line in the list opens it, as tapping its row does
             layers.onRouteTapped = (index) {
               final state = ref.read(exploreProvider);
@@ -290,71 +311,85 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         // The search bar centred at the top; under it, on the map's right edge, the layers
         overlay: SafeArea(
           child: LayoutBuilder(
-            builder: (context, bounds) => SingleChildScrollView(
-              hitTestBehavior: HitTestBehavior.deferToChild,
-              padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  if (detail != null)
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Glass(
-                            child: TextButton.icon(
-                              style: TextButton.styleFrom(
-                                minimumSize: const Size(48, 48),
-                                foregroundColor: Theme.of(context).colorScheme.onSurface,
-                              ),
-                              onPressed: explore.closeTour,
-                              icon: const Icon(Icons.arrow_back, size: 18),
-                              label: Text(
-                                context.words('Hike', 'Escursione'),
-                                style: Minimal.label,
+            builder: (context, bounds) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final size = _top.currentContext?.size;
+                if (mounted && size != null && size != _topSize) setState(() => _topSize = size);
+              });
+              final fit = switch (_layers) {
+                final layers? when path.isNotEmpty => () => layers.fit(path),
+                _ => null,
+              };
+              // From the top right corner, beside the back button where it fits, else under the top;
+              // a row where the panel would cover the column (product owner, 2026-12-24)
+              final extent = LayerToggles(onFit: fit).extent;
+              bool besideBack(double width) =>
+                  detail != null && bounds.maxWidth - 22 >= _topSize.width + 8 + width;
+              final below = besideBack(44) ? 0 : _topSize.height + 10;
+              final horizontal = panel != null && bounds.maxHeight < 10 + below + extent + 8;
+              final beside = besideBack(horizontal ? extent : 44);
+              final toggles = LayerToggles(onFit: fit, horizontal: horizontal);
+              return SingleChildScrollView(
+                hitTestBehavior: HitTestBehavior.deferToChild,
+                padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    if (detail != null)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: Glass(
+                              key: _top,
+                              child: TextButton.icon(
+                                style: TextButton.styleFrom(
+                                  minimumSize: const Size(48, 48),
+                                  foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                ),
+                                onPressed: explore.closeTour,
+                                icon: const Icon(Icons.arrow_back, size: 18),
+                                label: Text(
+                                  context.words('Hike', 'Escursione'),
+                                  style: Minimal.label,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Glass(
-                          child: IconButton(
-                            tooltip: context.words('Close', 'Chiudi'),
-                            onPressed: explore.clear,
-                            icon: const Icon(Icons.close),
+                          if (beside) ...[const SizedBox(width: 8), toggles],
+                        ],
+                      )
+                    else
+                      Center(
+                        child: ConstrainedBox(
+                          key: _top,
+                          constraints: const BoxConstraints(maxWidth: 560),
+                          child: PlaceSearchField(
+                            // Typing keeps the place or tour open: only choosing a result replaces it
+                            onEditing: (active) {
+                              if (mounted) setState(() => _editing = active);
+                            },
+                            floating: true,
+                            near: () => _layers?.map.cameraPosition?.target,
+                            // The overlay's padding off: the results scroll under the field
+                            maxHeight: bounds.maxHeight - 18,
+                            hint: context.words('Search for a destination', 'Cerca una meta'),
+                            onSelected: explore.select,
                           ),
                         ),
-                      ],
-                    )
-                  else
-                    Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: PlaceSearchField(
-                          // Typing keeps the place or tour open: only choosing a result replaces it
-                          onEditing: (active) {
-                            if (mounted) setState(() => _editing = active);
-                          },
-                          floating: true,
-                          near: () => _layers?.map.cameraPosition?.target,
-                          // The overlay's padding off: the results scroll under the field
-                          maxHeight: bounds.maxHeight - 18,
-                          hint: context.words('Search for a destination', 'Cerca una meta'),
-                          onSelected: explore.select,
-                        ),
                       ),
-                    ),
-                  if (!_editing) ...[
-                    const SizedBox(height: 12),
-                    LayerToggles(horizontal: detail != null && bounds.maxHeight < 232),
-                    CompassButton(
-                      bearing: _bearing,
-                      onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                    ),
+                    if (!_editing) ...[
+                      if (!beside) ...[const SizedBox(height: 10), toggles],
+                      CompassButton(
+                        bearing: _bearing,
+                        onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                      ),
+                    ],
                   ],
-                ],
-              ),
-            ),
+                ),
+              );
+            },
           ),
         ),
         panel: panel,

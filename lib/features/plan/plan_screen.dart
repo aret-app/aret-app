@@ -68,6 +68,7 @@ class PlanScreen extends ConsumerStatefulWidget {
 }
 
 class _PlanScreenState extends ConsumerState<PlanScreen> {
+  /// Set once the map's style has loaded; until then there is no fit button to tap in vain.
   RouteLayers? _layers;
   final _bearing = ValueNotifier<double>(0);
 
@@ -133,6 +134,17 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     final planTitle = planned.displayTitle(italian: context.italian);
     final planner = ref.read(plannerProvider.notifier);
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
+    // What the fourth button frames: the planned route, or the points picked so far
+    final path = route != null
+        ? RouteView.fromPlan(route, title: planTitle).lines.expand((line) => line).toList()
+        : [
+            if (planned.points.length > 1)
+              for (final p in planned.points) p.position,
+          ];
+    final fit = switch (_layers) {
+      final layers? when path.isNotEmpty => () => layers.fit(path),
+      _ => null,
+    };
     return PopScope(
       // Back first ends picking on the map
       canPop: !radar && !_picking,
@@ -170,28 +182,36 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             null => null,
           },
           onReady: (layers) {
-            _layers = layers;
+            if (!mounted) return;
+            setState(() => _layers = layers);
             _draw(ref.read(plannerProvider));
           },
           onTap: (_, at) {
             if (!radar && _picking) _add(PlanPoint.picked(at));
           },
         ),
-        // The layers on the map's right edge, as on the map section
+        // The layers on the map's right edge, as on the map section: a row when the panel would
+        // cover their column
         overlay: SafeArea(
-          child: Align(
-            alignment: Alignment.topRight,
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const LayerToggles(),
-                  CompassButton(
-                    bearing: _bearing,
-                    onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
-                  ),
-                ],
+          child: LayoutBuilder(
+            builder: (context, bounds) => Align(
+              alignment: Alignment.topRight,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    LayerToggles(
+                      onFit: fit,
+                      horizontal: bounds.maxHeight < 10 + LayerToggles(onFit: fit).extent + 8,
+                    ),
+                    CompassButton(
+                      bearing: _bearing,
+                      onNorthUp: () => _layers?.map.animateCamera(CameraUpdate.bearingTo(0)),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
