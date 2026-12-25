@@ -16,7 +16,7 @@ final _opaque = StreamProvider<bool>((ref) {
   return const EventChannel('aret/reduceTransparency').receiveBroadcastStream().cast<bool>();
 });
 
-/// A rounded, blurred translucent surface over the map with a soft shadow; opaque when the system
+/// A rounded, blurred translucent surface over the map; opaque when the system
 /// asks for less transparency or more contrast.
 class Glass extends ConsumerWidget {
   const Glass({super.key, required this.child, this.radius = 24});
@@ -37,27 +37,19 @@ class Glass extends ConsumerWidget {
         color: opaque
             ? theme.colorScheme.surface
             : theme.extension<GlassTint>()?.color ?? theme.colorScheme.surface,
-        border: Border.all(color: theme.colorScheme.outlineVariant),
       ),
+      padding: const EdgeInsets.all(1),
       foregroundDecoration: BoxDecoration(
         borderRadius: corners,
-        border: Border.all(color: const Color(0x25ffffff)),
+        border: Border.all(color: theme.colorScheme.outlineVariant, width: opaque ? 1 : 0.5),
       ),
       child: Material(type: MaterialType.transparency, child: child),
     );
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: corners,
-        boxShadow: const [
-          BoxShadow(color: Color(0x260e1620), offset: Offset(0, 7), blurRadius: 21),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: corners,
-        child: opaque
-            ? body
-            : BackdropFilter(filter: ImageFilter.blur(sigmaX: 19, sigmaY: 19), child: body),
-      ),
+    return ClipRRect(
+      borderRadius: corners,
+      child: opaque
+          ? body
+          : BackdropFilter(filter: ImageFilter.blur(sigmaX: 19, sigmaY: 19), child: body),
     );
   }
 }
