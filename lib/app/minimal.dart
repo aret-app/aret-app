@@ -100,7 +100,9 @@ class MinimalPage extends StatelessWidget {
 
 /// A titled row that shows or hides [child] below it; closed at first.
 class Disclosure extends StatefulWidget {
-  const Disclosure({super.key, required this.title, required this.child});
+  const Disclosure({super.key, required this.title, required this.child, this.icon, this.subtitle});
+  final IconData? icon;
+  final String? subtitle;
 
   /// What the row says, closed or open.
   final String title;
@@ -129,7 +131,20 @@ class _DisclosureState extends State<Disclosure> {
             constraints: const BoxConstraints(minHeight: 48),
             child: Row(
               children: [
-                Expanded(child: Text(widget.title, style: Minimal.label)),
+                if (widget.icon != null) ...[
+                  Icon(widget.icon, color: Theme.of(context).colorScheme.primary, size: 20),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(widget.title, style: Minimal.label),
+                      if (!_open && widget.subtitle != null)
+                        Text(widget.subtitle!, style: Minimal.note(context, 12)),
+                    ],
+                  ),
+                ),
                 Icon(
                   _open ? Icons.expand_less : Icons.expand_more,
                   size: 24,

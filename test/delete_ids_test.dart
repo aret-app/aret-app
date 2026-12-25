@@ -254,8 +254,11 @@ void main() {
           find.byType(TrackDetailPanel),
           entry == 'its detail' ? findsOneWidget : findsNothing,
         );
-        expect(find.text('Delete “Pania” $where?'), findsOneWidget);
-        await tester.tap(find.text('Delete').last);
+        final dialog = find.byType(Dialog);
+        for (final text in ['Delete activity?', 'Pania', 'It will be removed $where.']) {
+          expect(find.descendant(of: dialog, matching: find.text(text)), findsOneWidget);
+        }
+        await tester.tap(find.descendant(of: dialog, matching: find.text('Delete')));
         await settle(tester);
         expect(accountDeletes(), [if (onAccount) id.toLowerCase()]);
         expect(phoneDeletes, [if (onPhone) id]);

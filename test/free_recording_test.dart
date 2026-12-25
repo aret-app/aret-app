@@ -2,6 +2,7 @@ import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
+import 'package:aret/features/recording/breaks.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
@@ -14,6 +15,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_api.dart';
+
+class _GestureMap extends MapLibrePlatform {
+  int contacts = 0;
+  @override
+  Widget buildView(Object params, Object callback, Object? recognizers) => Listener(
+    behavior: HitTestBehavior.opaque,
+    onPointerDown: (_) => contacts++,
+    child: const SizedBox.expand(),
+  );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 const _channel = MethodChannel('app.aret/free_recording');
 
@@ -131,6 +144,16 @@ class _FakeRecorder {
 }
 
 void main() {
+  test('drawing splits both short pauses and silent intervals without changing fixes', () {
+    final fixes = [
+      for (final i in [0, 5, 10, 15, 100, 105])
+        RecordedFix(LatLng(44 + i / 100000, 10), DateTime.utc(2026, 1, 1, 0, 0, i)),
+    ];
+    expect(recordingLines(fixes, starts: ['2']), [
+      for (final i in [0, 2, 4]) [fixes[i].position, fixes[i + 1].position],
+    ]);
+  });
+
   setUp(() {
     TestWidgetsFlutterBinding.ensureInitialized();
   });
@@ -190,7 +213,9 @@ void main() {
       'end': [closeTo(10.05, 1e-9), 44.0],
       'loop': false,
     });
-    // The panel's button and Activities' current recording
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.tap(find.text('Recording'));
+    await tester.pumpAndSettle();
     expect(find.text('Finish recording'), findsOneWidget);
     expect(find.text('Planned route'), findsOneWidget);
     Navigator.pop(tester.element(find.text('Finish recording')));
@@ -390,6 +415,8 @@ void main() {
     /// Starts from the panel: the dashboard waits for GPS until iOS saves a fix.
     Future<void> startFresh() async {
       await tapText(tester, 'Start');
+      expect(find.byType(BottomSheet), findsNothing);
+      await tapText(tester, 'Recording');
       expect(find.text('WAITING FOR GPS'), findsOneWidget);
       recorder.points = 2;
       await _nativeEvent(recorder.status);
@@ -401,6 +428,7 @@ void main() {
     await finish(tester, 'I’ll resume later');
     await tapText(tester, 'Resume');
     expect(recorder.named('start').last.arguments, {'id': 'run'});
+    await tapText(tester, 'Recording');
     expect(find.text('GPS · RECORDING'), findsOneWidget);
     await finish(tester, 'Save and finish');
     expect(recorder.named('stop').map((call) => call.arguments), [
@@ -434,15 +462,18 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start').first);
     await tester.pumpAndSettle();
+    await tapText(tester, 'Recording in progress');
     await finish(tester, 'Save and finish');
     recorder.id = 'tour';
     await tester.tap(find.text('Start').last);
     await tester.pumpAndSettle();
     expect((recorder.named('start').last.arguments as Map)['route'], {'kind': 'tour', 'ref': '7'});
+    await tapText(tester, 'Recording in progress');
     await finish(tester, 'Save and finish');
     recorder.id = 'free';
     await tapText(tester, 'Record');
     expect(recorder.named('start').last.arguments, isNot(contains('route')));
+    await tapText(tester, 'Recording in progress');
     expect(find.text('GPS · RECORDING'), findsOneWidget);
     expect(recorder.named('start'), hasLength(3));
   });
@@ -463,6 +494,7 @@ void main() {
     final container = ProviderScope.containerOf(tester.element(find.byType(StartRecordingButton)));
     expect(container.read(syncTracksProvider), isTrue);
     expect(container.read(sharedPreferencesProvider).getBool('recording.sync'), isTrue);
+    await tapText(tester, 'Recording');
     // Asked once: the next Start goes straight on
     await tester.tap(find.text('Finish recording'));
     await tester.pumpAndSettle();
@@ -477,10 +509,36 @@ void main() {
     expect(recorder.named('start'), hasLength(2));
   });
 
-  testWidgets('the map has no stop button while recording: stopping is in the panels', (
-    tester,
-  ) async {
+  testWidgets('two fingers reach the live map on a small phone with large text', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final original = MapLibrePlatform.createInstance;
+    final map = _GestureMap();
+    MapLibrePlatform.createInstance = () => map;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
     mockRecorder(_FakeRecorder()..recording = true);
+    await tester.pumpWidget(await app(const SizedBox(height: 568, child: MapScreen())));
+    await tester.pumpAndSettle();
+    final view = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    expect(view.scrollGesturesEnabled, isTrue);
+    expect(view.zoomGesturesEnabled, isTrue);
+    final a = await tester.startGesture(const Offset(65, 185));
+    await a.moveBy(const Offset(10, 10));
+    final b = await tester.startGesture(const Offset(140, 185));
+    await b.moveBy(const Offset(30, 0));
+    await b.up();
+    await a.up();
+    expect(map.contacts, 2);
+    await tester.ensureVisible(find.text('Finish'));
+    await tester.pumpAndSettle();
+    expect(find.text('Finish').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('the map shows the compact controls without a modal', (tester) async {
+    final recorder = mockRecorder(_FakeRecorder()..recording = true);
     await tester.pumpWidget(await app(const SizedBox(height: 800, child: MapScreen())));
     await tester.pump();
     await tester.pump();
@@ -488,7 +546,20 @@ void main() {
     expect(find.textContaining('Stop'), findsNothing);
     // A route's recording shows in the Map's pill too: one recording at a time
     expect(find.text('Record'), findsNothing);
-    expect(find.textContaining(' · 0.0 km'), findsOneWidget);
+    expect(find.text('0.0 km'), findsOneWidget);
+    expect(find.text('Finish'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    await tester.ensureVisible(find.text('Pause'));
+    await tester.tap(find.text('Pause'));
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.byType(MapScreen)), listen: false);
+    expect(scope.read(shownRecordingProvider(null)), 'run');
+    await tester.ensureVisible(find.text('Resume'));
+    await tester.tap(find.text('Resume'));
+    await tester.pumpAndSettle();
+    expect(scope.read(sharedPreferencesProvider).getStringList(segmentKey('run')), ['2']);
+    expect(recorder.named('stop').single.arguments, {'completed': false});
+    expect(recorder.named('start').single.arguments, {'id': 'run'});
   });
 
   testWidgets('Record starts a free recording; its pill opens the card with Stop', (tester) async {
@@ -507,6 +578,8 @@ void main() {
     // No route, no end, no distance limit
     expect(recorder.named('start').single.arguments, {'title': title, 'loop': false});
     expect(find.text('Record'), findsNothing);
+    expect(find.byType(BottomSheet), findsNothing);
+    await tapText(tester, 'Recording in progress');
     expect(find.text('GPS · RECORDING'), findsOneWidget);
     expect(find.text('Planned route'), findsNothing);
     expect(find.text(title), findsOneWidget);

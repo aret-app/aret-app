@@ -6,10 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
+import '../recording/free_recording.dart';
+import '../recording/position.dart';
 import '../weather/radar.dart';
 import 'map_layers.dart';
+import 'route_layers.dart';
 
 /// Visible attribution and single entry point to the source licences: the copyright line and
 /// "ⓘ Fonti"; only "ⓘ Fonti", a 44 pt target, in less than 56 pt of height (a raised panel on a
@@ -210,4 +214,58 @@ class _Sources extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Keep the crosshair reachable even when layer toggles collapse to a menu.
+class LiveMapCredits extends ConsumerWidget {
+  const LiveMapCredits({super.key, required this.layers, this.includeRadar = true});
+  final RouteLayers? Function() layers;
+  final bool includeRadar;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Row(
+    children: [
+      Expanded(child: MapSources(includeRadar: includeRadar)),
+      Padding(
+        padding: const EdgeInsets.only(right: 11),
+        child: Glass(
+          child: IconButton(
+            tooltip: context.words('My location', 'La mia posizione'),
+            icon: const Icon(Icons.my_location),
+            onPressed: () {
+              final here = ref.read(userPositionProvider.notifier).recent;
+              final denied = ref.read(recordingProvider).error == 'permission';
+              final controller = layers();
+              if (!denied &&
+                  here != null &&
+                  here.latitude.isFinite &&
+                  here.longitude.isFinite &&
+                  controller != null) {
+                controller.centerPosition(here);
+                return;
+              }
+              final message = denied
+                  ? context.words(
+                      'Location access denied. Check Settings.',
+                      'Accesso alla posizione negato. Controlla le impostazioni.',
+                    )
+                  : controller == null
+                  ? context.words('Map loading…', 'Caricamento mappa…')
+                  : kIsWeb
+                  ? context.words(
+                      'Location unavailable on the web.',
+                      'Posizione non disponibile sul web.',
+                    )
+                  : context.words(
+                      'No GPS fix. Check location access.',
+                      'Posizione GPS non disponibile. Controlla i permessi.',
+                    );
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(SnackBar(content: Text(message)));
+            },
+          ),
+        ),
+      ),
+    ],
+  );
 }

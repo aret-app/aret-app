@@ -69,3 +69,22 @@ Duration breaksTotal(List<RecordingBreak> breaks, DateTime end) =>
 /// the route ends ([end]; for a loop, its start).
 bool suggestCompleted(LatLng? here, LatLng? end, {double reachM = 200}) =>
     here != null && end != null && metresBetween(here, end) <= reachM;
+
+/// Render only consecutive fixes. Historical and remote tracks have no explicit
+/// gap flags, so also break on a minute of silence or non-increasing time.
+List<List<LatLng>> recordingLines(List<RecordedFix> fixes, {List<String>? starts}) {
+  final boundaries = starts?.map(int.tryParse).toSet();
+  final lines = <List<LatLng>>[];
+  var line = <LatLng>[];
+  for (final (i, fix) in fixes.indexed) {
+    final gap = i == 0 ? Duration.zero : fix.time.difference(fixes[i - 1].time);
+    if (gap <= Duration.zero ||
+        gap >= const Duration(minutes: 1) ||
+        boundaries?.contains(i) == true) {
+      line = [];
+    }
+    line.add(fix.position);
+    if (line.length == 2) lines.add(line);
+  }
+  return lines;
+}

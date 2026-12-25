@@ -1,5 +1,5 @@
 /// The planner's state: points, round trip, difficulty limit, and the route (places-svc
-/// `POST /v1/plan`). Plans again after every change once there are two points. Ripeti
+/// `POST /v1/plan`). The editor stages changes until Calculate. Ripeti
 /// plans along a walked trace instead (`POST /v1/plan/trace`) until the hiker changes the plan.
 library;
 
@@ -130,6 +130,16 @@ class Planner extends Notifier<PlannerState> {
     maxSac: state.maxSac,
     route: state.route,
   );
+
+  /// Stage edits without routing or leaving a stale result on the map.
+  void stage(List<PlanPoint> points, {bool? roundTrip, int? Function()? maxSac}) {
+    if (points.length > maxPlanPoints) return;
+    _latest++;
+    state = _edited._with(points: points, roundTrip: roundTrip, maxSac: maxSac, route: () => null);
+  }
+
+  /// Submit the current points or retry a failed request.
+  Future<void> calculate() => _change(state);
 
   /// Adds a point at the end, unless the plan is [PlannerState.full].
   Future<void> add(PlanPoint point) async {

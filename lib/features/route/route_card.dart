@@ -22,7 +22,6 @@ class RouteCard extends StatelessWidget {
     required this.route,
     required this.credit,
     this.onMark,
-    this.onGpx,
     this.weather,
     this.subtitle,
   });
@@ -32,14 +31,11 @@ class RouteCard extends StatelessWidget {
   /// A short line under the title (where it starts, its shape); the hardest grade follows it.
   final String? subtitle;
 
-  /// The data's credit (OpenStreetMap, TINITALY), shown at the card's end, never folded away.
+  /// The data's credit (OpenStreetMap, TINITALY), in the sources disclosure.
   final String credit;
 
   /// A spot to mark on the map (from the chart or a place), or null to clear it.
   final ValueChanged<LatLng?>? onMark;
-
-  /// Downloads the route as GPX.
-  final VoidCallback? onGpx;
 
   /// Optional weather panel, between the overview and the detailed route data.
   final Widget? weather;
@@ -156,11 +152,20 @@ class RouteCard extends StatelessWidget {
         if (weather case final panel?) ...[const SizedBox(height: 10), panel],
         const SizedBox(height: 10),
         Disclosure(
-          title: context.words('Route details', 'Dettagli del percorso'),
+          title: context.words('Waypoints and details', 'Tappe e dettagli'),
+          icon: Icons.layers_outlined,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(route.title, style: Minimal.heading),
+              if (route.placesPassed.isNotEmpty)
+                _Preview(
+                  title: context.words('Waypoints', 'Tappe'),
+                  children: [
+                    for (final (index, place) in route.placesPassed.indexed)
+                      _Stop(index + 1, place, onMark),
+                  ],
+                ),
+
               Text(
                 context.words('Track elevations', 'Quote del tracciato'),
                 style: Minimal.note(context),
@@ -219,14 +224,6 @@ class RouteCard extends StatelessWidget {
                       ),
                   ],
                 ),
-              if (route.placesPassed.isNotEmpty)
-                _Preview(
-                  title: context.words('Waypoints', 'Tappe'),
-                  children: [
-                    for (final (index, place) in route.placesPassed.indexed)
-                      _Stop(index + 1, place, onMark),
-                  ],
-                ),
               Disclosure(
                 title: context.words('Methods and limits', 'Metodi e limiti'),
                 child: Text(
@@ -237,27 +234,15 @@ class RouteCard extends StatelessWidget {
                   style: Minimal.note(context),
                 ),
               ),
-              if (onGpx != null) ...[
-                const SizedBox(height: 16),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(48, 52),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                    ),
-                    onPressed: onGpx,
-                    icon: const Icon(Icons.download),
-                    label: Text(context.words('Download GPX', 'Esporta GPX')),
-                  ),
-                ),
-              ],
             ],
           ),
         ),
         const SizedBox(height: 8),
-        Text(context.words('Route data', 'Dati del percorso'), style: Minimal.label),
-        Text(credit, style: Minimal.note(context, 11)),
+        Disclosure(
+          title: context.words('Data and sources', 'Dati e fonti'),
+          icon: Icons.info_outline,
+          child: Text(credit, style: Minimal.note(context, 12)),
+        ),
       ],
     );
   }

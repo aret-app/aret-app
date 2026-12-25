@@ -14,10 +14,10 @@ import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
 import '../../app/save_file.dart';
+import '../../app/settings_store.dart';
 import '../map/aret_map.dart';
 import '../map/map_sources.dart';
 import '../map/route_flow.dart';
-import '../map/route_layers.dart';
 import '../route/format.dart';
 import '../weather/time_format.dart';
 import 'breaks.dart';
@@ -214,8 +214,8 @@ String _stopLabel(BuildContext context, RecordingState status) => status.points 
 
 /// Stops the running recording, after asking whether the hike is completed.
 class StopRecordingButton extends ConsumerStatefulWidget {
-  const StopRecordingButton({super.key, this.dashboard = false});
-  final bool dashboard;
+  const StopRecordingButton({super.key, this.dashboard = false, this.compact = false});
+  final bool dashboard, compact;
 
   @override
   ConsumerState<StopRecordingButton> createState() => _StopRecordingButtonState();
@@ -243,7 +243,9 @@ class _StopRecordingButtonState extends ConsumerState<StopRecordingButton> {
             },
       icon: const Icon(Icons.stop),
       label: Text(
-        widget.dashboard
+        widget.compact
+            ? context.words('Finish', 'Termina')
+            : widget.dashboard
             ? context.words('Finish recording', 'Termina registrazione')
             : _stopLabel(context, ref.watch(recordingProvider)),
       ),
@@ -301,7 +303,6 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
       );
       if (mounted && ref.read(recordingProvider).recording) {
         ref.read(_planProvider.notifier).remember(widget.route, widget.plannedM, widget.minutes);
-        await _dashboard(context);
       }
     }
     if (mounted) setState(() => _busy = false);
@@ -413,10 +414,7 @@ String stopwatch(Duration elapsed) {
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${elapsed.inMinutes}:${two(s)}';
 }
 
-/// On the Map, centred above the navigation: "Registra" starts a free recording (no route, no
-/// distance limit), with the same consent question and location handling as Inizia. While any
-/// recording runs (a route's too), a compact pill with its time and distance; tapping it opens the
-/// recording's card with Ferma. There is no one-tap stop on the map.
+/// Start on the bare map, then display live metrics and controls inline.
 class RecordButton extends ConsumerStatefulWidget {
   const RecordButton({super.key});
 
@@ -427,11 +425,13 @@ class RecordButton extends ConsumerStatefulWidget {
 class _RecordButtonState extends ConsumerState<RecordButton> {
   bool _busy = false;
   late final Timer _clock;
+  List<RecordedFix>? _lastFixes;
+  late HikeStats _stats;
 
   @override
   void initState() {
     super.initState();
-    // The pill's time moves on every second
+    // Refresh elapsed time independently of the five-metre fix interval.
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
       if (ref.read(recordingProvider).recording) setState(() {});
     });
@@ -448,7 +448,6 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     if (await _askSyncOnce(context, ref) && mounted) {
       final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
       await _start(context, ref, (recorder) => recorder.start(title: title));
-      if (mounted && ref.read(recordingProvider).recording) await _dashboard(context);
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -459,6 +458,31 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     final status = ref.watch(recordingProvider);
     final scheme = Theme.of(context).colorScheme;
     if (!status.recording) {
+      final paused = ref.watch(pausedHikeProvider);
+      if (paused != null) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              context.words('Paused · saved on this iPhone', 'In pausa · salvata su questo iPhone'),
+              style: Minimal.label,
+            ),
+            Row(
+              children: [
+                Expanded(child: ResumeRecordingButton(id: paused)),
+                IconButton(
+                  tooltip: context.words(
+                    'Dismiss and resume later in Activities',
+                    'Chiudi e riprendi da Attività',
+                  ),
+                  onPressed: () => ref.read(recordingProvider.notifier).dismissPause(),
+                  icon: const Icon(Icons.close),
+                ),
+              ],
+            ),
+          ],
+        );
+      }
       return FilledButton.icon(
         style: FilledButton.styleFrom(
           shape: const StadiumBorder(),
@@ -479,38 +503,91 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
       null => const <RecordedFix>[],
     };
     final elapsed = fixes.isEmpty ? Duration.zero : DateTime.now().difference(fixes.first.time);
-    final text = fixes.isEmpty
-        ? context.words('Waiting for GPS', 'In attesa del GPS')
-        : '${stopwatch(elapsed)} · ${km(pathLength(fixes), italian: context.italian)}';
+    if (!identical(fixes, _lastFixes)) {
+      _lastFixes = fixes;
+      _stats = HikeStats.of(fixes);
+    }
+    final stats = _stats;
+    final waiting = fixes.isEmpty;
+    final pause = OutlinedButton.icon(
+      onPressed: _busy || status.points == 0 || status.id == null
+          ? null
+          : () async {
+              if (_busy) return;
+              setState(() => _busy = true);
+              final scope = ProviderScope.containerOf(context, listen: false);
+              try {
+                await scope.read(recordingProvider.notifier).pause();
+              } on PlatformException catch (e) {
+                if (context.mounted) _tell(context, _errorMessage(context, e.code));
+              } finally {
+                if (mounted) setState(() => _busy = false);
+              }
+            },
+      icon: const Icon(Icons.pause),
+      label: Text(context.words('Pause', 'Pausa')),
+    );
+    final finish = IgnorePointer(ignoring: _busy, child: const StopRecordingButton(compact: true));
     return Glass(
-      radius: 30,
-      child: Semantics(
-        button: true,
-        label: context.words('Recording', 'Registrazione in corso'),
-        child: InkWell(
-          onTap: () => _dashboard(context),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.circle, size: 10, color: scheme.error),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    text,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0,
-                      fontFeatures: [FontFeature.tabularFigures()],
+      radius: 22,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            InkWell(
+              onTap: () => _dashboard(context),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
+                child: Row(
+                  children: [
+                    Icon(Icons.circle, size: 12, color: scheme.error),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        waiting
+                            ? context.words('Waiting for GPS', 'In attesa del GPS')
+                            : context.words('Recording in progress', 'Registrazione in corso'),
+                        style: Minimal.label,
+                      ),
                     ),
-                  ),
+                    const Icon(Icons.expand_more),
+                  ],
+                ),
+              ),
+            ),
+            MetricStrip(
+              center: true,
+              compact: true,
+              items: [
+                (stopwatch(elapsed), context.words('Time', 'Tempo')),
+                (
+                  waiting ? '—' : km(stats.distanceM, italian: context.italian),
+                  context.words('Distance', 'Distanza'),
+                ),
+                (
+                  stats.highestM == null ? '—' : metresText(stats.ascentM),
+                  context.words('Ascent', 'Salita'),
                 ),
               ],
             ),
-          ),
+            const SizedBox(height: 8),
+            LayoutBuilder(
+              builder: (context, box) => box.maxWidth < MediaQuery.textScalerOf(context).scale(270)
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [pause, finish],
+                    )
+                  : Row(
+                      children: [
+                        Expanded(child: pause),
+                        const SizedBox(width: 8),
+                        Expanded(child: finish),
+                      ],
+                    ),
+            ),
+          ],
         ),
       ),
     );

@@ -198,7 +198,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(child: mapArea(MediaQuery.paddingOf(context).bottom)),
-          if (panel != null)
+          if (panel != null || action != null)
             Offstage(
               offstage: focused,
               child: SizedBox(
@@ -210,7 +210,10 @@ class _MapWithPanelState extends State<MapWithPanel> {
                   child: SafeArea(
                     right: false,
                     child: withAction(
-                      SingleChildScrollView(padding: const EdgeInsets.all(16), child: panel),
+                      SingleChildScrollView(
+                        padding: const EdgeInsets.all(16),
+                        child: panel ?? const SizedBox.shrink(),
+                      ),
                     ),
                   ),
                 ),

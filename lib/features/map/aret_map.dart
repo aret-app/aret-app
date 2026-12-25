@@ -74,7 +74,7 @@ class AretMap extends ConsumerStatefulWidget {
   /// Kept up to date with the map's rotation, for our own compass ([CompassButton]).
   final ValueNotifier<double>? bearing;
 
-  /// The selected route: its recording to resume is drawn dotted. A running recording is always
+  /// The selected route: its recording to resume is drawn over it. A running recording is always
   /// drawn.
   final RecordingRoute? recordingRoute;
 
@@ -94,6 +94,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   MapLibreMapController? _map;
 
   /// The recorded fixes drawn last.
+  List<String>? _starts;
   List<RecordedFix> _recording = const [];
   FlowPath? _path;
   double _zoom = 9;
@@ -203,10 +204,9 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   }
 
   Future<void> _showRecording() async {
-    await _layers?.showRecording(
-      [for (final fix in _recording) fix.position],
-      [for (final stop in findBreaks(_recording)) stop.position],
-    );
+    await _layers?.showRecording(recordingLines(_recording, starts: _starts), [
+      for (final stop in findBreaks(_recording)) stop.position,
+    ]);
   }
 
   /// Shows or hides the relief and the pre-built routes.
@@ -345,11 +345,14 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
     ref.listen(radarProvider, (_, _) => _syncRadar());
-    final shown = ref.watch(shownRecordingProvider(widget.recordingRoute));
+    final shown = widget.fixed ? null : ref.watch(shownRecordingProvider(widget.recordingRoute));
     final recording = shown == null
         ? const <RecordedFix>[]
         : ref.watch(recordedFixesProvider(shown));
     if (!identical(recording, _recording)) {
+      _starts = shown == null
+          ? null
+          : ref.read(sharedPreferencesProvider).getStringList(segmentKey(shown));
       _recording = recording;
       _showRecording();
     }
@@ -382,8 +385,9 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       // Null keeps the web's defaults on the other maps (it needs all five to change any)
       doubleClickZoomEnabled: widget.fixed ? false : null,
       dragEnabled: !widget.fixed,
-      onUserLocationUpdated: (location) =>
-          ref.read(userPositionProvider.notifier).update(location.position),
+      onUserLocationUpdated: (location) => ref
+          .read(userPositionProvider.notifier)
+          .update(location.position, observed: location.timestamp),
       onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;

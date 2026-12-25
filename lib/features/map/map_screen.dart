@@ -17,7 +17,6 @@ import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
 import '../../app/providers.dart';
-import '../../app/save_file.dart';
 import '../plan/planner.dart';
 import '../recording/free_recording.dart';
 import '../recording/recording_widgets.dart';
@@ -200,6 +199,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final state = ref.watch(exploreProvider);
     listenToRecordingErrors(context, ref);
     final explore = ref.read(exploreProvider.notifier);
+    final live =
+        ref.watch(recordingProvider.select((s) => s.recording)) ||
+        ref.watch(pausedHikeProvider) != null;
     final detail = state.tour;
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
     // A pre-built route's line comes with its detail
@@ -239,6 +241,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       child: MapWithPanel(
         focusOverlay: radar
             ? RadarFocus(
+                credits: LiveMapCredits(layers: () => _layers),
                 title: switch (detail?.value) {
                   final answer? => tourCardTitle(
                     answer.place.name ?? answer.tour.title,
@@ -249,10 +252,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 },
               )
             : null,
-        action:
-            !_editing &&
-                detail is AsyncData<TourDetailAnswer> &&
-                ref.watch(freeRecordingSupportedProvider)
+        action: live
+            ? const RecordButton()
+            : !_editing &&
+                  detail is AsyncData<TourDetailAnswer> &&
+                  ref.watch(freeRecordingSupportedProvider)
             ? StartRecordingButton(
                 plannedM: detail.value.tour.lengthM,
                 minutes: detail.value.tour.durationMin,
@@ -261,7 +265,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 loop: true,
               )
             : null,
-        credit: const MapSources(),
+        credit: LiveMapCredits(layers: () => _layers),
         // Room for one button: the menu beside Escursione, else under the search field
         controls: detail != null
             ? 10 + max(_topSize.height, 44) + 8
@@ -303,7 +307,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         profile: state.tour?.value != null,
         compact: state.place != null && state.tours == null && detail == null,
         // Registra only over the bare map: a panel has its own Inizia
-        bottom: !_editing && panel == null
+        bottom: !live && !_editing && panel == null
             ? const Align(
                 alignment: Alignment.bottomCenter,
                 child: Padding(
@@ -704,32 +708,6 @@ class _TourPanel extends ConsumerWidget {
   final ValueChanged<LatLng?> onMark;
   final ValueChanged<List<WeatherMark>> onWeather;
 
-  Future<void> _gpx(BuildContext context, WidgetRef ref, TourDetailAnswer answer) async {
-    final italian = context.italian;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final bytes = await ref
-          .read(aretApiProvider)
-          .tours
-          .tourGpx(to: answer.place.id, from: answer.tour.start.id);
-      await saveFile(
-        bytes,
-        name: gpxFileName(_tourTitle(answer, italian: italian)),
-        mimeType: 'application/gpx+xml',
-      );
-    } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
-    }
-  }
-
-  static String _tourTitle(TourDetailAnswer answer, {required bool italian}) => catalogueTourTitle(
-    title: answer.tour.title,
-    destination: answer.place.name,
-    start: answer.tour.start.name,
-    startKind: answer.tour.start.kind.toJson(),
-    italian: italian,
-  );
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return Column(
@@ -760,7 +738,6 @@ class _TourPanel extends ConsumerWidget {
             ].join(' · '),
             credit: routeCredit(value.data, italian: context.italian),
             onMark: onMark,
-            onGpx: () => _gpx(context, ref, value),
             weather: RainAlongTheWay(
               key: ValueKey(value.tour.id),
               route: RouteView.fromTour(
@@ -877,7 +854,9 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
           ),
         ],
         // Recording starts anywhere along the route: its geometry comes with its detail
-        if (ref.watch(freeRecordingSupportedProvider))
+        if (ref.watch(freeRecordingSupportedProvider) &&
+            !ref.watch(recordingProvider).recording &&
+            ref.watch(pausedHikeProvider) == null)
           switch (ref.watch(routeDetailProvider(route.osmId))) {
             AsyncData(:final value) => Padding(
               padding: const EdgeInsets.only(top: 12),
@@ -899,17 +878,21 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
           icon: const Icon(Icons.open_in_new),
           label: Text(context.words('View on OpenStreetMap', 'Apri in OpenStreetMap')),
         ),
-        Text(
-          [
-            '© OpenStreetMap contributors (ODbL-1.0)',
-            context.words(
-              'elevation TINITALY/INGV, CC BY 4.0',
-              'altimetria TINITALY/INGV, CC BY 4.0',
-            ),
-            if (up != null)
-              context.words('times DIN 33466, no breaks', 'tempi DIN 33466, soste escluse'),
-          ].join(' · '),
-          style: theme.textTheme.bodySmall,
+        Disclosure(
+          title: context.words('Data and sources', 'Dati e fonti'),
+          icon: Icons.info_outline,
+          child: Text(
+            [
+              '© OpenStreetMap contributors (ODbL-1.0)',
+              context.words(
+                'elevation TINITALY/INGV, CC BY 4.0',
+                'altimetria TINITALY/INGV, CC BY 4.0',
+              ),
+              if (up != null)
+                context.words('times DIN 33466, no breaks', 'tempi DIN 33466, soste escluse'),
+            ].join(' · '),
+            style: theme.textTheme.bodySmall,
+          ),
         ),
       ],
     );
