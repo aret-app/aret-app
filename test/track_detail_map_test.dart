@@ -35,6 +35,20 @@ final _points = [
   (_north, _west, '2026-12-10T09:30:00Z'),
 ];
 
+// The three fixes are 40 and 50 minutes apart. Give each a neighbour within
+// the same bounds so each segment is drawable without bridging either gap.
+final _remoteSegments = [
+  for (final point in _points)
+    [
+      point,
+      (
+        point.$1,
+        point.$2 == _west ? _west + .0001 : _east - .0001,
+        DateTime.parse(point.$3).add(const Duration(seconds: 8)).toIso8601String(),
+      ),
+    ],
+];
+
 /// Where [RouteLayers] moves the camera.
 class _Camera implements MapLibreMapController {
   final updates = <List<Object?>>[];
@@ -130,7 +144,9 @@ void main() {
           return TrackDetail.fromJson({
             ...summary(id, 'Pania', '12-10'),
             'points': [
-              for (final (lat, lon, time) in _points) {'lat': lat, 'lon': lon, 'time': time},
+              for (final (lat, lon, time)
+                  in fresh == null ? _points : _remoteSegments.expand((s) => s))
+                {'lat': lat, 'lon': lon, 'time': time},
             ],
             'breaks': <Object>[],
           });
@@ -288,11 +304,16 @@ void main() {
           tester.widget<AretMap>(find.byType(AretMap)).onReady(layers);
           await tester.pumpAndSettle();
         }
-        final features = camera.sources['aret-lines']!['features'] as List<Object?>;
-        final geometry = (features.single! as Map<String, Object?>)['geometry']! as Map;
-        expect(geometry['coordinates'], [
-          for (final (lat, lon, _) in _points) [closeTo(lon, 1e-9), closeTo(lat, 1e-9)],
-        ]);
+        final features = camera.sources['aret-recording']!['features'] as List<Object?>;
+        expect(features, hasLength(_remoteSegments.length));
+        for (final (i, segment) in _remoteSegments.indexed) {
+          final geometry =
+              (features[i]! as Map<String, Object?>)['geometry']! as Map<String, Object?>;
+          expect(geometry['type'], 'LineString');
+          expect(geometry['coordinates'], [
+            for (final (lat, lon, _) in segment) [closeTo(lon, 1e-9), closeTo(lat, 1e-9)],
+          ]);
+        }
         expect(camera.updates, hasLength(1));
         framesTheTrace(camera.updates.single);
       },
