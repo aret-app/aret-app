@@ -73,7 +73,7 @@ const _tourId = 'node/3140315349~way/299132725';
 /// test runs.
 void _stormyToday(Map<String, Object?> json) {
   final today = (json['days']! as List).first as Map;
-  final departures = (today['departures']! as List).sublist(10);
+  final departures = (today['departures']! as List).sublist(12);
   final first = DateTime.parse((departures.first as Map)['start']! as String);
   final shift = DateTime.now().toUtc().add(const Duration(minutes: 30)).difference(first);
   Object? move(Object? value) => switch (value) {
@@ -654,7 +654,7 @@ void main() {
     await openDepartures(tester);
     final first = tomorrow.departures.first;
     expect(find.text('${clock(first.start)} → ${clock(first.end)}'), findsOneWidget);
-    expect(find.textContaining(' → '), findsNWidgets(17));
+    expect(find.textContaining(' → '), findsNWidgets(31));
     // The conditions at the start, the high point and the return of the first departure
     expect(
       find.descendant(of: find.byType(BottomSheet), matching: find.text('High point')),
