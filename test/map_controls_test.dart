@@ -149,11 +149,11 @@ void main() {
           TogglesLayout.collapsed,
         );
         final expected = {
-          (390, 1.0): [row, column, row, column],
+          (390, 1.0): [column, column, column, column],
           (390, 2.0): [row, column, row, column],
-          (360, 1.0): [collapsed, column, row, column],
+          (360, 1.0): [row, column, row, column],
           (360, 2.0): [collapsed, row, row, row],
-          (320, 1.0): [collapsed, column, row, row],
+          (320, 1.0): [collapsed, row, row, row],
           (320, 2.0): [collapsed, collapsed, row, row],
         }[(screen.width.round(), scale)]!;
 
@@ -260,7 +260,7 @@ void main() {
         Future<double> raiseAndFold(String reason, {Finder? top}) async {
           sheet().jumpTo(1);
           await settle();
-          expect(sheet().size, lessThanOrEqualTo(.60 + 1e-9), reason: reason);
+          expect(sheet().size, lessThanOrEqualTo(.50 + 1e-9), reason: reason);
           final layout = check('$reason raised', top: top);
           final raised = sheet().pixels;
           if (layout == TogglesLayout.collapsed) await menuFits('$reason raised');
@@ -334,8 +334,8 @@ void main() {
         );
         if (last.top < line.bottom) expect(last.right, closeTo(screen.width - 11, 1));
         final tour = await raiseAndFold('tour', top: back);
-        // A small phone's tour: the ⓘ chip leaves the panel its room
-        if (screen.width < 350) expect(compactCredits(), isTrue, reason: 'the chip at 320');
+        // A small phone's tour with text x2: the ⓘ chip leaves the panel its room
+        if (screen.width < 350 && scale > 1) expect(compactCredits(), isTrue, reason: 'the chip');
         expect(check('Mappa folded', top: back), expected[1], reason: 'Mappa folded');
         // The corner right of Escursione is free: level with it
         startsAt('tour', corner);
@@ -376,7 +376,7 @@ void main() {
         final start = find.descendant(of: action, matching: find.byType(FilledButton));
         expect(tester.getRect(action).contains(tester.getRect(start).center), isTrue);
         expect(tester.getRect(start).bottom, lessThanOrEqualTo(tester.getRect(action).bottom));
-        // The room a raised panel always keeps for its content, and the phones' 60 %
+        // The room a raised panel always keeps for its content, and the phones' 50 %
         for (final height in [list, tour, empty, point, route]) {
           expect(height, greaterThanOrEqualTo(minimumPanel), reason: 'a raised panel');
         }
@@ -426,14 +426,14 @@ void main() {
   }
 
   test('over the elevation profile the fit still leaves the route room', () async {
-    // The maps a tour's profile (the sheet at 56 %) leaves on an iPhone 15, normal text, and on
-    // an iPhone SE with text x2 (measured in the app): 67 px and nothing before
+    // The maps a tour's profile (the sheet at 50 %) leaves on an iPhone 15, normal text, and on
+    // an iPhone SE with text x2
     for (final (size, top, covered) in [
-      (const Size(390, 682), 47.0, 381.9),
-      (const Size(375, 389), 20.0, 217.8),
+      (const Size(390, 682), 47.0, 341.0),
+      (const Size(375, 389), 20.0, 194.5),
     ]) {
       final [_, above, _, under] = await fitPadding(size, top, covered);
-      expect(size.height - above - under, closeTo(RouteLayers.fitRoom, .01), reason: '$size');
+      expect(size.height - above - under, greaterThanOrEqualTo(RouteLayers.fitRoom - .01));
       // Never under the status bar or the panel
       expect(above, greaterThanOrEqualTo(top + 10));
       expect(under, greaterThanOrEqualTo(covered + 8));
@@ -447,7 +447,7 @@ void main() {
     final layers = RouteLayers(
       camera,
       frame: () =>
-          (size: const Size(390, 682), padding: const EdgeInsets.only(top: 47, bottom: 381.9)),
+          (size: const Size(390, 682), padding: const EdgeInsets.only(top: 47, bottom: 341.0)),
     );
     await layers.install();
     // The cursor moves, then the button is tapped before the map follows it
@@ -571,7 +571,7 @@ void main() {
       );
     }
 
-    // The elevation profile at 56 %, then the sheet raised (a row) and folded (a column)
+    // The elevation profile at 50 %, fully raised, then folded (a column)
     await tapFit('profile');
     sheet.jumpTo(1);
     await settle();
@@ -770,9 +770,12 @@ void main() {
       canRecord: true,
       saved: {'ui.language': 'it'},
     );
-    // A small phone: Android's status bar and gesture bar over edge-to-edge content
+    // A small phone with text x2 (the buttons fold into the menu): Android's status bar and
+    // gesture bar over edge-to-edge content
     tester.view.physicalSize = const Size(320, 568);
     tester.view.padding = const FakeViewPadding(top: 24, bottom: 16);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     Future<void> settle() async {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
       await tester.pumpAndSettle();

@@ -368,9 +368,12 @@ void main() {
     Future<void> raiseAndFold() async {
       final sheet = find.byType(DraggableScrollableSheet);
       if (sheet.evaluate().isEmpty) return;
+      final controller = tester.widget<DraggableScrollableSheet>(sheet).controller!;
       for (final size in [1.0, 0.0]) {
-        tester.widget<DraggableScrollableSheet>(sheet).controller!.jumpTo(size);
+        controller.jumpTo(size);
         await settle();
+        // Raised as far as it goes, the panel never covers more than half the window
+        expect(controller.size, lessThanOrEqualTo(.50 + 1e-9));
         // The map's buttons (or their menu) and the credits stay whole and tappable
         final menu = find.byTooltip('Layers and view').hitTestable();
         for (final control in [
