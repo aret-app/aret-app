@@ -248,7 +248,7 @@ String? _followedLabel(BuildContext context, RecordingRoute? route) => switch (r
 /// One hike in the list, as a card the whole of which opens it: the shape of its trace, its title,
 /// day and start time, its tags (still going or to be completed, what it followed or "Free"), and
 /// its distance, total time and climb (moving time is in the detail). Numbers and data only. A hike on this phone counts from its fixes; one only on the account, from the account's
-/// summary (no points loaded there: an empty drawing). Every card has the same lines in the same
+/// summary, its shape from the summary's simplified line (an empty frame without one). Every card has the same lines in the same
 /// places, one line each, and "—" for a number it lacks. A stopped hike has its own delete button
 /// in the corner, apart from the card's tap; the running one has none.
 class ActivityCard extends ConsumerWidget {
@@ -293,7 +293,14 @@ class ActivityCard extends ConsumerWidget {
         ? context.words('To complete', 'Da completare')
         : null;
     final followed = _followedLabel(context, activity?.route ?? route);
-    final line = [for (final fix in fixes) fix.position];
+    // Without fixes on this phone, the account's simplified line draws the same shape
+    final preview = remote?.preview;
+    final line = fixes.isNotEmpty || preview == null
+        ? [for (final fix in fixes) fix.position]
+        : [
+            for (final p in preview)
+              if (p.length >= 2) LatLng(p[1].toDouble(), p[0].toDouble()),
+          ];
     final scheme = Theme.of(context).colorScheme;
     final saved = activity?.local;
     String? syncLabel;

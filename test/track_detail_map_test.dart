@@ -1,6 +1,8 @@
 // The map of a hike in Attività: a past hike's shows its whole trace and stays still, whatever the
 // hiker's position; the running recording's moves as on the other maps. Synthetic hikes only.
 
+import 'dart:async';
+
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/aret_map.dart';
@@ -46,6 +48,18 @@ class _Camera implements MapLibreMapController {
   @override
   Future<bool?> moveCamera(CameraUpdate update) => animateCamera(update);
 
+  /// GeoJSON set on each source, last first.
+  final sources = <String, Map<String, dynamic>>{};
+
+  @override
+  Future<void> setGeoJsonSource(String sourceId, Map<String, dynamic> geojson) async {
+    sources[sourceId] = geojson;
+  }
+
+  /// Taps: none in these tests.
+  @override
+  final onFeatureTapped = <OnFeatureInteractionCallback>[];
+
   /// North up and flat: no turn before a fit.
   @override
   CameraPosition? get cameraPosition => null;
@@ -57,8 +71,16 @@ class _Camera implements MapLibreMapController {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  /// Opens hike `d` at [size]: on the account only, or as the [running] recording.
-  Future<ProviderContainer> open(WidgetTester tester, Size size, {bool running = false}) async {
+  /// Opens hike [id] at [size]: on the account only, or as the [running] recording. [fresh]: on a
+  /// phone that records, with nothing recorded on it (a new install), the account's track
+  /// arriving only when [fresh] completes.
+  Future<ProviderContainer> open(
+    WidgetTester tester,
+    Size size, {
+    bool running = false,
+    String id = 'd',
+    Completer<void>? fresh,
+  }) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
@@ -70,13 +92,16 @@ void main() {
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    if (running) {
+    if (running || fresh != null) {
       final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
       const channel = MethodChannel('app.aret/free_recording');
       messenger.setMockMethodCallHandler(channel, (call) async {
         switch (call.method) {
           case 'status':
+            if (!running) return {'recording': false, 'points': 0};
             return {'recording': true, 'points': 3, 'id': 'd', 'title': 'Hike now'};
+          case 'list':
+            return <Object>[];
           case 'points':
             if ((call.arguments as Map)['from'] != 0) return <Object>[];
             return [
@@ -97,16 +122,19 @@ void main() {
     final scope = ProviderContainer(
       overrides: [
         sharedPreferencesProvider.overrideWithValue(preferences),
-        freeRecordingSupportedProvider.overrideWithValue(running),
-        trackDetailProvider.overrideWith(
-          (ref, id) async => TrackDetail.fromJson({
-            ...summary('d', 'Pania', '12-10'),
+        freeRecordingSupportedProvider.overrideWithValue(running || fresh != null),
+        trackDetailProvider.overrideWith((ref, asked) async {
+          // The server knows the track by its id only
+          expect(asked, id);
+          await fresh?.future;
+          return TrackDetail.fromJson({
+            ...summary(id, 'Pania', '12-10'),
             'points': [
               for (final (lat, lon, time) in _points) {'lat': lat, 'lon': lon, 'time': time},
             ],
             'breaks': <Object>[],
-          }),
-        ),
+          });
+        }),
       ],
     );
     addTearDown(scope.dispose);
@@ -115,12 +143,18 @@ void main() {
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: scope,
-        child: const MaterialApp(
-          home: Scaffold(body: TrackDetailScreen(id: 'd')),
+        child: MaterialApp(
+          home: Scaffold(body: TrackDetailScreen(id: id)),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    // A pending track shows a spinner that never settles
+    if (fresh == null) {
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pump();
+      await tester.pump();
+    }
     return scope;
   }
 
@@ -228,6 +262,42 @@ void main() {
     expect(fit(phone.updates.single).padding, [24.0, 24.0, 24.0, 60.0]);
     expect(find.byType(LayerToggles), findsNothing);
   });
+
+  for (final (layout, size) in [('phone', const Size(390, 844)), ('wide', const Size(1100, 800))]) {
+    testWidgets(
+      'a hike only on the account, on a new install ($layout): its trace drawn and framed',
+      (tester) async {
+        // As listed by the server: lower case
+        const id = '0193f1a2-7c3d-7e4f-8a5b-6c7d8e9f0a1b';
+        final fresh = Completer<void>();
+        await open(tester, size, id: id, fresh: fresh);
+        final camera = _Camera();
+        final layers = RouteLayers(camera);
+        await layers.install();
+        // The wide layout's map is ready before the track arrives; the phone's appears with it
+        final early = find.byType(AretMap).evaluate().isNotEmpty;
+        expect(early, layout == 'wide');
+        if (early) {
+          tester.widget<AretMap>(find.byType(AretMap)).onReady(layers);
+          await tester.pump();
+          expect(camera.updates, isEmpty, reason: 'nothing to fit yet');
+        }
+        fresh.complete();
+        await tester.pumpAndSettle();
+        if (!early) {
+          tester.widget<AretMap>(find.byType(AretMap)).onReady(layers);
+          await tester.pumpAndSettle();
+        }
+        final features = camera.sources['aret-lines']!['features'] as List<Object?>;
+        final geometry = (features.single! as Map<String, Object?>)['geometry']! as Map;
+        expect(geometry['coordinates'], [
+          for (final (lat, lon, _) in _points) [closeTo(lon, 1e-9), closeTo(lat, 1e-9)],
+        ]);
+        expect(camera.updates, hasLength(1));
+        framesTheTrace(camera.updates.single);
+      },
+    );
+  }
 
   testWidgets('the running recording\'s map moves and has its buttons, as before', (tester) async {
     await open(tester, const Size(1100, 800), running: true);
