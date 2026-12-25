@@ -1,0 +1,19 @@
+{
+  "fill-specializations": [
+    { "value": { "solid": "extended-srgb:0.98039,0.98039,0.97255,1.00000" } },
+    { "appearance": "dark", "value": { "solid": "extended-srgb:0.09020,0.09804,0.10588,1.00000" } },
+    { "appearance": "tinted", "value": "automatic" }
+  ],
+  "groups": [{
+    "layers": [{
+      "image-name": "aret-foreground-mono-white.svg",
+      "name": "Cresta Ossidiana",
+      "fill-specializations": [
+        { "value": { "solid": "extended-srgb:0.74118,0.32157,0.12549,1.00000" } },
+        { "appearance": "dark", "value": { "solid": "extended-srgb:1.00000,0.59608,0.35686,1.00000" } },
+        { "appearance": "tinted", "value": { "solid": "extended-srgb:1.00000,1.00000,1.00000,1.00000" } }
+      ]
+    }]
+  }],
+  "supported-platforms": { "squares": ["iOS"] }
+}

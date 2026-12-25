@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/aret_mark.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
@@ -256,13 +257,19 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                       builder: (context, value, _) => value.text.isEmpty
                           // A decorative badge: nothing for screen readers
                           ? const ExcludeSemantics(
-                              child: Text(
-                                'ARET',
-                                style: TextStyle(
-                                  fontSize: 9,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.53,
-                                ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  AretMark(size: 26),
+                                  Text(
+                                    'ARET',
+                                    style: TextStyle(
+                                      fontSize: 9,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 1.53,
+                                    ),
+                                  ),
+                                ],
                               ),
                             )
                           : IconButton(
