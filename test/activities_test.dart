@@ -286,6 +286,36 @@ void main() {
     expect(find.textContaining('sync'), findsNothing);
   });
 
+  testWidgets('a hike only on the account draws its shape from the summary\'s line', (
+    tester,
+  ) async {
+    // After a reinstall: nothing on this phone
+    recorder();
+    await pump(
+      tester,
+      const TracksScreen(),
+      remote: [
+        {
+          ...summary('c', 'Pania', '07-01'),
+          'preview': [
+            [10.3, 44.0],
+            [10.30123, 44.009],
+            [10.31, 44.009],
+          ],
+        },
+        summary('d', 'Old hike', '06-01'),
+      ],
+    );
+    final shapes = tester.widgetList<TraceShape>(find.byType(TraceShape)).toList();
+    expect(shapes.first.line, const [
+      LatLng(44.0, 10.3),
+      LatLng(44.009, 10.30123),
+      LatLng(44.009, 10.31),
+    ]);
+    // A summary without a line (fewer than 2 points) keeps the empty frame
+    expect(shapes.last.line, isEmpty);
+  });
+
   testWidgets('a card is one button, at least 48 px, that opens the hike', (tester) async {
     final semantics = tester.ensureSemantics();
     recorder(local: [_local('a', 'Escursione del 20 dic', _t0)]);
