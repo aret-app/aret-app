@@ -1,0 +1,147 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+
+import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/app/appearance.dart';
+import 'package:aret/app/providers.dart';
+import 'package:aret/app/theme.dart';
+import 'package:aret/features/weather/rain_along_the_way.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'route_rain_test.dart' show pickWeatherDay;
+import 'support/fake_api.dart';
+import 'support/weather_trip.dart';
+
+void main() {
+  for (final palette in Palette.values) {
+    for (final brightness in Brightness.values) {
+      testWidgets('Italian route weather · ${palette.name} · ${brightness.name}', (t) async {
+        t.platformDispatcher.platformBrightnessTestValue = brightness;
+        addTearDown(t.platformDispatcher.clearPlatformBrightnessTestValue);
+        addTearDown(t.view.reset);
+
+        await t.runAsync(() async {
+          for (final (name, path) in [
+            ('Inter', 'assets/fonts/Inter.ttf'),
+            ('MaterialIcons', 'fonts/MaterialIcons-Regular.otf'),
+          ]) {
+            await (FontLoader(name)..addFont(rootBundle.load(path))).load();
+          }
+        });
+        t.view.physicalSize = const Size(410, 900);
+        t.view.devicePixelRatio = 1;
+        final route = shortTrip();
+        final body = daysFixture()
+          ..['fetched_at'] = DateTime.now().toUtc().toIso8601String()
+          ..['data'] = {
+            'attribution': 'Weather data by Open-Meteo.com',
+            'license': 'CC BY 4.0',
+            'url': 'https://open-meteo.com',
+          };
+        sampleTrip(body, firstUtc: 8, count: 9);
+        final days = body['days'] as List;
+        for (final item in days) {
+          (item as Map)['alerts_checked'] = true;
+        }
+        final windy = days[3] as Map;
+        for (final d in windy['departures'] as List) {
+          ((d['places'] as List).last as Map)['gusts_kmh'] = 72;
+        }
+        (days.last as Map)['alerts_checked'] = false;
+        final alert = days[2] as Map;
+        alert['alerts'] = [
+          {
+            'date': alert['date'],
+            'zone': 'Serchio-Garfagnana-Lima',
+            'level': 'yellow',
+            'storms': 'yellow',
+            'distance_m': 0,
+          },
+        ];
+        final api = FakeApi({
+          '/api/weather/v1/route': (_) => (status: 200, body: fixture('route_rain_answer')),
+          '/api/weather/v1/route/days': (_) => (status: 200, body: body),
+        });
+        final key = GlobalKey();
+        await t.pumpWidget(
+          ProviderScope(
+            overrides: [dioProvider.overrideWithValue(api.dio())],
+            child: RepaintBoundary(
+              key: key,
+              child: MaterialApp(
+                debugShowCheckedModeBanner: false,
+                theme: lightTheme(palette),
+                darkTheme: darkTheme(palette),
+                locale: const Locale('it'),
+                supportedLocales: const [Locale('it')],
+                localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                home: Scaffold(
+                  body: SingleChildScrollView(child: RainAlongTheWay(route: route)),
+                ),
+              ),
+            ),
+          ),
+        );
+        await t.pumpAndSettle();
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 150)));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Meteo sul percorso'));
+        await t.pumpAndSettle();
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 200)));
+        await t.pumpAndSettle();
+        // Optional review artefacts only. Never write screenshots into source control.
+        Future<void> save(String name) async {
+          await t.pumpAndSettle();
+          if (!const bool.fromEnvironment('WEATHER_SCREENSHOTS') ||
+              palette != Palette.obsidian ||
+              brightness != Brightness.dark) {
+            return;
+          }
+          final boundary = key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+          await t.runAsync(() async {
+            final img = await boundary.toImage(pixelRatio: 1);
+            final bytes = await img.toByteData(format: ui.ImageByteFormat.png);
+            final directory = Directory('build/weather')..createSync(recursive: true);
+            File('${directory.path}/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+            img.dispose();
+          });
+        }
+
+        final answer = RouteDaysAnswer.fromJson(body);
+        await pickWeatherDay(t, answer.days[1]);
+        expect(find.textContaining('FASCIA MENO ESPOSTA'), findsOneWidget);
+        expect(find.textContaining('Allerta gialla'), findsNothing);
+        expect(find.text('Rientro'), findsOneWidget);
+        await save('meteo');
+        await t.tap(find.byKey(const ValueKey('weather-date')));
+        await save('giorni');
+        for (final d in answer.days) {
+          expect(find.byKey(ValueKey(d.date)), findsOneWidget);
+        }
+        await t.tap(find.byKey(ValueKey(answer.days[2].date)));
+        await save('allerta');
+        expect(find.textContaining('Allerta gialla'), findsOneWidget);
+        expect(find.text('Nessuna fascia favorevole'), findsOneWidget);
+        expect(find.textContaining('FASCIA MENO ESPOSTA'), findsNothing);
+        expect(
+          t.getTopLeft(find.textContaining('Allerta gialla')).dy,
+          lessThan(t.getTopLeft(find.text('Nessuna fascia favorevole')).dy),
+        );
+        await pickWeatherDay(t, answer.days[3]);
+        expect(find.text('Nessuna fascia favorevole'), findsOneWidget);
+        expect(find.textContaining('Raffiche al rientro'), findsOneWidget);
+        await save('raffiche');
+        await pickWeatherDay(t, answer.days.last);
+        expect(find.text('Dati insufficienti'), findsOneWidget);
+        expect(find.textContaining('Bollettino non verificato'), findsOneWidget);
+        expect(find.text('Rientro'), findsOneWidget);
+        await save('incompleto');
+        await t.pumpWidget(const SizedBox());
+      });
+    }
+  }
+}

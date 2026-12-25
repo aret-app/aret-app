@@ -26,7 +26,6 @@ import 'package:aret/features/tracks/tracks_screen.dart';
 import 'package:aret/features/weather/radar.dart';
 import 'package:aret/features/weather/radar_bar.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
-import 'package:aret/features/weather/time_format.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -41,7 +40,7 @@ import 'near_tours_test.dart' show nearToursAnswer, pania;
 import 'place_search_test.dart'
     show monteCroceAnswer, pumpMapSearch, pumpSearch, scrollToTheLastResult;
 import 'radar_test.dart' show lastFrames, radarAt;
-import 'route_rain_test.dart' show openPage;
+import 'route_rain_test.dart' show openPage, pickWeatherDay, openDepartures;
 import 'support/fake_api.dart';
 import 'support/fake_kratos.dart';
 import 'tracks_test.dart' show summary;
@@ -628,22 +627,21 @@ void main() {
 
   atEverySize('the rain panel and its details', (tester) async {
     await weatherPage(tester, days: 200);
-    await tester.ensureVisible(find.text('Data, sources and limits'));
-    await tester.tap(find.text('Data, sources and limits'));
+    await tester.ensureVisible(find.text('Sources and limits'));
+    await tester.tap(find.text('Sources and limits'));
     await tester.pumpAndSettle();
-    expect(find.text('Rain along the way'), findsOneWidget);
+    expect(find.textContaining('7 km grid'), findsOneWidget);
   });
 
   atEverySize('the next days: a day, its departures and the conditions', (tester) async {
     await weatherPage(tester, days: 200);
-    expect(find.text('Next days'), findsOneWidget);
-    final last = RouteDaysAnswer.fromJson(daysFixture()).days.last;
-    final label = day(DateTime.parse(last.date)).split(' ').take(2).join(' ');
-    await tester.ensureVisible(find.text(label));
-    await tester.tap(find.text(label));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('High point'));
-    expect(find.textContaining(' → '), findsNWidgets(9));
+    await pickWeatherDay(tester, RouteDaysAnswer.fromJson(daysFixture()).days.last);
+    await openDepartures(tester);
+    expect(
+      find.descendant(of: find.byType(BottomSheet), matching: find.text('High point')),
+      findsOneWidget,
+    );
+    expect(find.textContaining(' → '), findsNWidgets(17));
   });
 
   atEverySize('the weather page and its card without a forecast', (tester) async {
