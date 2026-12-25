@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
+import '../../app/aret_mark.dart';
 import '../../app/language.dart';
 import '../../app/providers.dart';
 import '../me/mailpit.dart';
@@ -140,6 +141,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with _Submitting {
     return AccountPage(
       title: context.words('Log in', 'Accedi'),
       children: [
+        const Center(child: AretMark(size: 64)),
         Text(
           closedBeta
               ? context.words(
