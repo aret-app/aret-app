@@ -119,22 +119,17 @@ class _Shell extends StatelessWidget {
     };
     return LayoutBuilder(
       builder: (context, box) {
-        final wide = box.maxWidth >= wideLayout;
-        final dock = Padding(
-          padding: wide ? const EdgeInsets.all(4) : const EdgeInsets.symmetric(horizontal: 4),
-          child: Flex(
-            direction: wide ? Axis.vertical : Axis.horizontal,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (index, section) in sections.indexed)
-                if (wide)
-                  _destination(context, index, label(section))
-                else
-                  Expanded(child: _destination(context, index, label(section), phone: true)),
-            ],
-          ),
-        );
-        if (wide) {
+        if (box.maxWidth >= wideLayout) {
+          final dock = Padding(
+            padding: const EdgeInsets.all(4),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (index, section) in sections.indexed)
+                  _destination(context, index, label(section)),
+              ],
+            ),
+          );
           return Scaffold(
             body: Row(
               children: [
@@ -150,18 +145,38 @@ class _Shell extends StatelessWidget {
             ),
           );
         }
+        // Reserve the entire footprint, including the floating margins. The shell's
+        // panels, map controls and fixed actions must end above the glass.
+        final enlarged = MediaQuery.textScalerOf(context).scale(12) > 16;
+        final compact = box.maxHeight < 700 || enlarged;
+        final tabHeight = enlarged
+            ? 48.0
+            : compact
+            ? 54.0
+            : 60.0;
+        final inset = compact ? 8.0 : 12.0;
         return Scaffold(
           body: ClipRect(child: shell),
-          bottomNavigationBar: Material(
+          bottomNavigationBar: SafeArea(
             key: const ValueKey('navigation-footer'),
-            color: Theme.of(context).scaffoldBackgroundColor,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
+            top: false,
+            minimum: EdgeInsets.fromLTRB(inset, compact ? 4 : 8, inset, 8),
+            child: Glass(
+              radius: compact ? 26 : 32,
+              child: Padding(
+                padding: EdgeInsets.all(compact ? 2 : 5),
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (final (index, section) in sections.indexed)
+                        Expanded(
+                          child: _destination(context, index, label(section), tabHeight: tabHeight),
+                        ),
+                    ],
+                  ),
                 ),
               ),
-              child: SafeArea(top: false, child: dock),
             ),
           ),
         );
@@ -169,46 +184,46 @@ class _Shell extends StatelessWidget {
     );
   }
 
-  Widget _destination(BuildContext context, int index, String label, {bool phone = false}) {
-    // Let enlarged labels wrap, reclaiming padding before taking space from the map.
-    final enlarged = phone && MediaQuery.textScalerOf(context).scale(12) > 16;
+  Widget _destination(BuildContext context, int index, String label, {double? tabHeight}) {
+    final phone = tabHeight != null;
     final active = index == shell.currentIndex;
     final scheme = Theme.of(context).colorScheme;
-    final color = active ? scheme.primary : scheme.onSurfaceVariant;
-    return Semantics(
-      selected: active,
-      button: true,
-      child: InkWell(
-        onTap: () => _go(index),
-        borderRadius: BorderRadius.circular(21),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 48, minWidth: 44),
-          child: Padding(
-            padding: switch ((phone, enlarged)) {
-              (false, _) => const EdgeInsets.fromLTRB(1, 6, 1, 1),
-              (true, false) => const EdgeInsets.fromLTRB(1, 6, 1, 4),
-              (true, true) => const EdgeInsets.fromLTRB(1, 3, 1, 2),
-            },
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                LineIcon(sections[index].glyph, size: phone ? 24 : 17, color: color),
-                SizedBox(height: phone ? 2 : 4),
-                Text(
-                  label,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    fontSize: phone ? 12 : 10,
-                    letterSpacing: 0,
-                    height: enlarged ? 1.05 : 1.2,
-                    fontWeight: FontWeight.w600,
-                    fontVariations: const [FontVariation.weight(650)],
-                    color: color,
-                  ),
+    final color = active
+        ? scheme.primary
+        : phone
+        ? scheme.onSurface
+        : scheme.onSurfaceVariant;
+    final enlarged = phone && MediaQuery.textScalerOf(context).scale(12) > 16;
+    final radius = BorderRadius.circular(phone ? tabHeight / 2 : 21);
+    final button = InkWell(
+      onTap: () => _go(index),
+      borderRadius: radius,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(minHeight: tabHeight ?? 48, minWidth: 44),
+        child: Padding(
+          padding: phone ? EdgeInsets.zero : const EdgeInsets.fromLTRB(1, 6, 1, 1),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              LineIcon(sections[index].glyph, size: phone ? 24 : 17, color: color),
+              SizedBox(height: phone ? 2 : 4),
+              Text(
+                label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: phone ? 12 : 10,
+                  letterSpacing: 0,
+                  height: enlarged ? 1.05 : 1.2,
+                  fontWeight: FontWeight.w600,
+                  fontVariations: [FontVariation.weight(phone && !active ? 500 : 650)],
+                  color: color,
                 ),
+              ),
+              if (!phone) ...[
                 const SizedBox(height: 3),
                 Container(
-                  width: phone ? 16 : 11,
+                  width: 11,
                   height: 2,
                   decoration: BoxDecoration(
                     color: active ? color : Colors.transparent,
@@ -216,10 +231,23 @@ class _Shell extends StatelessWidget {
                   ),
                 ),
               ],
-            ),
+            ],
           ),
         ),
       ),
+    );
+    return Semantics(
+      selected: active,
+      button: true,
+      child: phone && active
+          ? Ink(
+              decoration: BoxDecoration(
+                borderRadius: radius,
+                color: scheme.primary.withValues(alpha: .12),
+              ),
+              child: button,
+            )
+          : button,
     );
   }
 }
