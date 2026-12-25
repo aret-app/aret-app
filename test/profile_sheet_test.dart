@@ -48,18 +48,25 @@ void main() {
         final sheet = t
             .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
             .controller!;
-        expect(sheet.size, closeTo(.56, .01));
-        // Raised as far as it goes: 40 % of the map still shows above it
+        // The profile opens fully raised, at half the window
+        expect(sheet.size, closeTo(.50, .001));
+        final opened = t.getRect(chart);
+        final action = t.getTopLeft(find.byKey(const ValueKey('route-action'))).dy;
+        // At normal text the chart starts inside the opened sheet; scrolling the sheet shows it whole
+        if (scale == 1) {
+          expect(opened.top, inInclusiveRange(action - sheet.pixels, action - 40));
+        }
+        // Raised as far as it goes: half the map still shows above it
         sheet.jumpTo(1);
         await t.pumpAndSettle();
-        expect(sheet.size, closeTo(.60, .001));
+        expect(sheet.size, closeTo(.50, .001));
         await t.ensureVisible(chart);
         await t.pumpAndSettle();
         final rect = t.getRect(chart);
         final g = await t.startGesture(rect.center);
         await g.moveBy(const Offset(30, 0));
         await t.pumpAndSettle();
-        expect(sheet.size, closeTo(.56, .01));
+        expect(sheet.size, closeTo(.50, .001));
         final padding = MediaQuery.paddingOf(t.element(find.byKey(map)));
         expect(padding.bottom, closeTo(sheet.pixels, 1));
         final viewport = t.getSize(find.byKey(map));

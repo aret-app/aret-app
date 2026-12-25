@@ -6,7 +6,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart' show Slope, PlacePassed;
 import '../../app/language.dart';
-import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
 import '../map/place_icons.dart';
 import 'backend_labels.dart';
@@ -142,19 +141,15 @@ class RouteCard extends StatelessWidget {
               border: Border.all(color: theme.colorScheme.outlineVariant),
             ),
             padding: const EdgeInsets.all(6),
-            child: Builder(
-              builder: (chart) => ElevationChart(
-                key: ValueKey(
-                  Object.hash(route.title, route.lengthM, Object.hashAll(route.positions)),
-                ),
-                height: 126,
-                samples: route.samples,
-                returns: route.shape != 'one way',
-                onCursor: (distance) {
-                  if (distance != null) InspectProfile(chart).dispatch(chart);
-                  onMark?.call(distance == null ? null : route.positionAt(distance));
-                },
+            child: ElevationChart(
+              key: ValueKey(
+                Object.hash(route.title, route.lengthM, Object.hashAll(route.positions)),
               ),
+              height: 126,
+              samples: route.samples,
+              returns: route.shape != 'one way',
+              onCursor: (distance) =>
+                  onMark?.call(distance == null ? null : route.positionAt(distance)),
             ),
           ),
         ],

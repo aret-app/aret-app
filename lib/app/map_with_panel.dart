@@ -14,12 +14,6 @@ const wideLayout = 800.0;
 /// little height) only their ⓘ chip, still a 44 pt target.
 const fullCredits = 56.0, compactCredits = 44.0;
 
-/// Keep a chart mounted while revealing the corresponding map position.
-class InspectProfile extends Notification {
-  const InspectProfile(this.chart);
-  final BuildContext chart;
-}
-
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
 ///
 /// The shell and optional action each reserve their own space outside the map viewport.
@@ -42,7 +36,7 @@ class MapWithPanel extends StatefulWidget {
   /// panel never covers them (product owner, 2026-12-24).
   final double controls;
 
-  /// On phones, the panel sits at its natural height (up to 60 % of the window, less where
+  /// On phones, the panel sits at its natural height (up to 50 % of the window, less where
   /// [controls] need the room) instead of in a draggable sheet: for a short panel such as a found
   /// place.
   final bool compact;
@@ -207,26 +201,20 @@ class _MapWithPanelState extends State<MapWithPanel> {
         builder: (context, box) {
           final height = box.maxHeight;
           final insets = MediaQuery.paddingOf(context);
-          // Preserve room for the header, selected point and source link.
-          final reserved = insets.top + (widget.profile ? 174.0 : 128.0);
-          const middle = .56;
-          // At most this share of the window: 40 % of the map always shows above a raised panel
-          const highest = .60;
-          final initial = widget.profile ? middle : .42;
+          // At most half the window: half the map always shows above a raised panel (product
+          // owner, 2026-12-25), so the elevation profile opens there, fully raised
+          const highest = .50;
+          final initial = widget.profile ? highest : .42;
           final folded = (72 / height).clamp(.14, .42);
-          // Keep the attribution tappable even with the sheet fully extended.
-          final tallest = widget.credit == null
-              ? highest
-              : max(middle, min(highest, 1 - reserved / height));
           // Under the safe area, the overlay's controls and the credits stay above the panel; the
           // credits shrink to their chip where their full line would take the panel's room
           double room(double credits) => 1 - (insets.top + widget.controls + credits) / height;
           final credits = widget.credit == null
               ? 0.0
-              : panel != null && room(fullCredits) < tallest
+              : panel != null && room(fullCredits) < highest
               ? compactCredits
               : fullCredits;
-          final top = max(folded, min(tallest, room(credits)));
+          final top = max(folded, min(highest, room(credits)));
           final start = min(initial, top);
           final bottom = bottomWith(credits);
           if (widget.compact && panel != null) {
@@ -318,30 +306,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                               ),
                             ),
                           ),
-                          NotificationListener<InspectProfile>(
-                            onNotification: (notification) {
-                              if (_sheet.isAttached && _sheet.size > middle) {
-                                _sheet.jumpTo(middle);
-                                final chart = notification.chart;
-                                WidgetsBinding.instance.addPostFrameCallback((_) {
-                                  if (!chart.mounted || !_sheet.isAttached) return;
-                                  final render = chart.findRenderObject();
-                                  if (render == null || !render.attached) return;
-                                  // Already visible profiles stay under the finger. Only scroll
-                                  // when enlarged text would put the chart behind the dock.
-                                  final frame = this.context.findRenderObject();
-                                  if (render is! RenderBox || frame is! RenderBox) return;
-                                  final y = render.localToGlobal(Offset.zero, ancestor: frame).dy;
-                                  if (y < height - _sheet.pixels ||
-                                      y + render.size.height > height) {
-                                    scroll.position.ensureVisible(render, alignment: .45);
-                                  }
-                                });
-                              }
-                              return true;
-                            },
-                            child: panel,
-                          ),
+                          panel,
                         ],
                       ),
                     ),
