@@ -64,6 +64,20 @@ void main() {
     }
   });
 
+  test('selected tab contrast on the glass and opaque footer', () {
+    for (final palette in Palette.values) {
+      for (final dark in [false, true]) {
+        final c = colorsFor(palette, dark);
+        for (final surface in [c.surface, Color.alphaBlend(c.glass, c.background)]) {
+          final pill = Color.alphaBlend(c.action.withValues(alpha: .12), surface);
+          final a = c.action.computeLuminance() + .05;
+          final b = pill.computeLuminance() + .05;
+          expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5), reason: '$palette dark=$dark');
+        }
+      }
+    }
+  });
+
   test('base paint patches touch only existing colour properties', () async {
     final style =
         jsonDecode(await rootBundle.loadString('assets/map/style.json')) as Map<String, dynamic>;
@@ -475,15 +489,30 @@ void main() {
       await tester.pumpAndSettle();
       final footer = find.byKey(const ValueKey('navigation-footer'));
       final height = tester.getSize(footer).height;
-      if (scale == 1) expect(height, lessThanOrEqualTo(56));
+      final capsule = find.descendant(of: footer, matching: find.byType(Glass));
+      final frame = tester.getRect(capsule);
+      expect(frame.left, greaterThanOrEqualTo(8));
+      expect(frame.left, 390 - frame.right);
+      expect(frame.bottom, 844 - 8);
+      if (scale == 1) expect(frame.height, 72);
+      final blur = find.descendant(of: capsule, matching: find.byType(BackdropFilter));
+      expect(blur, findsOneWidget);
+      tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+        highContrast: true,
+      );
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpAndSettle();
+      expect(blur, findsNothing);
+      expect(tester.getRect(capsule), frame);
       tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
       await tester.pumpAndSettle();
       for (final label in ['Pianifica', 'Attività', 'Profilo', 'Mappa']) {
         final tab = find.descendant(of: footer, matching: find.text(label));
         await tester.tap(tab);
         await tester.pumpAndSettle();
-        expect(tester.getSize(footer).height, closeTo(height + 34, 0.1));
+        expect(tester.getSize(footer).height, closeTo(height - 8 + 34, 0.1));
         final target = tester.getRect(find.ancestor(of: tab, matching: find.byType(InkWell)).first);
+        expect(tester.getRect(capsule).bottom, 844 - 34);
         expect(target.width, greaterThanOrEqualTo(44));
         expect(target.height, greaterThanOrEqualTo(44));
         expect(target.bottom, lessThanOrEqualTo(844 - 34));
