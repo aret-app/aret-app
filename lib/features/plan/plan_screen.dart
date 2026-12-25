@@ -8,10 +8,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
-import '../../app/save_file.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layer_toggles.dart';
@@ -22,7 +22,6 @@ import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
 import '../recording/recording_widgets.dart';
 import '../route/credit.dart';
-import '../route/format.dart';
 import '../route/grades.dart';
 import '../route/route_card.dart';
 import '../route/route_view.dart';
@@ -89,12 +88,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     setState(() => _picking = on);
   }
 
-  Future<void> _add(PlanPoint point) async {
-    final planner = ref.read(plannerProvider.notifier);
+  void _add(PlanPoint point) {
+    final state = ref.read(plannerProvider);
+    if (state.full) return;
     final pending = _destination;
     if (pending != null) setState(() => _destination = null);
-    await planner.add(point);
-    if (pending != null && mounted) await planner.add(pending);
+    ref.read(plannerProvider.notifier).stage([...state.points, point, ?pending]);
   }
 
   Future<void> _draw(PlannerState state) async {
@@ -131,6 +130,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     });
     final planned = ref.watch(plannerProvider);
     final route = planned.route?.asData?.value.route;
+    final live =
+        ref.watch(recordingProvider.select((s) => s.recording)) ||
+        ref.watch(pausedHikeProvider) != null;
     final planTitle = planned.displayTitle(italian: context.italian);
     final planner = ref.read(plannerProvider.notifier);
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
@@ -141,6 +143,24 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             if (planned.points.length > 1)
               for (final p in planned.points) p.position,
           ];
+    final valid =
+        planned.canPlan &&
+        planned.route is! AsyncLoading &&
+        (planned.trace != null ||
+            [
+              for (var i = 1; i < planned.points.length; i++)
+                planned.points[i].position != planned.points[i - 1].position,
+            ].every((different) => different));
+    final calculate = FilledButton(
+      style: Minimal.action(context, solid: true),
+      onPressed: valid
+          ? () {
+              _setPicking(false);
+              planner.calculate();
+            }
+          : null,
+      child: Text(context.words('Calculate route', 'Calcola percorso')),
+    );
     final fit = switch (_layers) {
       final layers? when path.isNotEmpty => () => layers.fit(path),
       _ => null,
@@ -158,8 +178,17 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         }
       },
       child: MapWithPanel(
-        focusOverlay: radar ? RadarFocus(title: route == null ? null : planTitle) : null,
-        action: planned.canPlan && route != null && ref.watch(freeRecordingSupportedProvider)
+        focusOverlay: radar
+            ? RadarFocus(
+                credits: LiveMapCredits(layers: () => _layers),
+                title: route == null ? null : planTitle,
+              )
+            : null,
+        action: live
+            ? const RecordButton()
+            : route == null
+            ? calculate
+            : planned.canPlan && ref.watch(freeRecordingSupportedProvider)
             ? StartRecordingButton(
                 plannedM: route.lengthM,
                 minutes: route.durationMin,
@@ -169,7 +198,46 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               )
             : null,
         profile: planned.route?.value != null,
-        credit: const MapSources(),
+        bottom: !_picking || planned.full
+            ? null
+            : Align(
+                alignment: Alignment.bottomCenter,
+                child: IgnorePointer(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 66, 8),
+                    child: SingleChildScrollView(
+                      child: Glass(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                          child: Text(
+                            planned.points.isEmpty
+                                ? context.words(
+                                    'Tap the map to choose the start',
+                                    'Tocca la mappa per scegliere la partenza',
+                                  )
+                                : planned.points.length == 1
+                                ? planned.roundTrip
+                                      ? context.words(
+                                          'Tap the turning point',
+                                          'Tocca il giro di boa',
+                                        )
+                                      : context.words(
+                                          'Tap the map to choose the destination',
+                                          'Tocca la mappa per scegliere l’arrivo',
+                                        )
+                                : context.words(
+                                    'Tap to add a point',
+                                    'Tocca per aggiungere un punto',
+                                  ),
+                            style: Minimal.label,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        credit: LiveMapCredits(layers: () => _layers),
         // Room for one button in the corner
         controls: 10 + 44 + 8,
         map: AretMap(
@@ -233,7 +301,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               _failure(context, error),
               const SizedBox(height: 6),
             ],
-            Text(context.words('Plan', 'Pianifica'), style: Minimal.title),
+            Text(context.words('Plan', 'Pianifica'), style: Minimal.title.copyWith(fontSize: 24)),
             const SizedBox(height: 6),
             Text(
               planned.trace != null
@@ -244,8 +312,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                   : context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
               style: Minimal.note(context),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 8),
             _editor(context, planner, planned),
+            if (live && route == null) calculate,
           ],
         ),
       ),
@@ -260,17 +329,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     ),
   );
 
-  Future<void> _gpx(BuildContext context, WidgetRef ref, String title) async {
-    final italian = context.italian;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      final bytes = await ref.read(plannerProvider.notifier).gpx();
-      await saveFile(bytes, name: gpxFileName(title), mimeType: 'application/gpx+xml');
-    } on Exception catch (error) {
-      messenger.showSnackBar(SnackBar(content: Text(describeApiError(error, italian: italian))));
-    }
-  }
-
   Widget _points(BuildContext context, Planner planner, PlannerState state) {
     final points = state.points;
     if (points.isEmpty) return const SizedBox.shrink();
@@ -279,7 +337,11 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       primary: false,
       physics: const NeverScrollableScrollPhysics(),
       buildDefaultDragHandles: false,
-      onReorderItem: planner.move,
+      onReorderItem: (from, to) {
+        final ordered = [...points];
+        ordered.insert(to, ordered.removeAt(from));
+        planner.stage(ordered);
+      },
       children: [
         for (final (i, point) in points.indexed)
           Container(
@@ -293,6 +355,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             ),
             child: Row(
               children: [
+                Icon(
+                  i == 0 ? Icons.radio_button_unchecked : Icons.place,
+                  size: 18,
+                  color: i == 0 ? null : Theme.of(context).colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     [
@@ -311,7 +379,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 ),
                 IconButton(
                   tooltip: context.words('Remove', 'Rimuovi'),
-                  onPressed: () => planner.remove(i),
+                  onPressed: () => planner.stage([...points]..removeAt(i)),
                   icon: const Icon(Icons.close, size: 16),
                 ),
                 if (points.length > 1)
@@ -336,6 +404,27 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   Widget _editor(BuildContext context, Planner planner, PlannerState state) {
     final points = state.points;
     final title = state.displayTitle(italian: context.italian);
+    final start = context.words('Start', 'Partenza');
+    final endLabel = state.roundTrip
+        ? context.words('Turning point', 'Giro di boa')
+        : context.words('Destination', 'Arrivo');
+    final via = context.words('Add waypoint', 'Aggiungi tappa');
+    final colors = Theme.of(context).colorScheme;
+    Widget pointRow(Widget child, {bool first = false, bool waypoint = false}) => Row(
+      children: [
+        Icon(
+          first
+              ? Icons.radio_button_unchecked
+              : waypoint
+              ? Icons.add
+              : Icons.place,
+          size: 20,
+          color: first ? colors.onSurface : colors.primary,
+        ),
+        const SizedBox(width: 10),
+        Expanded(child: child),
+      ],
+    );
     Widget field(String hint, {bool end = false}) => PlaceSearchField(
       key: ValueKey(hint),
       planner: true,
@@ -350,6 +439,9 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         );
         if (end && points.isEmpty) {
           setState(() => _destination = point);
+        } else if (points.length >= 2) {
+          // A searched waypoint belongs before the destination already chosen.
+          planner.stage([...points]..insert(points.length - 1, point));
         } else {
           _add(point);
         }
@@ -358,15 +450,52 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        SegmentedButton<bool>(
+          style: SegmentedButton.styleFrom(
+            selectedBackgroundColor: colors.primaryContainer,
+            selectedForegroundColor: colors.primary,
+            minimumSize: const Size(44, 44),
+            textStyle: Minimal.label,
+          ),
+          showSelectedIcon: false,
+          segments: [
+            ButtonSegment(value: false, label: Text(context.words('Search', 'Cerca'))),
+            ButtonSegment(value: true, label: Text(context.words('On map', 'Sulla mappa'))),
+          ],
+          selected: {_picking},
+          onSelectionChanged: (v) => _setPicking(v.single),
+        ),
+        const SizedBox(height: 8),
         _points(context, planner, state),
-        if (points.isEmpty) ...[
-          field(context.words('Search for a start', 'Cerca la partenza')),
+        if (_picking) ...[
+          for (final label in [
+            if (points.isEmpty) start,
+            if (points.length < 2 && _destination == null) endLabel,
+          ])
+            pointRow(
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Text(
+                  '$label · ${context.words("Not selected", "Da selezionare")}',
+                  style: Minimal.note(context),
+                ),
+              ),
+              first: label == start,
+            ),
+          if (points.isNotEmpty)
+            OutlinedButton.icon(
+              onPressed: () => planner.stage([...points]..removeLast()),
+              icon: const Icon(Icons.undo),
+              label: Text(context.words('Undo last point', 'Annulla ultimo punto')),
+            ),
+        ] else if (points.isEmpty) ...[
+          pointRow(field(context.words('Search for a start', 'Cerca la partenza')), first: true),
           const SizedBox(height: 7),
         ],
         if (_destination case final end?)
           Row(
             children: [
-              Expanded(child: Text(end.displayName(italian: context.italian))),
+              Expanded(child: Text('$endLabel · ${end.displayName(italian: context.italian)}')),
               IconButton(
                 tooltip: context.words('Remove', 'Rimuovi'),
                 onPressed: () => setState(() => _destination = null),
@@ -374,27 +503,31 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               ),
             ],
           )
-        else if (points.length < 2)
-          field(context.words('Search for a destination', 'Cerca l’arrivo'), end: true)
-        else if (!state.full)
-          field(context.words('Add a place', 'Aggiungi una località')),
+        else if (!_picking && points.length < 2)
+          pointRow(
+            field(
+              state.roundTrip
+                  ? endLabel
+                  : context.words('Search for a destination', 'Cerca l’arrivo'),
+              end: true,
+            ),
+          )
+        else if (!_picking && !state.full)
+          pointRow(field(via), waypoint: true),
+        if (state.full)
+          Text(context.words('Maximum $maxPlanPoints points', 'Massimo $maxPlanPoints punti')),
         const SizedBox(height: 4),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(context.words('Pick on the map', 'Scegli sulla mappa')),
-          subtitle: Text(
-            state.full
-                ? context.words(
-                    '$maxPlanPoints points at most: remove one to add another',
-                    'Al massimo $maxPlanPoints punti: togline uno per aggiungerne un altro',
-                  )
-                : context.words('Tap the map to add points', 'Tocca la mappa per aggiungere punti'),
-          ),
-          value: _picking,
-          onChanged: _setPicking,
-        ),
         Disclosure(
+          icon: Icons.tune,
           title: context.words('Route options', 'Opzioni percorso'),
+          subtitle: [
+            state.roundTrip
+                ? context.words('Round trip', 'Andata e ritorno')
+                : context.words('One way', 'Solo andata'),
+            state.maxSac == null
+                ? context.words('Any difficulty', 'Qualsiasi difficoltà')
+                : 'T${state.maxSac}',
+          ].join(' · '),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -413,9 +546,12 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                   ),
                 ),
                 value: state.roundTrip,
-                onChanged: planner.setRoundTrip,
+                onChanged: (v) => planner.stage(points, roundTrip: v),
               ),
-              _DifficultyPicker(value: state.maxSac, onChanged: planner.setMaxSac),
+              _DifficultyPicker(
+                value: state.maxSac,
+                onChanged: (v) => planner.stage(points, maxSac: () => v),
+              ),
             ],
           ),
         ),
@@ -434,7 +570,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       ? context.words('Round trip', 'Andata e ritorno')
                       : context.words('One way', 'Sola andata'),
                   onMark: (spot) => _layers?.mark(spot, follow: true),
-                  onGpx: () => _gpx(context, ref, title),
                   weather: RainAlongTheWay(
                     // A new route starts a new check (two traces may share their ends)
                     key: ValueKey(

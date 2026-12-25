@@ -357,7 +357,7 @@ void main() {
     await tester.tap(delete);
     await tester.pumpAndSettle();
     expect(find.text('hike a'), findsNothing);
-    expect(find.text('Delete “Escursione del 20 dic” from this iPhone?'), findsOneWidget);
+    expect(find.text('It will be removed from this iPhone.'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(TraceShape).first);
@@ -398,8 +398,8 @@ void main() {
       for (final choice in ['Cancel', 'Delete']) {
         expect(deletes(calls), isEmpty);
         await deleteCard(tester, 'Local hike');
-        expect(find.text('Delete “Local hike” from this iPhone?'), findsOneWidget);
-        expect(find.text('This cannot be undone.'), findsOneWidget);
+        expect(find.text('It will be removed from this iPhone.'), findsOneWidget);
+        expect(find.text('Delete activity?'), findsOneWidget);
         await tester.tap(find.text(choice));
         await settle(tester);
       }
@@ -431,7 +431,7 @@ void main() {
       );
       await deleteCard(tester, 'Synced hike');
       expect(
-        find.text('Delete “Synced hike” from this iPhone and from your account?'),
+        find.text('It will be removed from this iPhone and from your account.'),
         findsOneWidget,
       );
       await tester.tap(find.text('Delete'));
@@ -500,7 +500,7 @@ void main() {
       );
       for (final shown in [true, false]) {
         await deleteCard(tester, 'Remote hike');
-        expect(find.text('Delete “Remote hike” from your account?'), findsOneWidget);
+        expect(find.text('It will be removed from your account.'), findsOneWidget);
         await tester.tap(find.text('Delete'));
         await settle(tester);
         expect(find.text('down for a moment'), shown ? findsOneWidget : findsNothing);
@@ -564,7 +564,7 @@ void main() {
       expect(find.text('Rename'), findsNothing, reason: 'Rename stays in the menu, apart');
       await tester.tap(button);
       await tester.pumpAndSettle();
-      expect(find.text('Delete “Pania” from your account?'), findsOneWidget);
+      expect(find.text('It will be removed from your account.'), findsOneWidget);
       await tester.tap(find.text('Delete').last);
       await settle(tester);
       expect(api.requests.single.method, 'DELETE');

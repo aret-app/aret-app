@@ -38,7 +38,7 @@ const tourColors = [
 /// The selected tour or planned route.
 const routeColor = '#2a6fdb';
 
-/// The path walked in a recording, dotted over the route.
+/// The path walked in a recording, outlined over the route.
 const recordingColor = '#d9480f';
 
 /// Where rain becomes likely, and where a storm is a risk, along the route.
@@ -60,6 +60,25 @@ class RouteLayers {
     (:final size, :final padding) => markerViewport(size, padding),
     null => null,
   };
+
+  /// A single pan, keeping zoom and bearing, centred above the current sheet.
+  Future<void> centerPosition(LatLng here) async {
+    _revision++;
+    _pendingSpot = null;
+    _selection = null;
+    final rect = _viewport();
+    if (rect == null || rect.isEmpty) {
+      await map.animateCamera(CameraUpdate.newLatLng(here));
+      return;
+    }
+    final point = await map.toScreenLocation(here);
+    await map.animateCamera(
+      CameraUpdate.scrollBy(
+        point.x.toDouble() - rect.center.dx,
+        point.y.toDouble() - rect.center.dy,
+      ),
+    );
+  }
 
   double _bottomInset = 0;
   LatLng? _selection;
@@ -145,18 +164,23 @@ class RouteLayers {
       final feature = int.tryParse(id) ?? double.tryParse(id)?.toInt();
       if (feature != null) onRouteTapped?.call(feature ~/ idsPerRoute);
     });
-    // The walked path, dotted over the route, and where the hiker stopped
-    await map.addLineLayer(
-      _recording,
-      _recording,
-      const LineLayerProperties(
-        lineColor: recordingColor,
-        lineWidth: 4,
-        lineDasharray: [1, 1.5],
-        lineJoin: 'round',
-      ),
-      enableInteraction: false,
-    );
+    // A light casing separates the recorded line from both relief and the planned route.
+    for (final (id, color, width) in [
+      ('$_recording-edge', '#fffaf4', 6.0),
+      (_recording, recordingColor, 3.0),
+    ]) {
+      await map.addLineLayer(
+        _recording,
+        id,
+        LineLayerProperties(
+          lineColor: color,
+          lineWidth: width,
+          lineCap: 'round',
+          lineJoin: 'round',
+        ),
+        enableInteraction: false,
+      );
+    }
     await map.addCircleLayer(
       _breaks,
       _breaks,
@@ -369,23 +393,24 @@ class RouteLayers {
     });
   }
 
-  /// A recording's [path] as a dotted line, with a marker at each of its [breaks] (empty to hide).
-  Future<void> showRecording(List<LatLng> path, List<LatLng> breaks) async {
+  /// A recording's separate [paths], with a marker at each of its [breaks] (empty to hide).
+  Future<void> showRecording(List<List<LatLng>> paths, List<LatLng> breaks) async {
     if (!_installed) return;
     await map.setGeoJsonSource(_recording, {
       'type': 'FeatureCollection',
       'features': [
-        if (path.length >= 2)
-          {
-            'type': 'Feature',
-            'properties': <String, Object>{},
-            'geometry': {
-              'type': 'LineString',
-              'coordinates': [
-                for (final p in path) [p.longitude, p.latitude],
-              ],
+        for (final path in paths)
+          if (path.length >= 2)
+            {
+              'type': 'Feature',
+              'properties': <String, Object>{},
+              'geometry': {
+                'type': 'LineString',
+                'coordinates': [
+                  for (final p in path) [p.longitude, p.latitude],
+                ],
+              },
             },
-          },
       ],
     });
     await map.setGeoJsonSource(_breaks, {

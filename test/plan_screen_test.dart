@@ -1,6 +1,9 @@
+import 'dart:math' show Point;
+
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
+import 'package:aret/features/map/aret_map.dart';
 import 'package:aret/features/plan/plan_screen.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/free_recording.dart';
@@ -53,15 +56,35 @@ void main() {
     );
     expect(find.text('Cerca la partenza'), findsOneWidget);
     expect(find.text('Cerca l’arrivo'), findsOneWidget);
-    await tester.tap(find.text('Scegli sulla mappa'));
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Calcola percorso')).onPressed,
+      isNull,
+    );
+    await tester.tap(find.text('Sulla mappa'));
     await tester.pumpAndSettle();
+    final tap = tester.widget<AretMap>(find.byType(AretMap)).onTap!;
+    tap(const Point(0, 0), const LatLng(43.4765, 10.3619));
+    await tester.pumpAndSettle();
+    expect(find.text('Tocca la mappa per scegliere l’arrivo'), findsOneWidget);
+    tap(const Point(0, 0), const LatLng(43.4765, 10.3619));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Calcola percorso')).onPressed,
+      isNull,
+    );
+    await tester.ensureVisible(find.text('Annulla ultimo punto'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Annulla ultimo punto'));
+    await tester.pumpAndSettle();
+    expect(container.read(plannerProvider).points, hasLength(1));
+    tap(const Point(0, 0), const LatLng(43.4724, 10.3609));
+    await tester.pumpAndSettle();
+    expect(api.requests.where((r) => r.path == '/api/places/v1/plan'), isEmpty);
     await tester.drag(find.byType(ListView), const Offset(0, 400));
     await tester.pumpAndSettle();
-    final planner = container.read(plannerProvider.notifier);
-    await planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619)));
-    final planning = planner.add(PlanPoint.picked(const LatLng(43.4724, 10.3609)));
+    await tester.tap(find.text('Calcola percorso'));
     await tester.pumpAndSettle();
-    await planning;
+    final planner = container.read(plannerProvider.notifier);
     expect(api.requests.last.path, '/api/places/v1/plan');
     final error = find.text('Pianificazione non disponibile al momento. Riprova più tardi.');
     expect(error, findsOneWidget);
@@ -104,7 +127,6 @@ void main() {
       await tester.tap(options);
       await tester.pumpAndSettle();
       for (final (title, hint) in [
-        ('Scegli sulla mappa', 'Tocca la mappa per aggiungere punti'),
         ('Ritorna alla partenza', 'Da un altro sentiero, se disponibile'),
       ]) {
         final row = find.ancestor(of: find.text(title), matching: find.byType(SwitchListTile));

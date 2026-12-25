@@ -124,6 +124,7 @@ List<String> rainSummary(
   bool italian = false,
   bool includeAlerts = true,
   bool includeDemo = true,
+  bool compact = false,
 }) {
   final rain = answer.rainLikelyFrom;
   final storm = answer.stormRiskFrom;
@@ -140,6 +141,10 @@ List<String> rainSummary(
       _rainLine(rain, italian)
     else if (staleFirst)
       staleLine(answer.fetchedAt, italian: italian)
+    else if (compact)
+      italian
+          ? 'Pioggia non probabile${complete ? "" : " nel tratto coperto"}'
+          : 'Rain unlikely${complete ? "" : " on the covered section"}'
     else if (complete)
       italian
           ? 'Nessuna pioggia probabile prevista fino all’arrivo (previsione delle $forecast)'
@@ -149,6 +154,12 @@ List<String> rainSummary(
           ? 'Nessuna pioggia probabile prevista nel tratto coperto dalla previsione '
                 '(previsione delle $forecast)'
           : 'No likely rain forecast on the part the forecast covers (forecast of $forecast)',
+    if (compact &&
+        !unavailable &&
+        rain != null &&
+        storm != null &&
+        storm.distanceM < rain.distanceM)
+      _rainLine(rain, italian),
     // A storm after the rain still gets its line: it is the bigger risk
     if (!unavailable && storm != null && !_stormFirst(answer)) _stormLine(storm, italian),
     if (includeDemo && isDemo(answer.data))
@@ -334,7 +345,7 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     final italian = context.italian;
     final lines = value == null
         ? <String>[]
-        : rainSummary(value, italian: italian, includeAlerts: false);
+        : rainSummary(value, italian: italian, includeAlerts: false, compact: true);
     final theme = Theme.of(context);
     final warning =
         value != null &&
@@ -343,56 +354,45 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // No answer at all (no signal, a server error): the same placeholder as no data
-        if (value == null && _answer.hasError)
-          _Placeholder(text: weatherUnavailable(italian: italian)),
+        for (final alert in [...?value?.alerts, ..._additionalAlerts]) _Alert(alert: alert),
         if (value != null) ...[
-          for (final alert in [...value.alerts, ..._additionalAlerts]) _Alert(alert: alert),
           if (!value.alertsChecked)
             Text(
               context.words('Incomplete alert coverage', 'Copertura allerte incompleta'),
               style: Minimal.note(context),
             ),
-          // The status line in full: when and where rain or a storm comes (a safety rule)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 4),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  _unavailable(value)
-                      ? Icons.cloud_off_outlined
-                      : _stormFirst(value)
-                      ? Icons.thunderstorm_outlined
-                      : value.rainLikelyFrom != null
-                      ? Icons.umbrella_outlined
-                      : Icons.water_drop_outlined,
-                  size: 20,
-                  color: warning ? theme.colorScheme.error : null,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    lines.first,
-                    style: Minimal.label.copyWith(color: warning ? theme.colorScheme.error : null),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          for (final line in lines.skip(1)) Text(line, style: Minimal.note(context)),
         ],
         Container(
           decoration: _panel(context),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           child: _Link(
-            icon: Icons.water_drop_outlined,
+            icon: value == null || _unavailable(value)
+                ? Icons.cloud_off_outlined
+                : _stormFirst(value)
+                ? Icons.thunderstorm_outlined
+                : value.rainLikelyFrom != null
+                ? Icons.umbrella_outlined
+                : Icons.cloud_outlined,
             title: context.words('Weather on route', 'Meteo sul percorso'),
-            trailing: value != null
-                ? null
-                : _answer.isLoading
-                ? context.words('Loading…', 'Caricamento…')
-                : context.words('Unavailable', 'Non disponibile'),
+            summary: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (value == null)
+                  Text(
+                    _answer.isLoading
+                        ? context.words('Loading…', 'Caricamento…')
+                        : weatherUnavailable(italian: italian),
+                    style: Minimal.note(context),
+                  ),
+                for (final line in lines)
+                  Text(
+                    line,
+                    style: warning
+                        ? Minimal.label.copyWith(color: theme.colorScheme.error)
+                        : Minimal.note(context),
+                  ),
+              ],
+            ),
             onTap: () async {
               final walking = _walkingHere(ref.read(recordingProvider));
               final days = walking ? null : _planning.load();
@@ -439,7 +439,8 @@ class _RainAlongTheWayState extends ConsumerState<RainAlongTheWay> {
 }
 
 class _Link extends StatelessWidget {
-  const _Link({required this.title, required this.onTap, this.trailing, this.icon});
+  const _Link({required this.title, required this.onTap, this.trailing, this.icon, this.summary});
+  final Widget? summary;
   final IconData? icon;
   final String title;
   final String? trailing;
@@ -458,7 +459,16 @@ class _Link extends StatelessWidget {
               Icon(icon, color: Theme.of(context).colorScheme.primary),
               const SizedBox(width: 10),
             ],
-            Expanded(flex: 3, child: Text(title, style: Minimal.label)),
+            Expanded(
+              flex: 3,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title, style: Minimal.label),
+                  ?summary,
+                ],
+              ),
+            ),
             if (trailing case final text?)
               Expanded(
                 flex: 2,

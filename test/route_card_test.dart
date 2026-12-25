@@ -13,7 +13,6 @@ void main() {
   testWidgets('the card shows the route\'s data and marks spots on the map', (tester) async {
     final route = RouteView.fromTour(TourDetailAnswer.fromJson(fixture('tour_detail_answer')).tour);
     final marked = <LatLng?>[];
-    var gpx = 0;
     tester.view.physicalSize = const Size(900, 2400);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
@@ -26,7 +25,6 @@ void main() {
               route: route,
               credit: '© OpenStreetMap contributors (ODbL-1.0)',
               onMark: marked.add,
-              onGpx: () => gpx++,
               weather: const Text('Rain along the way'),
             ),
           ),
@@ -39,11 +37,12 @@ void main() {
       expect(find.text(value), findsWidgets);
     }
     expect(find.byType(ElevationChart), findsOneWidget);
-    // Folded, the card still shows the hardest grade and the data's credit
+    await tester.tap(find.text('Data and sources'));
+    await tester.pumpAndSettle();
     expect(route.difficulty, isNotNull);
     expect(find.textContaining(routeGradeLabel(route.difficulty, italian: false)), findsOneWidget);
     expect(find.text('© OpenStreetMap contributors (ODbL-1.0)'), findsOneWidget);
-    await tester.tap(find.text('Route details'));
+    await tester.tap(find.text('Waypoints and details'));
     await tester.pumpAndSettle();
     expect(find.text('Difficulty along the way'), findsOneWidget);
     expect(find.byType(ElevationChart), findsOneWidget);
@@ -65,9 +64,7 @@ void main() {
     await gesture.up();
     expect(marked.last, isNotNull);
 
-    await tester.ensureVisible(find.text('Download GPX'));
-    await tester.tap(find.text('Download GPX'));
-    expect(gpx, 1);
+    expect(find.text('Download GPX'), findsNothing);
   });
 
   testWidgets('a nearby summit is distinct from the sampled maximum', (tester) async {
@@ -92,12 +89,12 @@ void main() {
         ),
       ),
     );
-    await tester.ensureVisible(find.text('Route details'));
-    await tester.tap(find.text('Route details'));
+    await tester.ensureVisible(find.text('Waypoints and details'));
+    await tester.tap(find.text('Waypoints and details'));
     await tester.pumpAndSettle();
     expect(find.text('Track elevations'), findsOneWidget);
     expect(find.text('${highest.ele.round()} m'), findsOneWidget);
-    final more = find.text('See all').last;
+    final more = find.text('See all').first;
     await tester.ensureVisible(more);
     await tester.tap(more);
     await tester.pumpAndSettle();
@@ -131,8 +128,8 @@ void main() {
           ),
         ),
       );
-      await tester.ensureVisible(find.text('Dettagli del percorso'));
-      await tester.tap(find.text('Dettagli del percorso'));
+      await tester.ensureVisible(find.text('Tappe e dettagli'));
+      await tester.tap(find.text('Tappe e dettagli'));
       await tester.pumpAndSettle();
       final chart = find.byType(ElevationChart);
       await tester.ensureVisible(chart);

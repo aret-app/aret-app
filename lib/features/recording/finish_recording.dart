@@ -472,6 +472,7 @@ class _SummaryState extends ConsumerState<_Summary> {
                           alignment: Alignment.bottomLeft,
                           children: [
                             AretMap(
+                              fixed: true,
                               radar: false,
                               onReady: (layers) async {
                                 if (line.every((p) => p == line.first)) {
@@ -480,9 +481,15 @@ class _SummaryState extends ConsumerState<_Summary> {
                                   );
                                   await layers.mark(line.first);
                                 } else {
-                                  await layers.showLines([
-                                    (lines: [line], color: routeColor),
-                                  ]);
+                                  await layers.showRecording(
+                                    recordingLines(
+                                      data,
+                                      starts: ref
+                                          .read(sharedPreferencesProvider)
+                                          .getStringList(segmentKey(saved.id)),
+                                    ),
+                                    const [],
+                                  );
                                   await layers.fit(line);
                                 }
                               },

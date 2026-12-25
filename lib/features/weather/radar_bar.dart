@@ -470,7 +470,8 @@ class RainLegend extends StatelessWidget {
 
 /// A dedicated radar viewport over the same MapLibre instance.
 class RadarFocus extends ConsumerWidget {
-  const RadarFocus({super.key, this.title});
+  const RadarFocus({super.key, this.title, this.credits = const MapSources()});
+  final Widget credits;
   final String? title;
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -553,7 +554,7 @@ class RadarFocus extends ConsumerWidget {
                           ),
                         ),
                       ),
-                    const MapSources(),
+                    credits,
                     Center(
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(10, 0, 10, 12),

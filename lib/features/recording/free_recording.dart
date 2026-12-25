@@ -8,6 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 
+import '../../app/settings_store.dart';
+
+/// Local drawing metadata only. The native file and uploaded points stay untouched.
+String segmentKey(String id) => 'recording.segments.$id';
+
 const _channel = MethodChannel('app.aret/free_recording');
 
 /// Only iOS has a native recorder today; web and Android keep the existing activities view.
@@ -120,11 +125,33 @@ final resumableRecordingProvider = Provider.family<LocalRecording?, RecordingRou
   return recordings.where((r) => !r.completed && r.route == route).firstOrNull;
 });
 
-/// The recording drawn over a map showing [route]: the running one, else [route]'s to resume.
+/// A pause uses the existing save-for-later path. Offer a shortcut back to that
+/// file until it is resumed, deleted or another recording starts.
+final pausedHikeProvider = Provider<String?>((ref) {
+  final id = ref.watch(_pausedId);
+  if (id == null) return null;
+  final hikes = ref.watch(localRecordingsProvider);
+  if (hikes is AsyncData<List<LocalRecording>> &&
+      !hikes.value.any((h) => h.id == id && !h.completed)) {
+    return null;
+  }
+  return id;
+});
+final _pausedId = NotifierProvider<_PausedHike, String?>(_PausedHike.new);
+
+/// The id of the hike paused from the map in this app session.
+class _PausedHike extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void remember(String? id) => state = id;
+}
+
+/// Keep the current trace on the map across a pause, even on a free hike.
 final shownRecordingProvider = Provider.family<String?, RecordingRoute?>((ref, route) {
   final status = ref.watch(recordingProvider);
   if (status.recording) return status.id;
-  return ref.watch(resumableRecordingProvider(route))?.id;
+  return ref.watch(pausedHikeProvider) ?? ref.watch(resumableRecordingProvider(route))?.id;
 });
 
 /// A recording's fixes, read once and then, while it runs, only the new ones on each native update.
@@ -253,8 +280,27 @@ class FreeRecorder extends Notifier<RecordingState> {
               'loop': loop,
             },
     );
-    if (ref.mounted && status != null) _refresh(status);
+    if (!ref.mounted || status == null) return;
+    if (status['recording'] == true) dismissPause();
+    if (resume != null && status['recording'] == true && status['id'] == resume) {
+      final prefs = ref.read(sharedPreferencesProvider);
+      final key = segmentKey(resume);
+      final starts = {...?prefs.getStringList(key), '${status['points']}'};
+      unawaited(prefs.setStringList(key, starts.toList()));
+    }
+    _refresh(status);
   }
+
+  /// Keep the native file resumable. An empty stop would discard the file.
+  Future<void> pause() async {
+    final id = state.id;
+    if (!state.recording || id == null || state.points == 0) return;
+    final count = await stop(completed: false);
+    if (ref.mounted && !state.recording && count > 0) ref.read(_pausedId.notifier).remember(id);
+  }
+
+  /// Leave the saved hike in Activities and clear the shortcut on the map.
+  void dismissPause() => ref.read(_pausedId.notifier).remember(null);
 
   /// Stops capture, saying whether the hike is [completed] (else it can be resumed), and returns
   /// the number of saved fixes.

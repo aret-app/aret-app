@@ -2,6 +2,7 @@
 /// trace on the map with its numbers. Past hikes: no weather here (no radar).
 library;
 
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
@@ -14,11 +15,13 @@ import '../../app/api_errors.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
+import '../../app/settings_store.dart';
 import '../map/aret_map.dart';
 import '../map/compass_button.dart';
 import '../map/layer_toggles.dart';
 import '../map/map_sources.dart';
 import '../map/route_layers.dart';
+import '../recording/breaks.dart';
 import '../recording/free_recording.dart';
 import '../recording/hike_stats.dart';
 import '../recording/recording_widgets.dart';
@@ -67,21 +70,62 @@ Future<bool> _deleteAfterAsking(
       : context.words('from your account', 'dal tuo account');
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      scrollable: true,
-      title: Text(context.words('Delete “$name” $where?', 'Eliminare «$name» $where?')),
-      content: Text(context.words('This cannot be undone.', 'Non si può annullare.')),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(context.words('Cancel', 'Annulla')),
+    builder: (context) {
+      final colors = Theme.of(context).colorScheme;
+      return Dialog(
+        backgroundColor: colors.surface,
+        surfaceTintColor: Colors.transparent,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 380),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    context.words('Delete activity?', 'Eliminare attività?'),
+                    style: Minimal.heading.copyWith(fontSize: 23),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(name, style: Minimal.note(context, 17)),
+                const SizedBox(height: 14),
+                Text(context.words('It will be removed $where.', 'Verrà rimossa $where.')),
+                const SizedBox(height: 20),
+                OverflowBar(
+                  alignment: MainAxisAlignment.end,
+                  spacing: 10,
+                  overflowSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: colors.onSurface,
+                        minimumSize: const Size(124, 48),
+                      ),
+                      onPressed: () => Navigator.pop(context, false),
+                      child: Text(context.words('Cancel', 'Annulla')),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colors.error,
+                        foregroundColor: colors.onError,
+                        minimumSize: const Size(124, 48),
+                      ),
+                      onPressed: () => Navigator.pop(context, true),
+                      child: Text(context.words('Delete', 'Elimina')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(context.words('Delete', 'Elimina')),
-        ),
-      ],
-    ),
+      );
+    },
   );
   if (confirmed != true || running()) return false;
   final tracks = container.read(tracksProvider.notifier);
@@ -101,6 +145,7 @@ Future<bool> _deleteAfterAsking(
     if (syncer != null) {
       try {
         await deleteRecording(id);
+        unawaited(container.read(sharedPreferencesProvider).remove(segmentKey(id)));
       } on Exception {
         messenger.showSnackBar(
           SnackBar(content: Text(italian ? 'Eliminazione non riuscita.' : 'Delete failed.')),
@@ -586,9 +631,16 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     if (layers == null || identical(fixes, _drawn)) return;
     _drawn = fixes;
     final line = [for (final fix in fixes) fix.position];
-    await layers.showLines([
-      if (line.length >= 2) (lines: [line], color: routeColor),
-    ]);
+    // On the live map AretMap already draws the running recording.
+    if (!_live) {
+      await layers.showRecording(
+        recordingLines(
+          fixes,
+          starts: ref.read(sharedPreferencesProvider).getStringList(segmentKey(widget.id)),
+        ),
+        const [],
+      );
+    }
     if (!_live) return _fitTrace();
     if (line.isEmpty || _fitted || !mounted) return;
     _fitted = true;
@@ -615,7 +667,6 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     _live = status.recording && status.id == widget.id;
     final fixes = ref.watch(hikeFixesProvider(widget.id));
     if (fixes case AsyncData(:final value)) _draw(value);
-    final line = [for (final fix in fixes.value ?? const <RecordedFix>[]) fix.position];
     final phone = MediaQuery.sizeOf(context).width < wideLayout;
     if (phone != _phone) {
       _phone = phone;
@@ -624,7 +675,9 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     // Only the running recording's camera follows the chart's cursor
     void mark(LatLng? spot) => _layers?.mark(spot, follow: _live);
     final preview = MapWithPanel(
-      credit: const MapSources(includeRadar: false),
+      credit: _live
+          ? LiveMapCredits(layers: () => _layers, includeRadar: false)
+          : const MapSources(includeRadar: false),
       // Refits a past hike when its map changes size (rotation, the wide layout) or gets covered
       map: LayoutBuilder(
         builder: (context, box) {
@@ -639,8 +692,6 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
             // Past hikes: no weather
             radar: false,
             fixed: !_live,
-            // Which way the hike went
-            flow: line.length < 2 ? null : [line],
             onReady: (layers) {
               _layers = layers;
               _drawn = null;

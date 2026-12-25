@@ -17,6 +17,7 @@ import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:flutter/foundation.dart';
@@ -370,7 +371,10 @@ void main() {
         expect(find.byTooltip('Chiudi'), findsNothing);
         expect(find.byTooltip(_fit), findsNothing, reason: 'nothing planned yet');
         startsAt('Pianifica, empty', corner);
-        expect(tester.getRect(find.byType(AretMap)).bottom, screen.height);
+        expect(
+          tester.getRect(find.byType(AretMap)).bottom,
+          tester.getRect(find.byKey(const ValueKey('route-action'))).top,
+        );
         final empty = await raiseAndFold('Pianifica empty');
         final planner = scope.read(plannerProvider.notifier);
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
@@ -424,6 +428,37 @@ void main() {
     expect(tester.getSize(find.byTooltip('Fit the route')), const Size.square(44));
     await tester.tap(find.byTooltip('Fit the route'));
     expect(fits, 1);
+  });
+
+  testWidgets('location waits for a fix and pans only on demand', (tester) async {
+    final camera = RecordingCamera();
+    final scope = ProviderContainer.test();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: scope,
+        child: MaterialApp(
+          home: Scaffold(
+            body: SizedBox(height: 56, child: LiveMapCredits(layers: () => RouteLayers(camera))),
+          ),
+        ),
+      ),
+    );
+    final crosshair = find.byTooltip('My location');
+    await tester.tap(crosshair);
+    await tester.pump();
+    expect(find.textContaining('No GPS fix'), findsOneWidget);
+    expect(camera.moves, isEmpty);
+    final position = scope.read(userPositionProvider.notifier);
+    position.update(const LatLng(44, 10), observed: DateTime(2000));
+    await tester.tap(crosshair);
+    await tester.pump();
+    expect(camera.moves, isEmpty);
+    position.update(const LatLng(44, 10));
+    await tester.tap(crosshair);
+    await tester.pump();
+    position.update(const LatLng(44.1, 10.1));
+    await tester.pump();
+    expect(camera.moves.single, CameraUpdate.newLatLng(const LatLng(44, 10)).toJson());
   });
 
   test('the fit keeps clear what the panel covers', () async {

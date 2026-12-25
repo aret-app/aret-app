@@ -353,7 +353,9 @@ void main() {
     await tester.ensureVisible(find.text('Delete'));
     await tester.tap(find.text('Delete'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('” from this iPhone?'), findsOneWidget);
+    expect(find.text('Delete activity?'), findsOneWidget);
+    expect(find.text('It will be removed from this iPhone.'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cancel'));
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
   });
@@ -499,6 +501,7 @@ void main() {
     expect(find.byType(AretMap), findsOneWidget);
     expect(find.text('Sources'), findsOneWidget);
     expect(find.byTooltip('Relief'), findsNothing);
+    expect(find.byTooltip('My location'), findsNothing);
   });
 
   atEverySize('finish recording with and without a fix', (tester) async {
@@ -568,8 +571,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Route details'));
-    await tester.tap(find.text('Route details'));
+    await tester.ensureVisible(find.text('Waypoints and details'));
+    await tester.tap(find.text('Waypoints and details'));
     await tester.pumpAndSettle();
   });
 

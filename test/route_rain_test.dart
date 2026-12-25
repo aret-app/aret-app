@@ -191,6 +191,9 @@ void main() {
     test('a storm risk not later than the rain comes first, alone', () {
       final storm = with_({'storm_risk_from': server.rainLikelyFrom!.toJson()});
       final lines = rainSummary(storm, italian: true);
+      final overview = rainSummary(server, italian: true, compact: true);
+      expect(overview.where((s) => s.startsWith('Rischio temporali')), hasLength(1));
+      expect(overview.where((s) => s.startsWith('Pioggia probabile')), hasLength(1));
       expect(lines.first, startsWith('Rischio temporali dalle'));
       expect(lines.where((line) => line.startsWith('Pioggia probabile')), isEmpty);
       expect(lines.where((line) => line.startsWith('Rischio temporali')), hasLength(1));
@@ -203,6 +206,7 @@ void main() {
       expect(rainSummary(calm, italian: true), [
         'Nessuna pioggia probabile prevista fino all’arrivo (previsione delle $at)',
       ]);
+      expect(rainSummary(calm, italian: true, compact: true), ['Pioggia non probabile']);
       expectNoDryWords(rainSummary(calm));
     });
 
@@ -559,7 +563,7 @@ void main() {
     await panel(tester, production: true, marks: marks);
     expect(marks.last, isEmpty);
     expect(find.textContaining('DEMO'), findsNothing);
-    expect(find.text('Unavailable'), findsOneWidget);
+    expect(find.text(weatherUnavailable()), findsOneWidget);
   });
   testWidgets('missing probabilities do not become zero in the route page', (tester) async {
     await panel(

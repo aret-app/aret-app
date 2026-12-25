@@ -206,6 +206,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
             style: const TextStyle(fontSize: 12, letterSpacing: 0),
             decoration: InputDecoration(
               isDense: true,
+              prefixIcon: const Icon(Icons.search, size: 18),
               contentPadding: const EdgeInsets.all(13),
               hintText: widget.hint,
               constraints: const BoxConstraints(minHeight: 44),

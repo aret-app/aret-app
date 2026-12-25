@@ -253,10 +253,17 @@ void main() {
         final footer = tester.getRect(bar);
         // The map to the window's bottom edge, the bar a glass capsule floating over it
         final map = tester.getRect(find.byType(AretMap));
-        expect(map.bottom, screen.height, reason: reason);
+        final strip = find.byKey(const ValueKey('route-action'));
+        final calculate = tab == 'Pianifica' && !radar;
+        final base = calculate ? tester.getRect(strip) : map;
+        expect(base.bottom, screen.height, reason: reason);
+        if (calculate) {
+          expect(map.bottom, base.top);
+          expect(tester.getRect(find.text('Calcola percorso')).bottom, lessThan(footer.top));
+        }
         final glass = tester.getRect(find.descendant(of: bar, matching: find.byType(Glass)));
         expect(glass.bottom, lessThan(screen.height), reason: reason);
-        expect(map.contains(glass.topLeft) && map.contains(glass.bottomRight), isTrue);
+        expect(base.contains(glass.topLeft) && base.contains(glass.bottomRight), isTrue);
         expect(find.ancestor(of: bar, matching: find.byType(Scaffold)), findsOneWidget);
         expect(
           tester
@@ -266,7 +273,7 @@ void main() {
           reason: reason,
         );
         if (!radar) {
-          expect(sheet().bottom, screen.height, reason: reason);
+          expect(sheet().bottom, map.bottom, reason: reason);
           // The sheet's content scrolls clear of the bar
           for (final text in ['Escursioni fino a qui', 'Aggiungi al piano']) {
             if (find.text(text).evaluate().isEmpty) continue;
@@ -404,13 +411,13 @@ void main() {
       await tester.runAsync(() => explore.openTour(first));
       await settle();
       expect(find.byType(MinimalPage), findsNothing);
-      fullMap(find.text('Dettagli del percorso'), 'tour');
+      fullMap(find.text('Tappe e dettagli'), 'tour');
       // Repeat opens by ID, without the list. It must still be a route sheet.
       final id = scope.read(exploreProvider).tour!.requireValue.tour.id;
       await tester.runAsync(() => explore.openTourById(id));
       await settle();
       expect(find.byKey(const ValueKey('place-sheet')), findsNothing);
-      fullMap(find.text('Dettagli del percorso'), 'tour');
+      fullMap(find.text('Tappe e dettagli'), 'tour');
       // The back link is a button for screen readers
       expect(
         tester.getSemantics(find.text('Escursione')),
@@ -676,7 +683,7 @@ void main() {
     await waitFor(find.text('Inizia'));
     expect(tester.getRect(find.text('Inizia')).bottom, lessThanOrEqualTo(footer.top));
     expect(find.text('Inizia').hitTestable(), findsOneWidget);
-    expect(find.text('Dettagli del percorso'), findsOneWidget);
+    expect(find.text('Tappe e dettagli'), findsOneWidget);
     final sheet = find.descendant(
       of: find.byType(DraggableScrollableSheet),
       matching: find.byType(Scrollable),
