@@ -71,11 +71,11 @@ const _tourId = 'node/3140315349~way/299132725';
 /// Today's departures from the first with a storm on, moved to start within the hour (times of
 /// their passages too): the page's reference departure has a storm and a rain onset whenever the
 /// test runs.
-void _stormyToday(Map<String, Object?> json) {
+void _stormyToday(Map<String, Object?> json, DateTime now) {
   final today = (json['days']! as List).first as Map;
   final departures = (today['departures']! as List).sublist(12);
   final first = DateTime.parse((departures.first as Map)['start']! as String);
-  final shift = DateTime.now().toUtc().add(const Duration(minutes: 30)).difference(first);
+  final shift = now.add(const Duration(minutes: 30)).difference(first);
   Object? move(Object? value) => switch (value) {
     final Map<String, Object?> map => {for (final e in map.entries) e.key: move(e.value)},
     final List<Object?> list => [for (final item in list) move(item)],
@@ -429,6 +429,7 @@ void main() {
 
   Future<FakeApi> panel(
     WidgetTester tester, {
+    DateTime? now,
     bool walking = false,
     bool production = false,
     bool? advice,
@@ -439,11 +440,13 @@ void main() {
   }) async {
     Map<String, Object?> daysBody() {
       if (days != null && days != 200) return {'title': 'Unavailable', 'status': days};
-      final json = daysFixture()..['data'] = real;
+      final json = daysFixture(
+        today: now == null ? null : DateTime.parse('${italianDate(now)}T00:00:00Z'),
+      )..['data'] = real;
       for (final day in json['days']! as List) {
         (day as Map<String, Object?>)['alerts_checked'] = true;
       }
-      json['fetched_at'] = DateTime.now().toUtc().toIso8601String();
+      json['fetched_at'] = (now ?? DateTime.now()).toUtc().toIso8601String();
       daysChange?.call(json);
       return json;
     }
@@ -453,6 +456,7 @@ void main() {
         status: 200,
         body: {
           ...fixture('route_rain_answer'),
+          if (now != null) 'fetched_at': now.toIso8601String(),
           'alerts': [alert],
           'alerts_checked': true,
           ...change,
@@ -466,6 +470,7 @@ void main() {
     });
     final container = ProviderContainer(
       overrides: [
+        if (now != null) weatherNowProvider.overrideWithValue(() => now),
         dioProvider.overrideWithValue(api.dio()),
         appConfigProvider.overrideWithValue(
           AppConfig(
@@ -508,16 +513,25 @@ void main() {
   testWidgets('the panel: one status line, short lines, details and credits on the weather page', (
     tester,
   ) async {
+    // CI run 51861151412: still 25 December UTC, already 26 December in Italy.
+    final now = DateTime.utc(2026, 12, 25, 23, 0, 53);
+    expect(italianDate(now), '2026-12-26');
     final marks = <List<WeatherMark>>[];
     final api = await panel(
       tester,
+      now: now,
       marks: marks,
       change: {
         'alerts': [
-          {...alert, 'date': italianDate(DateTime.now())},
+          {...alert, 'date': italianDate(now)},
         ],
       },
-      daysChange: _stormyToday,
+      daysChange: (json) {
+        _stormyToday(json, now);
+        final today = RouteDaysAnswer.fromJson(json).days.first;
+        expect(today.date, '2026-12-26');
+        expect(italianDate(today.departures.first.start), today.date);
+      },
     );
     expect(api.requests.single.uri.path, '/api/weather/v1/route');
     expect(jsonBody(api.requests.single)['pace'], 1);
