@@ -145,8 +145,9 @@ class _Shell extends StatelessWidget {
             ),
           );
         }
-        // Reserve the entire footprint, including the floating margins. The shell's
-        // panels, map controls and fixed actions must end above the glass.
+        // The maps run to the window's bottom edge under the floating glass (product owner,
+        // 2026-12-25): the body gets the bar's whole height as its bottom padding, which the pages,
+        // panels, controls and fixed actions keep clear
         final enlarged = MediaQuery.textScalerOf(context).scale(12) > 16;
         final compact = box.maxHeight < 700 || enlarged;
         final tabHeight = enlarged
@@ -156,7 +157,8 @@ class _Shell extends StatelessWidget {
             : 60.0;
         final inset = compact ? 8.0 : 12.0;
         return Scaffold(
-          body: ClipRect(child: shell),
+          extendBody: true,
+          body: shell,
           bottomNavigationBar: SafeArea(
             key: const ValueKey('navigation-footer'),
             top: false,
