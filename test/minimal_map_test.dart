@@ -179,7 +179,7 @@ void main() {
     });
   }
 
-  testWidgets('on phones every map and sheet ends above the footer', (tester) async {
+  testWidgets('on phones every map and sheet runs under the floating glass bar', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
     addTearDown(() => MapLibrePlatform.createInstance = create);
@@ -249,10 +249,33 @@ void main() {
         await tester.tap(find.text(tab));
         await tester.pumpAndSettle();
         final reason = '$tab, radar $radar';
-        final footer = tester.getRect(find.byKey(const ValueKey('navigation-footer')));
-        expect(tester.getRect(find.byType(AretMap)).bottom, footer.top, reason: reason);
-        if (!radar) expect(sheet().bottom, footer.top, reason: reason);
+        final bar = find.byKey(const ValueKey('navigation-footer'));
+        final footer = tester.getRect(bar);
+        // The map to the window's bottom edge, the bar a glass capsule floating over it
+        final map = tester.getRect(find.byType(AretMap));
+        expect(map.bottom, screen.height, reason: reason);
+        final glass = tester.getRect(find.descendant(of: bar, matching: find.byType(Glass)));
+        expect(glass.bottom, lessThan(screen.height), reason: reason);
+        expect(map.contains(glass.topLeft) && map.contains(glass.bottomRight), isTrue);
+        expect(find.ancestor(of: bar, matching: find.byType(Scaffold)), findsOneWidget);
+        expect(
+          tester
+              .widget<Scaffold>(find.ancestor(of: bar, matching: find.byType(Scaffold)))
+              .extendBody,
+          isTrue,
+          reason: reason,
+        );
+        if (!radar) {
+          expect(sheet().bottom, screen.height, reason: reason);
+          // The sheet's content scrolls clear of the bar
+          for (final text in ['Escursioni fino a qui', 'Aggiungi al piano']) {
+            if (find.text(text).evaluate().isEmpty) continue;
+            expect(find.text(text).hitTestable(), findsOneWidget, reason: '$reason, $text');
+            expect(tester.getRect(find.text(text)).bottom, lessThanOrEqualTo(footer.top));
+          }
+        }
         expect(find.byTooltip('Radar meteo').hitTestable(), findsOneWidget, reason: reason);
+        expect(tester.getRect(find.byTooltip('Radar meteo')).bottom, lessThan(footer.top));
         if (radar) {
           expect(find.byType(Slider).hitTestable(), findsOneWidget);
           expect(find.byType(DraggableScrollableSheet), findsNothing);
@@ -338,13 +361,19 @@ void main() {
           expect(button.bottom, lessThan(map.top + map.height / 2), reason: '$reason, $toggle');
         }
         if (screen.width < wideLayout) {
+          // To the window's bottom edge under the floating bar, or on Inizia's strip, which runs
+          // under the bar with its button above it
           final action = find.byKey(const ValueKey('route-action'));
-          final footer = find.byKey(const ValueKey('navigation-footer'));
-          expect(
-            map.bottom,
-            tester.getRect(action.evaluate().isEmpty ? footer : action).top,
-            reason: reason,
-          );
+          final footer = tester.getRect(find.byKey(const ValueKey('navigation-footer')));
+          if (action.evaluate().isEmpty) {
+            expect(map.bottom, screen.height, reason: reason);
+          } else {
+            expect(map.bottom, tester.getRect(action).top, reason: reason);
+            expect(tester.getRect(action).bottom, screen.height, reason: reason);
+            final start = find.descendant(of: action, matching: find.byType(FilledButton));
+            expect(tester.getRect(start).bottom, lessThanOrEqualTo(footer.top), reason: reason);
+            expect(start.hitTestable(), findsOneWidget, reason: reason);
+          }
           final sheet = tester.getRect(
             find
                 .descendant(
@@ -641,8 +670,12 @@ void main() {
     final action = find.byKey(const ValueKey('route-action'));
     final fixed = tester.getRect(action);
     expect(tester.getRect(find.byType(AretMap)).bottom, fixed.top);
-    expect(fixed.bottom, tester.getRect(find.byKey(const ValueKey('navigation-footer'))).top);
+    // The strip runs under the floating bar, Inizia above it
+    expect(fixed.bottom, 662);
+    final footer = tester.getRect(find.byKey(const ValueKey('navigation-footer')));
     await waitFor(find.text('Inizia'));
+    expect(tester.getRect(find.text('Inizia')).bottom, lessThanOrEqualTo(footer.top));
+    expect(find.text('Inizia').hitTestable(), findsOneWidget);
     expect(find.text('Dettagli del percorso'), findsOneWidget);
     final sheet = find.descendant(
       of: find.byType(DraggableScrollableSheet),
