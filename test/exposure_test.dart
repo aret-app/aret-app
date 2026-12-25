@@ -79,6 +79,22 @@ void main() {
     expect(result.best?.probability, 1);
   });
 
+  test('31 departures, 05:00 to 20:00: windows of t, t + 30 and t + 60 up to the last', () {
+    final json = daysFixture(today: morning)
+      ..['fetched_at'] = morning.toIso8601String()
+      ..['data'] = real;
+    // 05:00 to 20:00 in Italy (CEST)
+    sampleTrip(json, firstUtc: 3, count: 31);
+    final answer = RouteDaysAnswer.fromJson(json);
+    final day = answer.days[1];
+    expect(day.departures, hasLength(31));
+    final result = compareDay(route, answer, day, morning);
+    expect(result.count, 29);
+    expect(result.windows.last.start, day.departures[28].start.toUtc());
+    expect(result.windows.last.scenarios.last.departure.start, day.departures.last.start);
+    expect(result.gaps, isNot(contains(Gap.timing)));
+  });
+
   test('50% only on the delayed twin rules out its departure', () {
     final result = compare(
       tomorrow((d, _, _) {

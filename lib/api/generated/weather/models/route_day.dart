@@ -9,7 +9,8 @@ class RouteDay {
     /// The day, in Italy (`YYYY-MM-DD`).
     required this.date,
 
-    /// Every 30 minutes from 06:00 to 14:00 Italian time (today: only those still ahead).
+    /// Every 30 minutes from 05:00 to 20:00 Italian time, 31 a day; today only those after now
+    /// (from the next half hour), so none late in the evening.
     required this.departures,
 
     /// Protezione Civile alerts (yellow or higher) on the zones the route crosses or passes
@@ -39,7 +40,8 @@ class RouteDay {
   /// The day, in Italy (`YYYY-MM-DD`).
   final String date;
 
-  /// Every 30 minutes from 06:00 to 14:00 Italian time (today: only those still ahead).
+  /// Every 30 minutes from 05:00 to 20:00 Italian time, 31 a day; today only those after now
+  /// (from the next half hour), so none late in the evening.
   final List<RouteDeparture> departures;
 
   /// Protezione Civile alerts (yellow or higher) on the zones the route crosses or passes

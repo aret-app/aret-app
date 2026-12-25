@@ -39,11 +39,57 @@ enum _Sky {
   }
 }
 
-String _date(BuildContext context, RouteDay item, {bool short = false}) {
+/// The clock the route weather plans from; tests override it to fix the time of day.
+final weatherNowProvider = Provider<DateTime Function()>((ref) => DateTime.now);
+
+/// The day the page opens on: the first, usually today, with a departure still after [now].
+RouteDay? openingDay(List<RouteDay> days, DateTime now) =>
+    days.where((d) => d.departures.any((x) => x.start.isAfter(now))).firstOrNull ??
+    days.firstOrNull;
+
+/// The sunset at [route]'s start on [departure]'s Italian day, and how long after it the walk ends
+/// (negative: before). Null without a start or a sunset there.
+({DateTime sunset, Duration late})? returnLight(RouteView route, RouteDeparture departure) {
+  final start = route.positions.firstOrNull;
+  final sun = start == null
+      ? null
+      : daylight(italianDate(departure.start), start.latitude, start.longitude);
+  return sun == null ? null : (sunset: sun.set, late: departure.end.difference(sun.set));
+}
+
+/// `Return 19:30 · sunset 16:52 · 2 h 38 after sunset`: times only, the gap in the warning colour.
+class _ReturnLight extends StatelessWidget {
+  const _ReturnLight(this.route, this.departure);
+  final RouteView route;
+  final RouteDeparture departure;
+
+  @override
+  Widget build(BuildContext context) {
+    final light = returnLight(route, departure);
+    if (light == null) return const SizedBox.shrink();
+    final late = light.late.inMinutes;
+    return Text(
+      [
+        context.words('Return ${clock(departure.end)}', 'Rientro ${clock(departure.end)}'),
+        context.words('sunset ${clock(light.sunset)}', 'tramonto ${clock(light.sunset)}'),
+        if (late > 0)
+          context.words(
+            '${hoursMinutes(late)} after sunset',
+            '${hoursMinutes(late)} dopo il tramonto',
+          ),
+      ].join(' · '),
+      style: late > 0
+          ? Minimal.label.copyWith(color: Theme.of(context).colorScheme.error)
+          : Minimal.note(context),
+    );
+  }
+}
+
+String _date(BuildContext context, RouteDay item, DateTime now, {bool short = false}) {
   final date = DateTime.tryParse(item.date);
   if (date == null) return item.date;
   final it = context.italian;
-  final today = item.date == italianDate(DateTime.now());
+  final today = item.date == italianDate(now);
   final weekday = it
       ? ['Lunedì', 'Martedì', 'Mercoledì', 'Giovedì', 'Venerdì', 'Sabato', 'Domenica']
       : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -110,15 +156,17 @@ Future<T?> _sheet<T>(BuildContext context, String title, Widget child) => showMo
 );
 
 class _DayRow extends StatelessWidget {
-  const _DayRow(this.item, this.selected, this.outdatedForecast);
+  const _DayRow(this.item, this.selected, this.outdatedForecast, this.now);
   final bool outdatedForecast;
   final RouteDay item;
   final bool selected;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final starts = item.departures.where((d) => !isUnavailable(d.status));
+    final left = item.departures.where((d) => d.start.isAfter(now));
+    final starts = left.where((d) => !isUnavailable(d.status));
     final places = starts.expand((d) => d.places);
     final temperatures = places.map((p) => p.temperatureC).nonNulls;
     final chances = starts.map((d) => d.maxProbabilityPct).nonNulls;
@@ -130,16 +178,18 @@ class _DayRow extends StatelessWidget {
         : places
               .map(_Sky.at)
               .fold(rainy ? _Sky.rain : _Sky.unknown, (a, b) => a.index > b.index ? a : b);
-    final partial = item.departures.any(
+    final partial = left.any(
       (d) => !d.covered || isUnavailable(d.status) || missingPassage(d) != null,
     );
     final temp = temperatures.isEmpty
         ? '—'
         : '${temperatures.reduce(min).round()}° / ${temperatures.reduce(max).round()}°';
     final chance = chances.isEmpty ? '—' : '${chances.reduce(max).round()}%';
-    final status = starts.isEmpty
+    final status = left.isEmpty
+        ? context.words('No departures left', 'Nessuna partenza rimasta')
+        : starts.isEmpty
         ? context.words('No forecast', 'Senza previsione')
-        : outdatedForecast || item.departures.any((d) => d.status == ForecastStatus.stale)
+        : outdatedForecast || left.any((d) => d.status == ForecastStatus.stale)
         ? context.words('Outdated', 'Non aggiornata')
         : partial
         ? context.words('Partial', 'Parziale')
@@ -147,7 +197,7 @@ class _DayRow extends StatelessWidget {
     return Semantics(
       selected: selected,
       label: [
-        _date(context, item),
+        _date(context, item, now),
         context.words(sky.en, sky.it),
         context.words('Min / max $temp', 'Minima / massima $temp'),
         context.words('Precipitation $chance', 'Precipitazioni $chance'),
@@ -172,7 +222,7 @@ class _DayRow extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, box) {
               final date = Text(
-                _date(context, item, short: true),
+                _date(context, item, now, short: true),
                 style: Minimal.label.copyWith(fontSize: 14),
               );
               final data = [
@@ -262,6 +312,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
   }
 
   Future<void> _pick(RouteDaysAnswer answer, RouteDay selected) async {
+    final now = ref.read(weatherNowProvider)();
     final choice = await _sheet<RouteDay>(
       context,
       context.words('Choose a day', 'Scegli il giorno'),
@@ -277,7 +328,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
           ),
           const SizedBox(height: 12),
           for (final item in answer.days) ...[
-            _DayRow(item, item == selected, outdated(answer, DateTime.now())),
+            _DayRow(item, item == selected, outdated(answer, now), now),
             Minimal.rule,
           ],
           const SizedBox(height: 16),
@@ -322,8 +373,8 @@ class _NextDaysState extends ConsumerState<_NextDays> {
           ],
         );
       }
-      final now = DateTime.now();
-      final selected = _selected ?? answer.days.first;
+      final now = ref.watch(weatherNowProvider)();
+      final selected = _selected ?? openingDay(answer.days, now)!;
       final starts = selected.departures.where((d) => d.start.isAfter(now)).toList();
       final extra =
           current?.alerts.where(
@@ -370,7 +421,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        _date(context, selected),
+                        _date(context, selected, now),
                         style: Minimal.label.copyWith(fontSize: 15),
                       ),
                     ),
@@ -387,14 +438,6 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               style: Minimal.label,
             ),
           for (final a in alerts) _Alert(alert: a, bulletin: answer.alertsData),
-          if (comparison == null && (!selected.alertsChecked || isDemo(answer.alertsData)))
-            Text(
-              context.words(
-                'Civil Protection alerts unavailable for this day',
-                'Allerte Protezione Civile non disponibili per questo giorno',
-              ),
-              style: Minimal.label.copyWith(color: colors.error),
-            ),
           if (old || reference?.status == ForecastStatus.stale)
             Text(
               context.words('Outdated forecast', 'Previsione non aggiornata'),
@@ -427,8 +470,8 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               if (reference.rainLikelyFrom case final rain?) _rainLine(rain, it),
             ])
               Text(line, style: Minimal.label.copyWith(color: colors.error)),
-            if (reference.stormRiskFrom != null || reference.rainLikelyFrom != null)
-              const SizedBox(height: 7),
+            _ReturnLight(widget.route, reference),
+            const SizedBox(height: 7),
             _Overview(reference, widget.route),
           ] else if (reference == null && !none)
             Text(
@@ -464,6 +507,15 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               ),
             ),
           Minimal.rule,
+          // No bulletin for the day yet: a quiet note, never read as "no alerts" (product owner)
+          if (comparison == null && (!selected.alertsChecked || isDemo(answer.alertsData)))
+            Text(
+              context.words(
+                'Alerts not yet available for this day',
+                'Allerte non ancora disponibili per questo giorno',
+              ),
+              style: Minimal.note(context, 11),
+            ),
           Wrap(
             alignment: WrapAlignment.spaceBetween,
             crossAxisAlignment: WrapCrossAlignment.center,
@@ -1099,6 +1151,7 @@ class _ManualState extends State<_Manual> {
       if (!isUnavailable(selected.status)) _Places(route: widget.route, departure: selected),
       for (final d in widget.starts)
         _DepartureRow(
+          route: widget.route,
           departure: d,
           assessment: widget.result.assessments.where((a) => a.departure == d).firstOrNull,
           selected: d == selected,
@@ -1114,11 +1167,13 @@ class _ManualState extends State<_Manual> {
 
 class _DepartureRow extends StatelessWidget {
   const _DepartureRow({
+    required this.route,
     required this.assessment,
     required this.departure,
     required this.selected,
     required this.onTap,
   });
+  final RouteView route;
   final RouteDeparture departure;
   final Assessment? assessment;
   final bool selected;
@@ -1155,38 +1210,46 @@ class _DepartureRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
           color: selected ? scheme.primary.withValues(alpha: .10) : null,
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                flex: 3,
-                child: Text('${clock(d.start)} → ${clock(d.end)}', style: Minimal.label),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: Text('${clock(d.start)} → ${clock(d.end)}', style: Minimal.label),
+                  ),
+                  Icon(
+                    d.stormRiskFrom != null
+                        ? Icons.thunderstorm_outlined
+                        : none
+                        ? Icons.cloud_off_outlined
+                        : Icons.water_drop_outlined,
+                    size: 18,
+                    color: risk != null && !none ? scheme.error : scheme.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 4,
+                    child: Text(
+                      [
+                        switch (d.maxProbabilityPct) {
+                          final pct? => '${pct.round()}%',
+                          null => '—',
+                        },
+                        ?risk,
+                        ?coverage,
+                        if (d.status == ForecastStatus.stale)
+                          context.words('Outdated', 'Non aggiornata'),
+                      ].join(' · '),
+                      style: Minimal.label.copyWith(
+                        color: risk != null && !none ? scheme.error : null,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              Icon(
-                d.stormRiskFrom != null
-                    ? Icons.thunderstorm_outlined
-                    : none
-                    ? Icons.cloud_off_outlined
-                    : Icons.water_drop_outlined,
-                size: 18,
-                color: risk != null && !none ? scheme.error : scheme.primary,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                flex: 4,
-                child: Text(
-                  [
-                    switch (d.maxProbabilityPct) {
-                      final pct? => '${pct.round()}%',
-                      null => '—',
-                    },
-                    ?risk,
-                    ?coverage,
-                    if (d.status == ForecastStatus.stale)
-                      context.words('Outdated', 'Non aggiornata'),
-                  ].join(' · '),
-                  style: Minimal.label.copyWith(color: risk != null && !none ? scheme.error : null),
-                ),
-              ),
+              _ReturnLight(route, d),
             ],
           ),
         ),

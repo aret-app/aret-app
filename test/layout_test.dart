@@ -655,7 +655,7 @@ void main() {
       find.descendant(of: find.byType(BottomSheet), matching: find.text('High point')),
       findsOneWidget,
     );
-    expect(find.textContaining(' → '), findsNWidgets(17));
+    expect(find.textContaining(' → '), findsNWidgets(31));
   });
 
   atEverySize('the weather page and its card without a forecast', (tester) async {
