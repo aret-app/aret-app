@@ -334,7 +334,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 
   Widget _editor(BuildContext context, Planner planner, PlannerState state) {
-    final theme = Theme.of(context);
     final points = state.points;
     final title = state.displayTitle(italian: context.italian);
     Widget field(String hint, {bool end = false}) => PlaceSearchField(
@@ -417,16 +416,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 onChanged: planner.setRoundTrip,
               ),
               _DifficultyPicker(value: state.maxSac, onChanged: planner.setMaxSac),
-              const SizedBox(height: 8),
-              Text(
-                context.words(
-                  'Any path may be used unless you choose to avoid harder ones; the route always shows '
-                      'the hardest grade on it.',
-                  'Puoi usare tutti i sentieri oppure escludere quelli più difficili. Il percorso '
-                      'indica sempre il grado più alto.',
-                ),
-                style: theme.textTheme.bodySmall,
-              ),
             ],
           ),
         ),
@@ -476,128 +465,147 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   }
 }
 
-class _DifficultyPicker extends StatelessWidget {
+class _DifficultyPicker extends StatefulWidget {
   const _DifficultyPicker({required this.value, required this.onChanged});
 
   final int? value;
   final ValueChanged<int?> onChanged;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final title = context.words('Maximum difficulty', 'Difficoltà massima');
-    final any = context.words('Any difficulty', 'Qualsiasi difficoltà');
-    return Material(
-      color: colors.surface,
-      shape: RoundedRectangleBorder(
-        side: BorderSide(color: colors.outlineVariant),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => showDialog<void>(
-          context: context,
-          // Keep the dialog inside the planner branch, above the phone footer.
-          useRootNavigator: false,
-          builder: (panel) => Dialog(
-            insetPadding: const EdgeInsets.all(16),
-            backgroundColor: colors.surface,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 400),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Semantics(
-                            header: true,
-                            child: Text(title, style: Minimal.heading),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                          onPressed: () => Navigator.pop(panel),
-                          icon: const Icon(Icons.close, size: 19),
-                        ),
-                      ],
-                    ),
-                    for (final (limit, _) in sacLimits) ...[
-                      if (limit != null) Minimal.rule,
-                      _option(panel, limit, any),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: Row(
-            children: [
-              Icon(Icons.landscape_outlined, size: 21, color: colors.primary),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Minimal.note(context)),
-                    Text(
-                      value == null ? any : context.words('Up to T$value', 'Fino a T$value'),
-                      style: Minimal.label.copyWith(fontSize: 15),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.expand_more, size: 20),
-            ],
-          ),
-        ),
-      ),
-    );
+  State<_DifficultyPicker> createState() => _DifficultyPickerState();
+}
+
+class _DifficultyPickerState extends State<_DifficultyPicker> {
+  bool _open = false;
+  static const _headerHeight = 72.0;
+  double _rowHeight = 50;
+
+  void _toggle() {
+    if (!_open) {
+      // Share the visible sheet between the choices. Larger text can still wrap and scroll.
+      final height = Scrollable.of(context).position.viewportDimension;
+      _rowHeight = ((height - _headerHeight) / sacLimits.length).clamp(46.0, 60.0);
+    }
+    setState(() => _open = !_open);
+    // Reveal the choices in the planner's own scroll view, including when the row
+    // starts near the footer. On selection keep the collapsed row in view.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      Scrollable.ensureVisible(
+        context,
+        alignment: _open ? 0 : .5,
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
   }
 
-  Widget _option(BuildContext panel, int? limit, String any) {
-    final colors = Theme.of(panel).colorScheme;
-    return Semantics(
-      button: true,
-      selected: limit == value,
-      child: Material(
-        borderRadius: BorderRadius.circular(12),
-        color: limit == value ? colors.primaryContainer : Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: () {
-            Navigator.pop(panel);
-            if (limit != value) onChanged(limit);
-          },
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 52),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final value = widget.value;
+    final any = context.words('Any difficulty', 'Qualsiasi difficoltà');
+    final title = context.words('Maximum difficulty', 'Difficoltà massima');
+    return Column(
+      key: const ValueKey('difficulty-picker'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!_open) Minimal.rule,
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: InkWell(
+            onTap: _toggle,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: _open ? _headerHeight : 60),
               child: Row(
                 children: [
-                  if (limit != null) ...[
-                    Text('T$limit', style: Minimal.label.copyWith(color: colors.primary)),
-                    const SizedBox(width: 14),
-                  ],
                   Expanded(
-                    child: Text(
-                      limit == null
-                          ? any
-                          : gradeDescription('T$limit', italian: panel.italian).split(', ').last,
-                      style: Minimal.label.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(title, style: Minimal.heading),
+                        if (_open)
+                          Text(
+                            context.words(
+                              'Easier grades are included.',
+                              'Sono inclusi anche i livelli più facili.',
+                            ),
+                            style: Minimal.note(context, 13),
+                          )
+                        else
+                          Text(
+                            value == null ? any : context.words('Up to T$value', 'Fino a T$value'),
+                            style: Minimal.note(context, 14).copyWith(color: colors.primary),
+                          ),
+                      ],
                     ),
                   ),
-                  if (limit == value) Icon(Icons.check, size: 20, color: colors.primary),
+                  AnimatedRotation(
+                    turns: _open ? .5 : 0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Icon(Icons.expand_more, color: colors.primary),
+                  ),
                 ],
               ),
             ),
+          ),
+        ),
+        if (_open)
+          for (final (limit, _) in sacLimits) _option(context, limit, any),
+      ],
+    );
+  }
+
+  Widget _option(BuildContext context, int? limit, String any) {
+    final selected = limit == widget.value;
+    final colors = Theme.of(context).colorScheme;
+    // The SAC code already has its own column.
+    final name = limit == null
+        ? any
+        : gradeDescription('T$limit', italian: context.italian).replaceFirst('SAC T$limit, ', '');
+    final label = name[0].toUpperCase() + name.substring(1);
+    return Semantics(
+      button: true,
+      selected: selected,
+      child: InkWell(
+        onTap: () {
+          _toggle();
+          if (!selected) widget.onChanged(limit);
+        },
+        child: Container(
+          constraints: BoxConstraints(minHeight: _rowHeight),
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: colors.outlineVariant, width: .5)),
+          ),
+          child: Row(
+            children: [
+              if (limit != null) ...[
+                Text(
+                  'T$limit',
+                  style: Minimal.label.copyWith(
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: selected ? colors.primary : colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: 14),
+              ],
+              Expanded(
+                child: Text(
+                  label,
+                  style: Minimal.label.copyWith(
+                    fontSize: 15,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                    color: selected ? colors.primary : colors.onSurface,
+                  ),
+                ),
+              ),
+              if (selected) Icon(Icons.check, size: 20, color: colors.primary),
+            ],
           ),
         ),
       ),

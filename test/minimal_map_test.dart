@@ -516,14 +516,15 @@ void main() {
     expect(find.text('Difficoltà massima').hitTestable(), findsOneWidget);
     await tester.tap(find.text('Difficoltà massima'));
     await tester.pumpAndSettle();
-    final dialog = find.byType(Dialog);
+    expect(find.byType(Dialog), findsNothing);
     final footer = find.byKey(const ValueKey('navigation-footer'));
-    expect(tester.getRect(dialog).bottom, lessThanOrEqualTo(tester.getRect(footer).top));
+
     await tester.ensureVisible(find.text('T5'));
     await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('T5')).bottom, lessThanOrEqualTo(tester.getRect(footer).top));
     await tester.tap(find.text('T5'));
     await tester.pumpAndSettle();
-    expect(dialog, findsNothing);
+    expect(find.text('T5'), findsNothing);
     expect(find.text('Fino a T5'), findsOneWidget);
     final start = find.byType(TextField).first;
     await tester.dragUntilVisible(start, sheet, const Offset(0, 100));

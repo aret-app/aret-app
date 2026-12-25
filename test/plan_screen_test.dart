@@ -137,15 +137,21 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(field);
         await tester.pumpAndSettle();
-        final dialog = find.byType(Dialog);
-        expect(find.descendant(of: dialog, matching: find.byIcon(Icons.check)), findsOneWidget);
+        expect(find.byType(Dialog), findsNothing);
+        final choices = find.byKey(const ValueKey('difficulty-picker'));
+        final current = container.read(plannerProvider).maxSac;
+        final active = find.text(current == null ? 'Qualsiasi difficoltà' : 'T$current');
+        expect(tester.getSemantics(active), isSemantics(isSelected: true, isButton: true));
+        expect(find.descendant(of: choices, matching: find.byIcon(Icons.check)), findsOneWidget);
         final option = find.descendant(
-          of: dialog,
+          of: choices,
           matching: find.text(limit == null ? 'Qualsiasi difficoltà' : 'T$limit'),
         );
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
         await tester.tap(option);
         await tester.pumpAndSettle();
-        expect(dialog, findsNothing);
+        expect(find.text('T1'), findsNothing);
         expect(container.read(plannerProvider).request().maxSac, limit);
       }
       final thumb = lightTheme().switchTheme.thumbIcon!;
