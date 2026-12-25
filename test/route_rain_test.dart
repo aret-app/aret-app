@@ -575,7 +575,9 @@ void main() {
     );
     await openPage(tester);
     await pickWeatherDay(tester, RouteDaysAnswer.fromJson(daysFixture()).days[1]);
-    expect(find.text('Insufficient data'), findsOneWidget);
+    expect(find.text('Favourable weather conditions'), findsNothing);
+    expect(find.textContaining('Estimated return'), findsNothing);
+    expect(find.textContaining('Indicative window'), findsNothing);
     await openDepartures(tester);
     expect(find.text('—'), findsWidgets);
     expect(find.text('0%'), findsNothing);
@@ -647,7 +649,7 @@ void main() {
     await pickWeatherDay(tester, tomorrow);
     expect(find.textContaining(' → '), findsNothing);
     expect(find.textContaining('Estimated return'), findsNothing);
-    expect(find.textContaining('Partial coverage between forecast points'), findsOneWidget);
+    expect(find.textContaining('Sampled points only'), findsOneWidget);
     expect(find.textContaining('alert'), findsNothing);
     await openDepartures(tester);
     final first = tomorrow.departures.first;
@@ -692,6 +694,10 @@ void main() {
           {...alert, 'date': second['date']},
         ];
         (days.last as Map)['alerts_checked'] = false;
+        // A missing bulletin cannot cancel a measured veto.
+        for (final d in (days.last as Map)['departures'] as List) {
+          ((d['places'] as List).last as Map)['gusts_kmh'] = 72;
+        }
       },
     );
     await openPage(tester);
@@ -700,12 +706,12 @@ void main() {
     expect(find.textContaining('Orange alert'), findsOneWidget);
     expect(find.textContaining(day(DateTime.parse(days[1].date))), findsWidgets);
     expect(find.textContaining('Bulletin ›'), findsOneWidget);
-    expect(find.text('No suggested window'), findsOneWidget);
+    expect(find.text('Hike not recommended'), findsOneWidget);
     expect(find.textContaining('Estimated return'), findsNothing);
     await pickWeatherDay(tester, days.last);
     expect(find.textContaining('Orange alert'), findsNothing);
-    expect(find.textContaining('Civil Protection alerts unavailable'), findsOneWidget);
-    expect(find.text('Insufficient data'), findsOneWidget);
+    expect(find.textContaining('Bulletin not verified'), findsOneWidget);
+    expect(find.text('Hike not recommended'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -714,7 +720,7 @@ void main() {
     await openPage(tester);
     await pickWeatherDay(tester, RouteDaysAnswer.fromJson(daysFixture()).days[1]);
     expect(find.text('Outdated forecast'), findsOneWidget);
-    expect(find.text('Insufficient data'), findsOneWidget);
+    expect(find.text('Needs assessment'), findsOneWidget);
     expect(find.textContaining('Estimated return'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });

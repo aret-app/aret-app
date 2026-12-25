@@ -155,6 +155,7 @@ typedef Leg = ({
 /// An observation carries its actual position and time when the API supplies them.
 /// A route maximum has neither. Never assign a peak to an arbitrary leg.
 typedef Finding = ({
+  DateTime departure,
   Factor factor,
   Attention level,
   DateTime? at,
@@ -238,7 +239,11 @@ class Window {
     for (final a in scenarios) {
       for (final f in a.findings) {
         final previous = worst[f.factor];
-        if (previous == null || f.level.index > previous.level.index) worst[f.factor] = f;
+        if (previous == null ||
+            f.level.index > previous.level.index ||
+            (previous.level == f.level && previous.at == null && f.at != null)) {
+          worst[f.factor] = f;
+        }
       }
     }
   }
@@ -296,6 +301,7 @@ class Comparison {
   const Comparison(
     this.outlook, {
     this.best,
+    this.indicative,
     this.alerts = const [],
     this.assessments = const [],
     this.windows = const [],
@@ -312,6 +318,12 @@ class Comparison {
   /// The suggested window, only when [outlook] is [Outlook.compared].
   final Window? best;
 
+  /// Comparison limited to reported points, never a full-route suggestion.
+  final Window? indicative;
+
+  /// The scenario used for the overview when a window is displayed.
+  Window? get displayed => best ?? indicative;
+
   /// The official alerts for the day, including those of the leaving-now answer.
   final List<RouteAlert> alerts;
 
@@ -327,14 +339,14 @@ class Comparison {
   /// Every gap that kept the day from a suggestion.
   final Set<Gap> gaps;
 
-  /// The worst finding per factor, highest level first: of [best] when there is one, otherwise of
+  /// The worst finding per factor, highest level first: of [displayed] when there is one, otherwise of
   /// every candidate departure (the limiting factors).
   final List<Finding> reasons;
 
-  /// Factors of [best] at a lower level in another eligible window.
+  /// Factors of [displayed] at a lower level in another eligible window.
   final List<Factor> tradeoffs;
 
-  /// What decided for [best] against the next eligible window.
+  /// What decided for [displayed] against the next eligible window.
   final Preference? preference;
 
   /// How many windows were compared.
@@ -414,6 +426,7 @@ Assessment _assess(
   final technical = _technical(route.difficulty) || legs.any((l) => l.complex);
   void add(Factor factor, Attention level, {RoutePlace? p, RouteMoment? moment, num? value}) {
     facts.add((
+      departure: start,
       factor: factor,
       level: level,
       at: p?.arrival ?? moment?.arrival,
@@ -443,7 +456,16 @@ Assessment _assess(
   if (sun == null) {
     issues.add(Gap.light);
   } else if (start.isBefore(sun.rise) || !end.isBefore(sun.set)) {
-    add(Factor.darkness, Attention.veto);
+    final beforeSunrise = start.isBefore(sun.rise);
+    facts.add((
+      departure: start,
+      factor: Factor.darkness,
+      level: Attention.veto,
+      at: beforeSunrise ? start : end,
+      place: beforeSunrise ? PlaceKind.start : PlaceKind.end,
+      metres: beforeSunrise ? 0 : route.lengthM,
+      value: null,
+    ));
   } else if (light! < WeatherPolicy.daylightReserve) {
     add(Factor.daylightMargin, Attention.elevated, value: light.inMinutes);
   }
@@ -753,14 +775,22 @@ Comparison compareDay(
     windows.add(Window(trio));
   }
   final issues = {...common, for (final a in candidates) ...a.gaps};
-  final eligible = windows.where((w) => w.eligible).toList()..sort((a, b) => _rank(a, b).$1);
+  // An unchecked bulletin or sparse spacing limits the scope of comparison.
+  // Never relax the timing, return, freshness or per-point data requirements.
+  final comparable = issues.every((g) => g == Gap.stretches || g == Gap.bulletin);
   final adverse =
       alerts.isNotEmpty ||
       (windows.isNotEmpty &&
           windows.every((w) => w.blocked) &&
-          !issues.any((g) => g != Gap.stretches && g != Gap.route));
+          !issues.any(const {Gap.stale, Gap.demo, Gap.inconsistent, Gap.timing}.contains) &&
+          answer.fetchedAt != null &&
+          answer.status == ForecastStatus.ok);
   if (windows.length < 2) issues.add(Gap.margin);
-  final best = issues.isEmpty ? eligible.firstOrNull : null;
+  final eligible = comparable && !adverse && windows.length >= 2
+      ? (windows.where((w) => !w.blocked).toList()..sort((a, b) => _rank(a, b).$1))
+      : <Window>[];
+  final selected = eligible.firstOrNull;
+  final best = issues.isEmpty ? selected : null;
   final state = adverse
       ? Outlook.adverse
       : best != null
@@ -770,7 +800,10 @@ Comparison compareDay(
       : Outlook.incomplete;
   final ordered =
       <Finding>[
-          if (best != null) ...best.worst.values else for (final a in candidates) ...a.findings,
+          if (selected != null)
+            ...selected.worst.values
+          else
+            for (final a in candidates) ...a.findings,
         ]
         ..removeWhere((f) => f.level == Attention.observed)
         ..sort((a, b) {
@@ -784,8 +817,8 @@ Comparison compareDay(
   final seen = <Factor>{};
   final reasons = ordered.where((f) => seen.add(f.factor)).toList();
   final tradeoffs = <Factor>[];
-  if (best != null) {
-    for (final entry in best.worst.entries) {
+  if (selected != null) {
+    for (final entry in selected.worst.entries) {
       if (eligible.any(
         (other) =>
             (other.worst[entry.key]?.level ?? Attention.observed).index < entry.value.level.index,
@@ -797,6 +830,7 @@ Comparison compareDay(
   return Comparison(
     state,
     best: best,
+    indicative: issues.isEmpty ? null : selected,
     alerts: alerts,
     assessments: assessments,
     windows: windows,
@@ -804,10 +838,10 @@ Comparison compareDay(
     gaps: issues,
     reasons: reasons,
     tradeoffs: tradeoffs,
-    preference: best == null
+    preference: selected == null
         ? null
         : eligible.length == 1
         ? Preference.only
-        : _rank(best, eligible[1]).$2,
+        : _rank(selected, eligible[1]).$2,
   );
 }

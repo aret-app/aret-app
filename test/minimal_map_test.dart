@@ -459,6 +459,39 @@ void main() {
     expect(hint.fontWeight, FontWeight.normal);
   });
 
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('phone footer uses a single bottom inset on every tab at x$scale', (tester) async {
+      final original = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = original);
+      // Ahem's square glyphs wrap even at 1x, unlike the shipped font.
+      await tester.runAsync(
+        () => (FontLoader('Inter')..addFont(rootBundle.load('assets/fonts/Inter.ttf'))).load(),
+      );
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      final footer = find.byKey(const ValueKey('navigation-footer'));
+      final height = tester.getSize(footer).height;
+      if (scale == 1) expect(height, lessThanOrEqualTo(56));
+      tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+      await tester.pumpAndSettle();
+      for (final label in ['Pianifica', 'Attività', 'Profilo', 'Mappa']) {
+        final tab = find.descendant(of: footer, matching: find.text(label));
+        await tester.tap(tab);
+        await tester.pumpAndSettle();
+        expect(tester.getSize(footer).height, closeTo(height + 34, 0.1));
+        final target = tester.getRect(find.ancestor(of: tab, matching: find.byType(InkWell)).first);
+        expect(target.width, greaterThanOrEqualTo(44));
+        expect(target.height, greaterThanOrEqualTo(44));
+        expect(target.bottom, lessThanOrEqualTo(844 - 34));
+        expect(tester.getSemantics(tab), isSemantics(isSelected: true, isButton: true));
+        expect(tester.widget<Text>(tab).style!.fontSize, 12);
+      }
+    });
+  }
   testWidgets('planner with text x2 and keyboard fits a small window', (tester) async {
     final original = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -478,9 +511,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Opzioni percorso'));
     await tester.pumpAndSettle();
-    await tester.dragUntilVisible(find.text('Difficoltà'), sheet, const Offset(0, -100));
+    await tester.dragUntilVisible(find.text('Difficoltà massima'), sheet, const Offset(0, -100));
     await tester.pumpAndSettle();
-    expect(find.text('Difficoltà').hitTestable(), findsOneWidget);
+    expect(find.text('Difficoltà massima').hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Difficoltà massima'));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(Dialog);
+    final footer = find.byKey(const ValueKey('navigation-footer'));
+    expect(tester.getRect(dialog).bottom, lessThanOrEqualTo(tester.getRect(footer).top));
+    await tester.ensureVisible(find.text('T5'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('T5'));
+    await tester.pumpAndSettle();
+    expect(dialog, findsNothing);
+    expect(find.text('Fino a T5'), findsOneWidget);
     final start = find.byType(TextField).first;
     await tester.dragUntilVisible(start, sheet, const Offset(0, 100));
     await tester.pumpAndSettle();

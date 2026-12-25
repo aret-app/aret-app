@@ -131,6 +131,23 @@ void main() {
         );
       }
       expect(container.read(plannerProvider).roundTrip, isTrue);
+      for (final limit in [1, 2, 3, 4, 5, null]) {
+        final field = find.text('Difficoltà massima');
+        await tester.ensureVisible(field);
+        await tester.pumpAndSettle();
+        await tester.tap(field);
+        await tester.pumpAndSettle();
+        final dialog = find.byType(Dialog);
+        expect(find.descendant(of: dialog, matching: find.byIcon(Icons.check)), findsOneWidget);
+        final option = find.descendant(
+          of: dialog,
+          matching: find.text(limit == null ? 'Qualsiasi difficoltà' : 'T$limit'),
+        );
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(dialog, findsNothing);
+        expect(container.read(plannerProvider).request().maxSac, limit);
+      }
       final thumb = lightTheme().switchTheme.thumbIcon!;
       expect(thumb.resolve({WidgetState.selected})?.icon, Icons.check);
       expect(thumb.resolve({})?.icon, Icons.close);

@@ -136,18 +136,18 @@ void main() {
         await t.tap(find.byKey(ValueKey(answer.days[2].date)));
         await save('allerta');
         expect(find.textContaining('Allerta gialla'), findsOneWidget);
-        expect(find.text('Nessuna fascia suggerita'), findsOneWidget);
+        expect(find.text('Escursione sconsigliata'), findsOneWidget);
         expect(find.textContaining('Rientro stimato'), findsNothing);
         expect(
           t.getTopLeft(find.textContaining('Allerta gialla')).dy,
-          lessThan(t.getTopLeft(find.text('Nessuna fascia suggerita')).dy),
+          lessThan(t.getTopLeft(find.text('Escursione sconsigliata')).dy),
         );
         await pickWeatherDay(t, answer.days[3]);
-        expect(find.text('Nessuna fascia suggerita'), findsOneWidget);
+        expect(find.text('Escursione sconsigliata'), findsOneWidget);
         expect(find.textContaining('Raffiche 72 km/h al rientro'), findsOneWidget);
         await save('raffiche');
         await pickWeatherDay(t, answer.days.last);
-        expect(find.text('Dati insufficienti'), findsOneWidget);
+        expect(find.text('Da valutare'), findsOneWidget);
         expect(find.textContaining('Bollettino non verificato'), findsOneWidget);
         expect(find.text('Rientro'), findsOneWidget);
         await save('incompleto');

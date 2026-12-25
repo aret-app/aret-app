@@ -44,6 +44,41 @@ void main() {
     );
   }
 
+  test('three points with gaps and no bulletin allow only a limited comparison', () {
+    final partial = simulate(
+      minutes: 300,
+      checked: false,
+      change: (index, d) {
+        if (index == 0) ((d['places'] as List).last as Map)['gusts_kmh'] = 70;
+      },
+    );
+    expect(partial.gaps, containsAll([Gap.stretches, Gap.bulletin]));
+    expect(partial.best, isNull);
+    expect(partial.indicative!.start, partial.assessments[1].departure.start);
+    expect(partial.indicative!.blocked, isFalse);
+    expect(partial.indicative!.scenarios.first.uncovered, isNotEmpty);
+    for (final result in [
+      simulate(minutes: 300, high: {'visibility_m': null}),
+      simulate(minutes: 300, alert: 'yellow'),
+      simulate(checked: false, high: {'gusts_kmh': null}),
+    ]) {
+      expect(result.displayed, isNull);
+    }
+  });
+
+  test('frost and returns after sunset override partial coverage', () {
+    final frost = simulate(checked: false, high: {'temperature_c': -1});
+    final late = simulate(minutes: 300, hour: 14);
+    for (final result in [frost, late]) {
+      expect(result.outlook, Outlook.adverse);
+      expect(result.displayed, isNull);
+    }
+    expect(frost.reasons.first.factor, Factor.frost);
+    final night = late.reasons.firstWhere((f) => f.factor == Factor.darkness);
+    expect(night.place, PlaceKind.end);
+    expect(night.at, night.departure.add(const Duration(minutes: 300)));
+  });
+
   test('an endpoint cannot exceed its own aggregate and a null gust is not calm', () {
     final conflict = simulate(
       change: (_, d) {

@@ -416,25 +416,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 value: state.roundTrip,
                 onChanged: planner.setRoundTrip,
               ),
-              DropdownButtonFormField<int?>(
-                itemHeight: null,
-                isExpanded: true,
-                initialValue: state.maxSac,
-                decoration: InputDecoration(labelText: context.words('Difficulty', 'Difficoltà')),
-                items: [
-                  for (final (maxSac, label) in sacLimits)
-                    DropdownMenuItem(
-                      value: maxSac,
-                      child: Text(
-                        context.words(
-                          label,
-                          maxSac == null ? 'Qualsiasi difficoltà' : 'Fino a T$maxSac',
-                        ),
-                      ),
-                    ),
-                ],
-                onChanged: planner.setMaxSac,
-              ),
+              _DifficultyPicker(value: state.maxSac, onChanged: planner.setMaxSac),
               const SizedBox(height: 8),
               Text(
                 context.words(
@@ -490,6 +472,135 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
             _ => const SizedBox.shrink(),
           },
       ],
+    );
+  }
+}
+
+class _DifficultyPicker extends StatelessWidget {
+  const _DifficultyPicker({required this.value, required this.onChanged});
+
+  final int? value;
+  final ValueChanged<int?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final title = context.words('Maximum difficulty', 'Difficoltà massima');
+    final any = context.words('Any difficulty', 'Qualsiasi difficoltà');
+    return Material(
+      color: colors.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: colors.outlineVariant),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () => showDialog<void>(
+          context: context,
+          // Keep the dialog inside the planner branch, above the phone footer.
+          useRootNavigator: false,
+          builder: (panel) => Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            backgroundColor: colors.surface,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 400),
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Row(
+                      children: [
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Semantics(
+                            header: true,
+                            child: Text(title, style: Minimal.heading),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                          onPressed: () => Navigator.pop(panel),
+                          icon: const Icon(Icons.close, size: 19),
+                        ),
+                      ],
+                    ),
+                    for (final (limit, _) in sacLimits) ...[
+                      if (limit != null) Minimal.rule,
+                      _option(panel, limit, any),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          child: Row(
+            children: [
+              Icon(Icons.landscape_outlined, size: 21, color: colors.primary),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Minimal.note(context)),
+                    Text(
+                      value == null ? any : context.words('Up to T$value', 'Fino a T$value'),
+                      style: Minimal.label.copyWith(fontSize: 15),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.expand_more, size: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _option(BuildContext panel, int? limit, String any) {
+    final colors = Theme.of(panel).colorScheme;
+    return Semantics(
+      button: true,
+      selected: limit == value,
+      child: Material(
+        borderRadius: BorderRadius.circular(12),
+        color: limit == value ? colors.primaryContainer : Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(12),
+          onTap: () {
+            Navigator.pop(panel);
+            if (limit != value) onChanged(limit);
+          },
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              child: Row(
+                children: [
+                  if (limit != null) ...[
+                    Text('T$limit', style: Minimal.label.copyWith(color: colors.primary)),
+                    const SizedBox(width: 14),
+                  ],
+                  Expanded(
+                    child: Text(
+                      limit == null
+                          ? any
+                          : gradeDescription('T$limit', italian: panel.italian).split(', ').last,
+                      style: Minimal.label.copyWith(fontSize: 14, fontWeight: FontWeight.w500),
+                    ),
+                  ),
+                  if (limit == value) Icon(Icons.check, size: 20, color: colors.primary),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
