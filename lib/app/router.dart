@@ -121,7 +121,7 @@ class _Shell extends StatelessWidget {
       builder: (context, box) {
         final wide = box.maxWidth >= wideLayout;
         final dock = Padding(
-          padding: const EdgeInsets.all(4),
+          padding: wide ? const EdgeInsets.all(4) : const EdgeInsets.symmetric(horizontal: 4),
           child: Flex(
             direction: wide ? Axis.vertical : Axis.horizontal,
             mainAxisSize: MainAxisSize.min,
@@ -130,7 +130,7 @@ class _Shell extends StatelessWidget {
                 if (wide)
                   _destination(context, index, label(section))
                 else
-                  Expanded(child: _destination(context, index, label(section))),
+                  Expanded(child: _destination(context, index, label(section), phone: true)),
             ],
           ),
         );
@@ -169,7 +169,9 @@ class _Shell extends StatelessWidget {
     );
   }
 
-  Widget _destination(BuildContext context, int index, String label) {
+  Widget _destination(BuildContext context, int index, String label, {bool phone = false}) {
+    // Let enlarged labels wrap, reclaiming padding before taking space from the map.
+    final enlarged = phone && MediaQuery.textScalerOf(context).scale(12) > 16;
     final active = index == shell.currentIndex;
     final scheme = Theme.of(context).colorScheme;
     final color = active ? scheme.primary : scheme.onSurfaceVariant;
@@ -182,19 +184,23 @@ class _Shell extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48, minWidth: 44),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(1, 6, 1, 1),
+            padding: switch ((phone, enlarged)) {
+              (false, _) => const EdgeInsets.fromLTRB(1, 6, 1, 1),
+              (true, false) => const EdgeInsets.fromLTRB(1, 6, 1, 4),
+              (true, true) => const EdgeInsets.fromLTRB(1, 3, 1, 2),
+            },
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                LineIcon(sections[index].glyph, color: color),
-                const SizedBox(height: 4),
+                LineIcon(sections[index].glyph, size: phone ? 24 : 17, color: color),
+                SizedBox(height: phone ? 2 : 4),
                 Text(
                   label,
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: phone ? 12 : 10,
                     letterSpacing: 0,
-                    height: 1.2,
+                    height: enlarged ? 1.05 : 1.2,
                     fontWeight: FontWeight.w600,
                     fontVariations: const [FontVariation.weight(650)],
                     color: color,
@@ -202,7 +208,7 @@ class _Shell extends StatelessWidget {
                 ),
                 const SizedBox(height: 3),
                 Container(
-                  width: 11,
+                  width: phone ? 16 : 11,
                   height: 2,
                   decoration: BoxDecoration(
                     color: active ? color : Colors.transparent,

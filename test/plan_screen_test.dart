@@ -131,6 +131,29 @@ void main() {
         );
       }
       expect(container.read(plannerProvider).roundTrip, isTrue);
+      for (final limit in [1, 2, 3, 4, 5, null]) {
+        final field = find.text('Difficoltà massima');
+        await tester.ensureVisible(field);
+        await tester.pumpAndSettle();
+        await tester.tap(field);
+        await tester.pumpAndSettle();
+        expect(find.byType(Dialog), findsNothing);
+        final choices = find.byKey(const ValueKey('difficulty-picker'));
+        final current = container.read(plannerProvider).maxSac;
+        final active = find.text(current == null ? 'Qualsiasi difficoltà' : 'T$current');
+        expect(tester.getSemantics(active), isSemantics(isSelected: true, isButton: true));
+        expect(find.descendant(of: choices, matching: find.byIcon(Icons.check)), findsOneWidget);
+        final option = find.descendant(
+          of: choices,
+          matching: find.text(limit == null ? 'Qualsiasi difficoltà' : 'T$limit'),
+        );
+        await tester.ensureVisible(option);
+        await tester.pumpAndSettle();
+        await tester.tap(option);
+        await tester.pumpAndSettle();
+        expect(find.text('T1'), findsNothing);
+        expect(container.read(plannerProvider).request().maxSac, limit);
+      }
       final thumb = lightTheme().switchTheme.thumbIcon!;
       expect(thumb.resolve({WidgetState.selected})?.icon, Icons.check);
       expect(thumb.resolve({})?.icon, Icons.close);

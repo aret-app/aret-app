@@ -334,10 +334,11 @@ class _NextDaysState extends ConsumerState<_NextDays> {
           [];
       final alerts = [...selected.alerts, ...extra];
       // Experimental, and only a suggestion: never computed or shown without the build switch
-      final comparison = ref.watch(appConfigProvider).weatherAdvice
+      final config = ref.watch(appConfigProvider);
+      final comparison = config.isDev && config.weatherAdvice
           ? _compare(answer, selected, extra.toList(), now)
           : null;
-      final best = comparison?.best;
+      final best = comparison?.displayed;
       final reference =
           (best == null
               ? null
@@ -386,7 +387,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               style: Minimal.label,
             ),
           for (final a in alerts) _Alert(alert: a, bulletin: answer.alertsData),
-          if (!selected.alertsChecked || isDemo(answer.alertsData))
+          if (comparison == null && (!selected.alertsChecked || isDemo(answer.alertsData)))
             Text(
               context.words(
                 'Civil Protection alerts unavailable for this day',
@@ -622,7 +623,7 @@ String _reason(BuildContext c, Finding f) => [
 ].join(' ');
 
 String _band(BuildContext c, Attention level) => switch (level) {
-  Attention.veto => c.words('Exclusion', 'Esclusione'),
+  Attention.veto => c.words('Critical', 'Critico'),
   Attention.elevated => c.words('High attention', 'Attenzione alta'),
   Attention.watch => c.words('Attention', 'Attenzione'),
   Attention.observed => c.words('Observed', 'Rilevato'),
@@ -635,7 +636,7 @@ class _Method extends StatelessWidget {
   final DateTime? fetched;
   @override
   Widget build(BuildContext context) {
-    final best = result.best;
+    final best = result.displayed;
     final age = fetched == null ? null : DateTime.now().difference(fetched!).inMinutes;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -649,7 +650,19 @@ class _Method extends StatelessWidget {
           ].join(' · '),
           style: Minimal.heading,
         ),
+        Text(
+          context.words('Experimental assessment', 'Valutazione sperimentale'),
+          style: Minimal.label,
+        ),
         Text('ARET ${WeatherPolicy.version}', style: Minimal.label),
+        if (result.indicative != null)
+          Text(
+            context.words(
+              'Only reported points are compared. Conditions between them remain unknown.',
+              'Confrontiamo solo i punti rilevati. Le condizioni tra un punto e l’altro restano sconosciute.',
+            ),
+          ),
+        if (result.preference case final preference?) Text(_preference(context, preference)),
         if (age != null && age >= 0)
           Text(context.words('Forecast fetched $age min ago', 'Previsione acquisita $age min fa')),
         for (final gap in result.gaps) Text(_gapLabel(context, gap), style: Minimal.label),
@@ -676,7 +689,8 @@ class _Method extends StatelessWidget {
                   result.tradeoffs.map((f) => _factorLabel(context, f)).join(', '),
             ),
         ],
-        for (final f in result.reasons) Text('${_band(context, f.level)} · ${_reason(context, f)}'),
+        for (final f in result.reasons)
+          Text('${_band(context, f.level)} · ${_scenarioReason(context, f)}'),
         const Divider(),
         Text(
           context.words(
@@ -740,6 +754,12 @@ String _preference(BuildContext c, Preference value) => switch (value) {
   Preference.earlier => c.words('Earlier of equivalent windows', 'Prima fra fasce equivalenti'),
 };
 
+String _scenarioReason(BuildContext c, Finding f) {
+  if (f.factor == Factor.alert) return _factorLabel(c, f.factor);
+  final start = clock(f.departure);
+  return '${c.words("Start", "Partenza")} $start · ${_reason(c, f)}';
+}
+
 class _Advice extends StatelessWidget {
   const _Advice(this.route, this.result, this.fetched);
   final RouteView route;
@@ -748,44 +768,43 @@ class _Advice extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final best = result.best;
     final colors = Theme.of(context).colorScheme;
-    final dark = Theme.of(context).brightness == Brightness.dark;
+    final dark = colors.brightness == Brightness.dark;
     final adverse = result.outlook == Outlook.adverse;
-    // Factors from simulated or outdated data would read as real ones
-    final trusted =
-        best != null ||
-        adverse ||
-        !result.gaps.contains(Gap.demo) && !result.gaps.contains(Gap.stale);
-    // Of the suggested window, or the limiting ones when there is none
+    final window = result.displayed;
+    final gaps = result.gaps;
+    final trusted = !gaps.contains(Gap.demo) && !gaps.contains(Gap.stale);
     final factors = trusted
-        ? result.reasons.where((f) => f.level.index >= Attention.elevated.index).take(3).toList()
+        ? result.reasons.where((f) => f.level.index >= Attention.elevated.index).take(2)
         : const <Finding>[];
-    final tint = adverse || factors.isNotEmpty
-        ? (dark ? const Color(0xfff1b58d) : const Color(0xff883e10))
-        : best != null
+    final favourable = result.best != null && factors.isEmpty;
+    final tint = adverse
+        ? colors.error
+        : favourable
         ? (dark ? const Color(0xffb6d5c6) : const Color(0xff275e46))
-        : colors.onSurfaceVariant;
-    final heading = switch (result.outlook) {
-      Outlook.compared => '${clock(best!.start)}–${clock(best.start.add(delayMargin))}',
-      Outlook.adverse => context.words('No suggested window', 'Nessuna fascia suggerita'),
-      _ => context.words('Insufficient data', 'Dati insufficienti'),
-    };
-    final detail = best != null
-        ? context.words(
-            'Estimated return ${clock(best.scenarios.first.departure.end)}–${clock(best.end)}',
-            'Rientro stimato tra le ${clock(best.scenarios.first.departure.end)} '
-                'e le ${clock(best.end)}.',
-          )
-        : adverse
-        ? null
-        : result.gaps.take(2).map((g) => _gapLabel(context, g)).join(' · ');
+        : (dark ? const Color(0xffffca75) : const Color(0xff805000));
+    final heading = adverse
+        ? context.words('Hike not recommended', 'Escursione sconsigliata')
+        : favourable
+        ? context.words('Favourable weather conditions', 'Condizioni meteo favorevoli')
+        : context.words('Needs assessment', 'Da valutare');
+    final limits = [
+      if (result.indicative != null)
+        context.words('Lower exposure at sampled points', 'Minore esposizione nei punti rilevati')
+      else if (gaps.contains(Gap.stretches))
+        context.words('Sampled points only', 'Solo punti campionati'),
+      if (gaps.contains(Gap.bulletin))
+        context.words('Bulletin not verified', 'Bollettino non verificato'),
+      if (window == null && !adverse)
+        for (final gap in gaps.where((g) => g != Gap.stretches && g != Gap.bulletin).take(1))
+          _gapLabel(context, gap),
+    ];
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.fromLTRB(13, 11, 10, 0),
+      padding: const EdgeInsets.fromLTRB(13, 2, 10, 11),
       decoration: _panel(context).copyWith(
-        color: Color.alphaBlend(tint.withValues(alpha: .09), colors.surfaceContainerLow),
-        border: Border.all(color: tint.withValues(alpha: .36)),
+        color: Color.alphaBlend(tint.withValues(alpha: .07), colors.surfaceContainerLow),
+        border: Border.all(color: tint.withValues(alpha: .32)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -793,8 +812,8 @@ class _Advice extends StatelessWidget {
           Row(
             children: [
               Icon(
-                adverse || factors.isNotEmpty ? Icons.warning_amber_outlined : Icons.schedule,
-                size: 18,
+                favourable ? Icons.check_circle_outline : Icons.warning_amber_outlined,
+                size: 19,
                 color: tint,
               ),
               const SizedBox(width: 6),
@@ -804,63 +823,48 @@ class _Advice extends StatelessWidget {
                   style: Minimal.label.copyWith(color: tint, fontSize: 11),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            heading,
-            style: Minimal.title.copyWith(fontSize: best == null ? 21 : 26, letterSpacing: -.6),
-          ),
-          const SizedBox(height: 3),
-          if (detail != null) Text(detail, style: Minimal.note(context, 13)),
-          for (final f in factors)
-            Text('${_band(context, f.level)} · ${_reason(context, f)}', style: Minimal.label),
-          if (result.gaps.contains(Gap.stretches) &&
-              (adverse || !result.gaps.take(2).contains(Gap.stretches)))
-            Text(_gapLabel(context, Gap.stretches), style: Minimal.note(context)),
-          if (best != null)
-            Text(
-              '${_preference(context, result.preference!)} · ${best.lightLeft!.inMinutes} min '
-              '${context.words("to sunset", "al tramonto")}',
-              style: Minimal.note(context),
-            ),
-          if (result.reasons.any(
-            (f) => {Factor.snow, Factor.snowIce, Factor.specialist}.contains(f.factor),
-          ))
-            Text(
-              context.words(
-                'Check specialist and avalanche bulletins',
-                'Consulta i bollettini specialistici e valanghe',
-              ),
-              style: Minimal.note(context),
-            ),
-          const SizedBox(height: 4),
-          Text(
-            context.words(
-              'Only a suggestion: judge conditions on site',
-              'Solo un suggerimento: valuta tu le condizioni sul posto',
-            ),
-            style: Minimal.label,
-          ),
-          const SizedBox(height: 7),
-          Minimal.rule,
-          Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                context.words('Experimental assessment', 'Valutazione sperimentale'),
-                style: Minimal.label,
-              ),
               TextButton(
+                style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 6)),
                 onPressed: () => _sheet<void>(
                   context,
-                  context.words('Comparison method', 'Metodo di confronto'),
+                  context.words('Why?', 'Perché?'),
                   _Method(route, result, fetched),
                 ),
                 child: Text(context.words('Why?  ›', 'Perché?  ›')),
               ),
             ],
+          ),
+          Text(heading, style: Minimal.heading.copyWith(fontSize: 19)),
+          if (window != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              [
+                if (result.indicative != null)
+                  context.words('Indicative window', 'Fascia indicativa')
+                else
+                  context.words('Departure', 'Partenza'),
+                '${clock(window.start)}–${clock(window.start.add(delayMargin))}',
+              ].join(' · '),
+              style: Minimal.label,
+            ),
+            if (result.best != null)
+              Text(
+                context.words(
+                  'Estimated return ${clock(window.scenarios.first.departure.end)}–${clock(window.end)}',
+                  'Rientro stimato ${clock(window.scenarios.first.departure.end)}–${clock(window.end)}',
+                ),
+                style: Minimal.note(context, 13),
+              ),
+          ],
+          if (limits.isNotEmpty) Text(limits.join(' · '), style: Minimal.note(context, 13)),
+          for (final f in factors) Text(_scenarioReason(context, f), style: Minimal.label),
+          const SizedBox(height: 6),
+          Text(
+            context.words(
+              'Only a suggestion: judge conditions on site',
+              'Solo un suggerimento: valuta tu le condizioni sul posto',
+            ),
+            style: Minimal.note(context),
           ),
         ],
       ),

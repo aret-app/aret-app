@@ -75,13 +75,13 @@ void _each(
 String _texts(WidgetTester tester) =>
     [for (final t in tester.widgetList<Text>(find.byType(Text))) t.data ?? ''].join('\n');
 
-const _light = (green: Color(0xff275e46), warning: Color(0xff883e10));
+const _light = (green: Color(0xff275e46), warning: Color(0xff805000));
 
 void main() {
   testWidgets('production: storm and rain lines on the page, never a suggestion', (tester) async {
     final answer = await _page(
       tester,
-      advice: false,
+      advice: true,
       flavor: Flavor.prod,
       change: (days) => _each(days[1], (d, _) {
         final start = DateTime.parse(d['start']! as String);
@@ -108,9 +108,9 @@ void main() {
       final texts = _texts(tester);
       for (final word in [
         'ARET',
-        'Insufficient data',
+        'Needs assessment',
         'Only a suggestion',
-        'No suggested window',
+        'Hike not recommended',
         'Estimated return',
         'LOWER EXPOSURE',
         'FASCIA MENO ESPOSTA',
@@ -163,12 +163,21 @@ void main() {
       },
     );
     await pickWeatherDay(tester, answer.days[3]);
-    expect(find.text('No suggested window'), findsOneWidget);
-    expect(find.textContaining('Exclusion · Wind gusts 72 km/h on return'), findsOneWidget);
+    expect(find.text('Hike not recommended'), findsOneWidget);
+    expect(find.textContaining('Wind gusts 72 km/h on return'), findsOneWidget);
     expect(find.text('Only a suggestion: judge conditions on site'), findsOneWidget);
-    expect(tester.widget<Text>(find.text('ARET SUGGESTION')).style?.color, _light.warning);
+    expect(
+      tester.widget<Text>(find.text('ARET SUGGESTION')).style?.color,
+      Theme.of(tester.element(find.text('ARET SUGGESTION'))).colorScheme.error,
+    );
     await pickWeatherDay(tester, answer.days.last);
-    expect(find.text('Insufficient data'), findsOneWidget);
+    expect(find.text('Needs assessment'), findsOneWidget);
+    expect(find.textContaining('Indicative window'), findsOneWidget);
+    expect(find.textContaining('Estimated return'), findsNothing);
+    await tester.tap(find.text('Why?  ›'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Conditions between them remain unknown'), findsOneWidget);
+    expect(find.text('Experimental assessment'), findsOneWidget);
     expect(find.text('Only a suggestion: judge conditions on site'), findsOneWidget);
     expect(_texts(tester).toLowerCase(), isNot(contains('favourable')));
     await tester.pumpWidget(const SizedBox());
