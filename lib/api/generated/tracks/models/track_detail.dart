@@ -38,6 +38,11 @@ class TrackDetail {
     /// Number of breaks.
     required this.breakCount,
 
+    /// The line for a small drawing of the hike, as `[lon, lat]` rounded to 5 decimals: its points
+    /// simplified with Douglas–Peucker at 5 m, so every bend and switchback keeps its corner, with
+    /// the first and the last; at most 1,000 points. Absent for a track with fewer than 2 points.
+    this.preview,
+
     /// Every recorded point, in time order.
     required this.points,
 
@@ -62,6 +67,13 @@ class TrackDetail {
               : RouteRef.fromJson(json["route"] as Map<String, Object?>)
         : null,
     breakCount: json["break_count"] as int,
+    preview: json.containsKey("preview")
+        ? json["preview"] == null
+              ? null
+              : (json["preview"] as List<Object?>)
+                    .map((item) => (item as List<Object?>).map((item) => item as num).toList())
+                    .toList()
+        : null,
     points: (json["points"] as List<Object?>)
         .map((item) => RecordedPoint.fromJson(item as Map<String, Object?>))
         .toList(),
@@ -106,6 +118,11 @@ class TrackDetail {
   /// Number of breaks.
   final int breakCount;
 
+  /// The line for a small drawing of the hike, as `[lon, lat]` rounded to 5 decimals: its points
+  /// simplified with Douglas–Peucker at 5 m, so every bend and switchback keeps its corner, with
+  /// the first and the last; at most 1,000 points. Absent for a track with fewer than 2 points.
+  final List<List<num>>? preview;
+
   /// Every recorded point, in time order.
   final List<RecordedPoint> points;
 
@@ -124,6 +141,7 @@ class TrackDetail {
     "completed",
     "route",
     "break_count",
+    "preview",
     "points",
     "breaks",
   };
@@ -144,6 +162,8 @@ class TrackDetail {
     "completed": this.completed,
     if (this.route != null) "route": this.route?.toJson(),
     "break_count": this.breakCount,
+    if (this.preview != null)
+      "preview": this.preview?.map((item) => item.map((item) => item).toList()).toList(),
     "points": this.points.map((item) => item.toJson()).toList(),
     "breaks": this.breaks.map((item) => item.toJson()).toList(),
   };

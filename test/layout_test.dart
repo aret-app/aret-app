@@ -106,6 +106,16 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// On phones the map runs under the floating navigation bar: [targets] (a page's scrolling
+  /// area, the buttons over the map) end above it.
+  void clearOfBar(WidgetTester tester, List<Finder> targets) {
+    if (tester.view.physicalSize.width >= wideLayout) return;
+    final bar = tester.getRect(find.byKey(const ValueKey('navigation-footer'))).top;
+    for (final target in targets) {
+      expect(tester.getRect(target.first).bottom, lessThanOrEqualTo(bar + .01), reason: '$target');
+    }
+  }
+
   // Signed out: the pages open without a login
   for (final location in ['/login', '/register', '/recover', '/verify', '/dev']) {
     atEverySize(location, (tester) => app(tester, location));
@@ -118,6 +128,11 @@ void main() {
       await tester.tap(find.text(section));
       await tester.pumpAndSettle();
     }
+    clearOfBar(tester, [find.byType(Scrollable).first]);
+  });
+  atEverySize('/me/username signed in', (tester) async {
+    await app(tester, '/me/username', signedIn: true);
+    clearOfBar(tester, [find.byType(Scrollable).first]);
   });
 
   /// The phone's recorder with one hike stopped to finish later (a long title) and one running.
@@ -176,6 +191,7 @@ void main() {
     );
     expect(find.byType(ActivityCard), findsWidgets);
     expect(find.byIcon(Icons.delete_outline), findsWidgets, reason: 'on the stopped hikes');
+    clearOfBar(tester, [find.byType(Scrollable).first]);
   });
 
   atEverySize('activity cards of every kind: one size, one layout', (tester) async {
@@ -392,11 +408,19 @@ void main() {
           matching: find.byType(TextButton),
         );
         expect(credits.hitTestable(), findsOneWidget);
+        final action = find.byKey(const ValueKey('route-action'));
+        clearOfBar(tester, [
+          credits,
+          if (menu.evaluate().isEmpty) find.byTooltip('Relief') else menu,
+          if (action.evaluate().isNotEmpty)
+            find.descendant(of: action, matching: find.byType(FilledButton)),
+        ]);
         // Where the buttons fold into one, their menu opened
         if (menu.evaluate().isNotEmpty) {
           await tester.tap(menu);
           await settle();
           expect(find.text('Relief'), findsOneWidget);
+          clearOfBar(tester, [find.text('Relief')]);
           await tester.tapAt(const Offset(4, 200));
           await settle();
         }
@@ -471,6 +495,7 @@ void main() {
     );
     addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
     await app(tester, '/tracks/d', signedIn: true);
+    clearOfBar(tester, [find.byType(Scrollable).first]);
     expect(find.byType(AretMap), findsOneWidget);
     expect(find.text('Sources'), findsOneWidget);
     expect(find.byTooltip('Relief'), findsNothing);

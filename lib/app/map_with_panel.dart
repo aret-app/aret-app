@@ -16,7 +16,9 @@ const fullCredits = 56.0, compactCredits = 44.0;
 
 /// [map] filling the space, with [panel] (if any) beside it or in a draggable sheet.
 ///
-/// The shell and optional action each reserve their own space outside the map viewport.
+/// On phones the map and the sheet run to the window's bottom edge, under the floating navigation
+/// bar (`router.dart`), whose height arrives as the bottom of [MediaQuery.paddingOf]: the sheet's
+/// sizes count only the part above the bar, and everything interactive stays above it.
 class MapWithPanel extends StatefulWidget {
   const MapWithPanel({
     super.key,
@@ -137,36 +139,57 @@ class _MapWithPanelState extends State<MapWithPanel> {
           if (overlay != null && inStack)
             Positioned.fill(
               bottom: covered + (widget.credit == null ? 0 : credits),
-              child: overlay,
+              // On phones it ends above the bar already: its own safe area only at the top
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: width < wideLayout,
+                child: overlay,
+              ),
             ),
           if (!underSheet) ?bottomWith(credits),
         ],
       ],
     );
+    // The action's strip runs under the navigation bar, its button above it; the map and sheet
+    // end on the strip
+    final action = focused ? null : widget.action;
     Widget withAction(Widget content) => LayoutBuilder(
-      builder: (context, bounds) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(child: content),
-          if (widget.action case final action? when !focused)
-            ConstrainedBox(
-              key: const ValueKey('route-action'),
-              constraints: BoxConstraints(maxHeight: bounds.maxHeight * .4),
-              child: Material(
-                color: theme.colorScheme.surface,
-                child: SingleChildScrollView(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Divider(height: 1),
-                      Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10), child: action),
-                    ],
+      builder: (context, bounds) {
+        final bar = MediaQuery.paddingOf(context).bottom;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              // Always this widget, so the action coming or going never recreates the map
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: action != null,
+                child: content,
+              ),
+            ),
+            if (action != null)
+              ConstrainedBox(
+                key: const ValueKey('route-action'),
+                constraints: BoxConstraints(maxHeight: bar + (bounds.maxHeight - bar) * .4),
+                child: Material(
+                  color: theme.colorScheme.surface,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: bar),
+                    child: SingleChildScrollView(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          const Divider(height: 1),
+                          Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10), child: action),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        );
+      },
     );
     if (width >= wideLayout) {
       return Row(
@@ -201,21 +224,25 @@ class _MapWithPanelState extends State<MapWithPanel> {
         builder: (context, box) {
           final height = box.maxHeight;
           final insets = MediaQuery.paddingOf(context);
+          // The sheet runs under the navigation bar; the sizes below count the map above it
+          final bar = min(insets.bottom, height / 2);
+          final visible = height - bar;
+          double aboveBar(double fraction) => (bar + fraction * visible) / height;
           // At most half the window: half the map always shows above a raised panel (product
           // owner, 2026-12-25), so the elevation profile opens there, fully raised
           const highest = .50;
           final initial = widget.profile ? highest : .42;
-          final folded = (72 / height).clamp(.14, .42);
+          final folded = (72 / visible).clamp(.14, .42);
           // Under the safe area, the overlay's controls and the credits stay above the panel; the
           // credits shrink to their chip where their full line would take the panel's room
-          double room(double credits) => 1 - (insets.top + widget.controls + credits) / height;
+          double room(double credits) => 1 - (insets.top + widget.controls + credits) / visible;
           final credits = widget.credit == null
               ? 0.0
               : panel != null && room(fullCredits) < highest
               ? compactCredits
               : fullCredits;
-          final top = max(folded, min(highest, room(credits)));
-          final start = min(initial, top);
+          final top = aboveBar(max(folded, min(highest, room(credits))));
+          final start = min(aboveBar(initial), top);
           final bottom = bottomWith(credits);
           if (widget.compact && panel != null) {
             return Stack(
@@ -231,16 +258,16 @@ class _MapWithPanelState extends State<MapWithPanel> {
                     children: [
                       Expanded(
                         // The overlay ends where the panel starts, so its controls see the room
-                        child: Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            if (overlay != null) Positioned.fill(bottom: credits, child: overlay),
-                            MediaQuery.removePadding(
-                              context: context,
-                              removeBottom: true,
-                              child: bottom ?? const SizedBox.shrink(),
-                            ),
-                          ],
+                        child: MediaQuery.removePadding(
+                          context: context,
+                          removeBottom: true,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (overlay != null) Positioned.fill(bottom: credits, child: overlay),
+                              ?bottom,
+                            ],
+                          ),
                         ),
                       ),
                       ConstrainedBox(
@@ -254,7 +281,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                               16 + insets.left,
                               8,
                               16 + insets.right,
-                              12,
+                              12 + bar,
                             ),
                             child: panel,
                           ),
@@ -272,7 +299,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                 listenable: _sheet,
                 builder: (context, _) => mapArea(
                   panel == null
-                      ? 0
+                      ? bar
                       : _sheet.isAttached
                       ? _sheet.size * height
                       : start * height,
@@ -285,7 +312,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                   child: DraggableScrollableSheet(
                     controller: _sheet,
                     initialChildSize: start,
-                    minChildSize: folded,
+                    minChildSize: aboveBar(folded),
                     maxChildSize: top,
                     builder: (context, scroll) => Material(
                       elevation: 6,
@@ -293,7 +320,12 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
                       child: ListView(
                         controller: scroll,
-                        padding: EdgeInsets.fromLTRB(16 + insets.left, 8, 16 + insets.right, 16),
+                        padding: EdgeInsets.fromLTRB(
+                          16 + insets.left,
+                          8,
+                          16 + insets.right,
+                          16 + bar,
+                        ),
                         children: [
                           Center(
                             child: Container(
