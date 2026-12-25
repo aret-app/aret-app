@@ -2,7 +2,7 @@
 // start, a column that becomes a row when a raised panel would cover it, and a button that frames
 // the path.
 
-import 'dart:math' show Point;
+import 'dart:math' show Point, min;
 
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
@@ -17,6 +17,7 @@ import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -176,6 +177,10 @@ void main() {
           matching: find.byType(TextButton),
         );
 
+        /// The top of the floating navigation bar, which the map runs under: nothing interactive
+        /// goes there.
+        double barTop() => tester.getRect(find.byKey(const ValueKey('navigation-footer'))).top;
+
         /// The map's buttons whole and tappable: under the status bar and [top] (Escursione or the
         /// search field), above the credits, apart; the credits tappable above the panel. Which
         /// layout they take.
@@ -193,11 +198,13 @@ void main() {
             expect(b.right, lessThanOrEqualTo(screen.width - 10), reason: why);
             expect(b.overlaps(above), isFalse, reason: why);
             expect(b.bottom, lessThanOrEqualTo(source.top + .01), reason: why);
+            expect(b.bottom, lessThanOrEqualTo(barTop()), reason: why);
             if (i > 0) expect(b.overlaps(buttons[i - 1]), isFalse, reason: why);
             expect(find.byTooltip(names[i]).hitTestable(), findsOneWidget, reason: why);
           }
           expect(source.height, greaterThanOrEqualTo(44), reason: '$reason, credits');
           expect(source.top, greaterThanOrEqualTo(47), reason: '$reason, credits');
+          expect(source.bottom, lessThanOrEqualTo(barTop()), reason: '$reason, credits');
           if (panel() case final panel?) {
             expect(source.bottom, lessThanOrEqualTo(panel.top + .01), reason: '$reason, credits');
           }
@@ -243,26 +250,30 @@ void main() {
             find.ancestor(of: find.text(_layers[0]), matching: find.byType(SingleChildScrollView)),
           );
           expect(menu.top, greaterThanOrEqualTo(47), reason: reason);
-          expect(menu.bottom, lessThanOrEqualTo(screen.height - 34), reason: reason);
+          expect(menu.bottom, lessThanOrEqualTo(barTop()), reason: reason);
           expect(menu.left, greaterThanOrEqualTo(0), reason: reason);
           expect(menu.right, lessThanOrEqualTo(screen.width), reason: reason);
           for (final item in [..._layers, if (find.text(_fit).evaluate().isNotEmpty) _fit]) {
             await tester.ensureVisible(find.text(item));
             await tester.pump();
             expect(find.text(item).hitTestable(), findsOneWidget, reason: '$reason, $item');
+            expect(tester.getRect(find.text(item)).bottom, lessThanOrEqualTo(barTop()));
           }
           await tester.tapAt(const Offset(20, 300));
           await settle();
           expect(find.text(_layers[0]), findsNothing, reason: reason);
         }
 
-        /// [check] with the sheet raised, then folded; the raised panel's height.
+        /// [check] with the sheet raised, then folded; the raised panel's height above the bar
+        /// (or Inizia's strip), at most half of the map there.
         Future<double> raiseAndFold(String reason, {Finder? top}) async {
           sheet().jumpTo(1);
           await settle();
-          expect(sheet().size, lessThanOrEqualTo(.50 + 1e-9), reason: reason);
+          final rect = tester.getRect(sheetFinder.first);
+          final end = min(rect.bottom, barTop());
+          expect(end - rect.top, lessThanOrEqualTo(end * .50 + 1e-6), reason: reason);
           final layout = check('$reason raised', top: top);
-          final raised = sheet().pixels;
+          final raised = end - rect.top;
           if (layout == TogglesLayout.collapsed) await menuFits('$reason raised');
           sheet().jumpTo(0);
           await settle();
@@ -297,6 +308,10 @@ void main() {
         expect(find.byTooltip(_fit), findsNothing);
         startsAt('bare map', underSearch());
         check('bare map', top: search);
+        // The bare map runs under the floating bar; Registra stays above it
+        expect(tester.getRect(find.byType(AretMap)).bottom, screen.height);
+        expect(find.byType(RecordButton).hitTestable(), findsOneWidget);
+        expect(tester.getRect(find.byType(RecordButton)).bottom, lessThanOrEqualTo(barTop()));
         expect(compactCredits(), isFalse, reason: 'the full line over the bare map');
         final tours = fixture('tours_answer');
         explore.select(
@@ -355,6 +370,7 @@ void main() {
         expect(find.byTooltip('Chiudi'), findsNothing);
         expect(find.byTooltip(_fit), findsNothing, reason: 'nothing planned yet');
         startsAt('Pianifica, empty', corner);
+        expect(tester.getRect(find.byType(AretMap)).bottom, screen.height);
         final empty = await raiseAndFold('Pianifica empty');
         final planner = scope.read(plannerProvider.notifier);
         await tester.runAsync(() => planner.add(PlanPoint.picked(const LatLng(43.4765, 10.3619))));
@@ -376,6 +392,10 @@ void main() {
         final start = find.descendant(of: action, matching: find.byType(FilledButton));
         expect(tester.getRect(action).contains(tester.getRect(start).center), isTrue);
         expect(tester.getRect(start).bottom, lessThanOrEqualTo(tester.getRect(action).bottom));
+        // The strip runs under the floating bar, Inizia above it
+        expect(tester.getRect(action).bottom, screen.height);
+        expect(tester.getRect(start).bottom, lessThanOrEqualTo(barTop()));
+        expect(start.hitTestable(), findsOneWidget);
         // The room a raised panel always keeps for its content, and the phones' 50 %
         for (final height in [list, tour, empty, point, route]) {
           expect(height, greaterThanOrEqualTo(minimumPanel), reason: 'a raised panel');
@@ -564,6 +584,9 @@ void main() {
       }
       final covered = MediaQuery.paddingOf(tester.element(map)).bottom;
       expect(fit.padding.last, greaterThanOrEqualTo(covered + 8), reason: reason);
+      // Never under the floating navigation bar either
+      final bar = tester.getRect(find.byKey(const ValueKey('navigation-footer'))).top;
+      expect(fit.padding.last, greaterThan(tester.getRect(map).bottom - bar), reason: reason);
       expect(
         tester.getSize(map).height - fit.padding[1] - fit.padding.last,
         greaterThanOrEqualTo(RouteLayers.fitRoom - .01),
