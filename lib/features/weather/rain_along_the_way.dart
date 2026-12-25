@@ -588,6 +588,8 @@ class _WeatherPage extends StatelessWidget {
     final shape = switch (route.shape) {
       'loop' => context.words('loop', 'anello'),
       'one way' => context.words('one way', 'sola andata'),
+      // The planner's own name for a route back to its start: a loop or an out and back
+      'round trip' => context.words('round trip', 'andata e ritorno'),
       _ => context.words('out and back', 'andata e ritorno'),
     };
     return MinimalPage(
@@ -621,7 +623,7 @@ class _WeatherPage extends StatelessWidget {
         ),
         const SizedBox(height: 6),
         if (planning)
-          _NextDays(route: route, days: days!, current: value)
+          _NextDays(route: route, days: days!, current: value, updated: updated)
         else if (value != null) ...[
           Container(
             margin: const EdgeInsets.symmetric(vertical: 10),

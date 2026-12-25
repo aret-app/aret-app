@@ -6,8 +6,8 @@ import 'package:aret/features/route/route_view.dart';
 
 import 'fake_api.dart';
 
-/// Both 400 m legs have an observation at each end.
-RouteView shortTrip({int minutes = 30, String grade = 'E', int rise = 20}) {
+/// Both 400 m legs have an observation at each end. [oneWay]: it ends 800 m east of its start.
+RouteView shortTrip({int minutes = 30, String grade = 'E', int rise = 20, bool oneWay = false}) {
   final json = fixture('tour_detail_answer');
   final tour = json['tour'] as Map;
   tour['length_m'] = 800;
@@ -21,10 +21,32 @@ RouteView shortTrip({int minutes = 30, String grade = 'E', int rise = 20}) {
   (tour['profile'] as Map)['samples'] = [
     [0, 900, 10.34, 44.05],
     [400, 900 + rise, 10.345, 44.05],
-    [800, 900, 10.34, 44.05],
+    [800, 900, oneWay ? 10.35 : 10.34, 44.05],
   ];
-  return RouteView.fromTour(TourDetailAnswer.fromJson(json).tour);
+  final route = RouteView.fromTour(TourDetailAnswer.fromJson(json).tour);
+  return oneWay ? reshaped(route, 'one way') : route;
 }
+
+/// [route] with another [shape] (a planned `round trip`, `one way`) and, if given, only its first
+/// [samples] profile samples.
+RouteView reshaped(RouteView route, String shape, {int? samples}) => RouteView(
+  title: route.title,
+  shape: shape,
+  durationMin: route.durationMin,
+  lengthM: route.lengthM,
+  ascentM: route.ascentM,
+  descentM: route.descentM,
+  difficulty: route.difficulty,
+  highest: route.highest,
+  lowest: route.lowest,
+  difficulties: route.difficulties,
+  samples: route.samples.take(samples ?? route.samples.length).toList(),
+  positions: route.positions.take(samples ?? route.positions.length).toList(),
+  climbs: route.climbs,
+  descents: route.descents,
+  placesPassed: route.placesPassed,
+  lines: route.lines,
+);
 
 /// Simulated conditions in the units of the route/days contract.
 void sampleTrip(

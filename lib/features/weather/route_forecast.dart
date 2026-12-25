@@ -122,9 +122,14 @@ class _DayRow extends StatelessWidget {
     final places = starts.expand((d) => d.places);
     final temperatures = places.map((p) => p.temperatureC).nonNulls;
     final chances = starts.map((d) => d.maxProbabilityPct).nonNulls;
+    final rainy = starts.any(
+      (d) => d.rainLikelyFrom != null || (d.maxProbabilityPct ?? 0) >= likelyPct,
+    );
     final sky = starts.any((d) => d.stormRiskFrom != null)
         ? _Sky.storm
-        : places.map(_Sky.at).fold(_Sky.unknown, (a, b) => a.index > b.index ? a : b);
+        : places
+              .map(_Sky.at)
+              .fold(rainy ? _Sky.rain : _Sky.unknown, (a, b) => a.index > b.index ? a : b);
     final partial = item.departures.any(
       (d) => !d.covered || isUnavailable(d.status) || missingPassage(d) != null,
     );
@@ -212,10 +217,18 @@ class _DayRow extends StatelessWidget {
 }
 
 class _NextDays extends ConsumerStatefulWidget {
-  const _NextDays({required this.route, required this.days, required this.current});
+  const _NextDays({
+    required this.route,
+    required this.days,
+    required this.current,
+    required this.updated,
+  });
   final RouteView route;
   final Future<RouteDaysAnswer> days;
   final RouteRainAnswer? current;
+
+  /// When [current] was worked out.
+  final DateTime? updated;
   @override
   ConsumerState<_NextDays> createState() => _NextDaysState();
 }
@@ -223,6 +236,19 @@ class _NextDays extends ConsumerStatefulWidget {
 class _NextDaysState extends ConsumerState<_NextDays> {
   RouteDay? _selected;
   late final Timer _expiry;
+  (RouteDaysAnswer, RouteDay, RouteRainAnswer?, int)? _compared;
+  Comparison? _comparison;
+
+  /// The experimental suggestion, worked out again only for a new answer, day or minute.
+  Comparison _compare(RouteDaysAnswer answer, RouteDay day, List<RouteAlert> extra, DateTime now) {
+    final key = (answer, day, widget.current, now.millisecondsSinceEpoch ~/ 60000);
+    if (key != _compared || _comparison == null) {
+      _compared = key;
+      _comparison = compareDay(widget.route, answer, day, now, extraAlerts: extra);
+    }
+    return _comparison!;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -258,7 +284,8 @@ class _NextDaysState extends ConsumerState<_NextDays> {
           Text(
             context.words(
               'Forecasts change. Official alerts may be unavailable for later dates.',
-              'Le previsioni cambiano. Le allerte ufficiali possono non essere disponibili per date lontane.',
+              'Le previsioni cambiano. Le allerte ufficiali possono non essere disponibili per '
+                  'date lontane.',
             ),
             style: Minimal.note(context),
           ),
@@ -288,7 +315,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
                 _Alert(alert: alert, bulletin: current.alertsData),
             _Placeholder(text: weatherUnavailable(italian: it)),
             Text(context.words('Daily alerts unavailable', 'Allerte giornaliere non disponibili')),
-            if (current != null && !_unavailable(current)) _Now(current),
+            if (current != null && !_unavailable(current)) _Now(current, widget.updated),
             if (snapshot.hasError)
               Text(describeApiError(snapshot.error!, italian: it), style: Minimal.note(context)),
             const _Credits(),
@@ -306,16 +333,11 @@ class _NextDaysState extends ConsumerState<_NextDays> {
           ) ??
           [];
       final alerts = [...selected.alerts, ...extra];
-      final experimental = ref.watch(appConfigProvider).isDev;
-      final comparison = compareDay(
-        widget.route,
-        answer,
-        selected,
-        now,
-        extraAlerts: extra.toList(),
-        experimental: experimental,
-      );
-      final best = comparison.best;
+      // Experimental, and only a suggestion: never computed or shown without the build switch
+      final comparison = ref.watch(appConfigProvider).weatherAdvice
+          ? _compare(answer, selected, extra.toList(), now)
+          : null;
+      final best = comparison?.best;
       final reference =
           (best == null
               ? null
@@ -379,7 +401,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
             ),
           if (none || reference != null && isUnavailable(reference.status))
             _Placeholder(text: weatherUnavailable(italian: it)),
-          _Advice(widget.route, comparison, answer.fetchedAt),
+          if (comparison != null) _Advice(widget.route, comparison, answer.fetchedAt),
           if (!none && reference != null && !isUnavailable(reference.status)) ...[
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -399,6 +421,13 @@ class _NextDaysState extends ConsumerState<_NextDays> {
             const SizedBox(height: 7),
             if (!reference.covered || missingPassage(reference) != null)
               Text(context.words('Partial forecast', 'Previsione parziale'), style: Minimal.label),
+            for (final line in [
+              if (reference.stormRiskFrom case final storm?) _stormLine(storm, it),
+              if (reference.rainLikelyFrom case final rain?) _rainLine(rain, it),
+            ])
+              Text(line, style: Minimal.label.copyWith(color: colors.error)),
+            if (reference.stormRiskFrom != null || reference.rainLikelyFrom != null)
+              const SizedBox(height: 7),
             _Overview(reference, widget.route),
           ] else if (reference == null && !none)
             Text(
@@ -408,13 +437,18 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               ),
             ),
           if (current != null && selected.date == italianDate(now) && !_unavailable(current))
-            _Now(current),
+            _Now(current, widget.updated),
           if (starts.isNotEmpty && !none)
             TextButton(
               onPressed: () => _sheet<void>(
                 context,
                 context.words('Compare departures', 'Confronto orari'),
-                _Manual(starts, reference!, widget.route, comparison),
+                _Manual(
+                  starts,
+                  reference!,
+                  widget.route,
+                  comparison ?? const Comparison(Outlook.incomplete),
+                ),
               ),
               child: Row(
                 children: [
@@ -457,14 +491,18 @@ class _NextDaysState extends ConsumerState<_NextDays> {
                       Text(widget.route.title, style: Minimal.heading),
                       Text(
                         context.words(
-                          'Device time (${now.timeZoneName}). Days follow Italian time. CAI pace. Even 0% does not rule out rain.',
-                          'Ora del dispositivo (${now.timeZoneName}). Giorni in ora italiana. Passo CAI. Anche lo 0% non esclude pioggia.',
+                          'Device time (${now.timeZoneName}). Days follow Italian time. CAI pace. '
+                              'Even 0% does not rule out rain.',
+                          'Ora del dispositivo (${now.timeZoneName}). Giorni in ora italiana. '
+                              'Passo CAI. Anche lo 0% non esclude pioggia.',
                         ),
                       ),
                       Text(
                         context.words(
-                          'Estimates for 7 km grid cells. Only temperature is adjusted for elevation. Wind on ridges can be much stronger.',
-                          'Stime per celle di 7 km. Solo la temperatura è corretta per la quota. Sulle creste il vento può essere molto più forte.',
+                          'Estimates for 7 km grid cells. Only temperature is adjusted for '
+                              'elevation. Wind on ridges can be much stronger.',
+                          'Stime per celle di 7 km. Solo la temperatura è corretta per la quota. '
+                              'Sulle creste il vento può essere molto più forte.',
                         ),
                       ),
                       if (answer.forecastUntil case final until?)
@@ -515,7 +553,6 @@ String _gapLabel(BuildContext c, Gap gap) => switch (gap) {
     'Too few starts with a delay and stop allowance',
     'Pochi orari con margine per ritardo e soste',
   ),
-  Gap.review => c.words('Assessment awaiting review', 'Valutazione in attesa di validazione'),
 };
 
 String _factorLabel(BuildContext c, Factor f) => switch (f) {
@@ -557,8 +594,22 @@ String _factorLabel(BuildContext c, Factor f) => switch (f) {
   Factor.specialist => c.words('Specialist terrain', 'Terreno specialistico'),
 };
 
+/// [value] of [factor] with its unit, as the engine records it.
+String? _value(BuildContext c, Factor factor, num value) => switch (factor) {
+  Factor.rain || Factor.cloud => '${value.round()}%',
+  Factor.intensity => '${_number(value, c.italian, 1)} mm/h',
+  Factor.snow => '${_number(value, c.italian, 1)} cm/h',
+  Factor.wind || Factor.gust => '${value.round()} km/h',
+  Factor.heat || Factor.cold || Factor.windCold => '${value.round()} °C',
+  Factor.visibility || Factor.freezingLevel => metresText(value),
+  Factor.daylightMargin => '${value.round()} min',
+  _ => null,
+};
+
+/// `Wind gusts 50 km/h at the high point 13:20`: the factor, its value, where and when.
 String _reason(BuildContext c, Finding f) => [
   _factorLabel(c, f.factor),
+  if (f.value case final value?) ?_value(c, f.factor, value),
   if (f.place == PlaceKind.start)
     c.words('at start', 'alla partenza')
   else if (f.place == PlaceKind.highPoint)
@@ -605,14 +656,18 @@ class _Method extends StatelessWidget {
         if (best != null) ...[
           Text(
             context.words(
-              '${result.count} windows · peak ${best.probability!.round()}% · ${_number(best.mm!, false, 1)} mm',
-              '${result.count} fasce · massimi ${best.probability!.round()}% · ${_number(best.mm!, true, 1)} mm',
+              '${result.count} windows · peak ${best.probability!.round()}% · '
+                  '${_number(best.mm!, false, 1)} mm',
+              '${result.count} fasce · massimi ${best.probability!.round()}% · '
+                  '${_number(best.mm!, true, 1)} mm',
             ),
           ),
           Text(
             context.words(
-              'With stops, return by ${clock(best.scenarios.last.departure.end)} · ${best.lightLeft!.inMinutes} min to sunset',
-              'Con le soste, rientro entro le ${clock(best.scenarios.last.departure.end)} · ${best.lightLeft!.inMinutes} min al tramonto',
+              'With stops, return by ${clock(best.scenarios.last.departure.end)} · '
+                  '${best.lightLeft!.inMinutes} min to sunset',
+              'Con le soste, rientro entro le ${clock(best.scenarios.last.departure.end)} · '
+                  '${best.lightLeft!.inMinutes} min al tramonto',
             ),
           ),
           if (result.tradeoffs.isNotEmpty)
@@ -625,26 +680,40 @@ class _Method extends StatelessWidget {
         const Divider(),
         Text(
           context.words(
-            'Standard CAI pace. Each window checks a 30 min delay and another 30 min for stops using the next available forecasts. Local sunrise and sunset ignore terrain shadows.',
-            'Passo standard CAI. Ogni fascia considera 30 min di ritardo e altri 30 min per soste con le previsioni successive. Alba e tramonto locali non tengono conto dei rilievi.',
+            'Standard CAI pace. Each window checks a 30 min delay and another 30 min for stops '
+                'using the next available forecasts. Local sunrise and sunset ignore terrain '
+                'shadows.',
+            'Passo standard CAI. Ogni fascia considera 30 min di ritardo e altri 30 min per soste '
+                'con le previsioni successive. Alba e tramonto locali non tengono conto dei '
+                'rilievi.',
           ),
         ),
         Text(
           context.words(
-            'Critical factors exclude the window. We compare higher attention levels first, then affected hours, precipitation and daylight left. Thresholds await specialist review.',
-            'I fattori critici escludono la fascia. Confrontiamo prima i livelli di attenzione più alti, poi le ore interessate, le precipitazioni e la luce residua. Soglie in attesa di revisione specialistica.',
+            'Critical factors exclude the window. We compare higher attention levels first, then '
+                'affected hours, precipitation and daylight left. Thresholds await specialist '
+                'review.',
+            'I fattori critici escludono la fascia. Confrontiamo prima i livelli di attenzione '
+                'più alti, poi le ore interessate, le precipitazioni e la luce residua. Soglie in '
+                'attesa di revisione specialistica.',
           ),
         ),
         Text(
           context.words(
-            'Rain peaks cover the forecast samples. Other factors apply only at the reported passages. They cannot establish terrain conditions or personal ability. Check official bulletins and conditions on site.',
-            'I massimi di pioggia riguardano i campioni coperti. Gli altri fattori valgono solo ai passaggi indicati. Non valutiamo agibilità o capacità personali. Verifica bollettini ufficiali e condizioni sul posto.',
+            'Rain peaks cover the forecast samples. Other factors apply only at the reported '
+                'passages. They cannot establish terrain conditions or personal ability. Check '
+                'official bulletins and conditions on site.',
+            'I massimi di pioggia riguardano i campioni coperti. Gli altri fattori valgono solo '
+                'ai passaggi indicati. Non valutiamo agibilità o capacità personali. Verifica '
+                'bollettini ufficiali e condizioni sul posto.',
           ),
         ),
         Text(
           context.words(
-            'For snow, glaciers, mountaineering or via ferrata, consult local specialist and avalanche bulletins. Ice and avalanches cannot be ruled out.',
-            'Per neve, ghiacciai, alpinismo o ferrate consulta i bollettini specialistici locali e il bollettino valanghe. Ghiaccio e valanghe non si possono escludere.',
+            'For snow, glaciers, mountaineering or via ferrata, consult local specialist and '
+                'avalanche bulletins. Ice and avalanches cannot be ruled out.',
+            'Per neve, ghiacciai, alpinismo o ferrate consulta i bollettini specialistici locali '
+                'e il bollettino valanghe. Ghiaccio e valanghe non si possono escludere.',
           ),
         ),
       ],
@@ -683,26 +752,33 @@ class _Advice extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final adverse = result.outlook == Outlook.adverse;
-    final tint = adverse
+    // Factors from simulated or outdated data would read as real ones
+    final trusted =
+        best != null ||
+        adverse ||
+        !result.gaps.contains(Gap.demo) && !result.gaps.contains(Gap.stale);
+    // Of the suggested window, or the limiting ones when there is none
+    final factors = trusted
+        ? result.reasons.where((f) => f.level.index >= Attention.elevated.index).take(3).toList()
+        : const <Finding>[];
+    final tint = adverse || factors.isNotEmpty
         ? (dark ? const Color(0xfff1b58d) : const Color(0xff883e10))
         : best != null
         ? (dark ? const Color(0xffb6d5c6) : const Color(0xff275e46))
         : colors.onSurfaceVariant;
-    final reason = result.alerts.isNotEmpty
-        ? _factorLabel(context, Factor.alert)
-        : result.reasons.take(2).map((f) => _reason(context, f)).join(' · ');
     final heading = switch (result.outlook) {
       Outlook.compared => '${clock(best!.start)}–${clock(best.start.add(delayMargin))}',
-      Outlook.adverse => context.words('No favourable window', 'Nessuna fascia favorevole'),
+      Outlook.adverse => context.words('No suggested window', 'Nessuna fascia suggerita'),
       _ => context.words('Insufficient data', 'Dati insufficienti'),
     };
     final detail = best != null
         ? context.words(
             'Estimated return ${clock(best.scenarios.first.departure.end)}–${clock(best.end)}',
-            'Rientro stimato tra le ${clock(best.scenarios.first.departure.end)} e le ${clock(best.end)}.',
+            'Rientro stimato tra le ${clock(best.scenarios.first.departure.end)} '
+                'e le ${clock(best.end)}.',
           )
         : adverse
-        ? reason
+        ? null
         : result.gaps.take(2).map((g) => _gapLabel(context, g)).join(' · ');
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -716,14 +792,15 @@ class _Advice extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(adverse ? Icons.warning_amber_outlined : Icons.schedule, size: 18, color: tint),
+              Icon(
+                adverse || factors.isNotEmpty ? Icons.warning_amber_outlined : Icons.schedule,
+                size: 18,
+                color: tint,
+              ),
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  [
-                    context.words('ARET ADVICE', 'CONSIGLIO ARET'),
-                    if (best != null) context.words('LOWER EXPOSURE', 'FASCIA MENO ESPOSTA'),
-                  ].join(' · '),
+                  context.words('ARET SUGGESTION', 'SUGGERIMENTO ARET'),
                   style: Minimal.label.copyWith(color: tint, fontSize: 11),
                 ),
               ),
@@ -735,21 +812,18 @@ class _Advice extends StatelessWidget {
             style: Minimal.title.copyWith(fontSize: best == null ? 21 : 26, letterSpacing: -.6),
           ),
           const SizedBox(height: 3),
-          Text(detail, style: Minimal.note(context, 13)),
+          if (detail != null) Text(detail, style: Minimal.note(context, 13)),
+          for (final f in factors)
+            Text('${_band(context, f.level)} · ${_reason(context, f)}', style: Minimal.label),
           if (result.gaps.contains(Gap.stretches) &&
               (adverse || !result.gaps.take(2).contains(Gap.stretches)))
             Text(_gapLabel(context, Gap.stretches), style: Minimal.note(context)),
           if (best != null)
             Text(
-              '${_preference(context, result.preference!)} · ${best.lightLeft!.inMinutes} min ${context.words("to sunset", "al tramonto")}',
+              '${_preference(context, result.preference!)} · ${best.lightLeft!.inMinutes} min '
+              '${context.words("to sunset", "al tramonto")}',
               style: Minimal.note(context),
             ),
-          if (!adverse &&
-              best == null &&
-              result.reasons.firstOrNull?.level == Attention.veto &&
-              !result.gaps.contains(Gap.demo) &&
-              !result.gaps.contains(Gap.stale))
-            Text(_reason(context, result.reasons.first), style: Minimal.note(context)),
           if (result.reasons.any(
             (f) => {Factor.snow, Factor.snowIce, Factor.specialist}.contains(f.factor),
           ))
@@ -760,6 +834,14 @@ class _Advice extends StatelessWidget {
               ),
               style: Minimal.note(context),
             ),
+          const SizedBox(height: 4),
+          Text(
+            context.words(
+              'Only a suggestion: judge conditions on site',
+              'Solo un suggerimento: valuta tu le condizioni sul posto',
+            ),
+            style: Minimal.label,
+          ),
           const SizedBox(height: 7),
           Minimal.rule,
           Wrap(
@@ -1228,8 +1310,11 @@ class _Places extends StatelessWidget {
 
 /// Preserve the separate setting-off-now forecast, also after the last scheduled start.
 class _Now extends StatelessWidget {
-  const _Now(this.current);
+  const _Now(this.current, this.updated);
   final RouteRainAnswer current;
+
+  /// When [current] was worked out.
+  final DateTime? updated;
   @override
   Widget build(BuildContext context) {
     final it = context.italian;
@@ -1238,6 +1323,11 @@ class _Now extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (updated case final at?)
+            Text(
+              context.words('Updated at ${clock(at)}', 'Aggiornato alle ${clock(at)}'),
+              style: Minimal.note(context),
+            ),
           for (final line in rainSummary(current, italian: it, includeAlerts: false))
             Text(line, style: Minimal.label),
           for (final p in current.samples)
@@ -1289,13 +1379,16 @@ class _Evidence extends StatelessWidget {
             children: [
               Text(
                 context.words(
-                  '${assessment.affectedMinutes} min of walking overlap hours with warnings at sampled points. Actual exposure duration is unknown.',
-                  '${assessment.affectedMinutes} min di cammino ricadono in ore con criticità ai punti campionati. Durata effettiva di esposizione ignota.',
+                  '${assessment.affectedMinutes} min of walking overlap hours with warnings at '
+                      'sampled points. Actual exposure duration is unknown.',
+                  '${assessment.affectedMinutes} min di cammino ricadono in ore con criticità ai '
+                      'punti campionati. Durata effettiva di esposizione ignota.',
                 ),
               ),
               for (final (from, to) in assessment.uncovered)
                 Text(
-                  '${km(from, italian: context.italian)}–${km(to, italian: context.italian)} · ${_gapLabel(context, Gap.stretches)}',
+                  '${km(from, italian: context.italian)}–${km(to, italian: context.italian)} · '
+                  '${_gapLabel(context, Gap.stretches)}',
                   style: Minimal.note(context),
                 ),
               for (final p in passages)

@@ -19,6 +19,7 @@ void main() {
     final config = AppConfig.fromEnvironment();
     expect(config.flavor, Flavor.dev);
     expect(config.apiBaseUrl, 'https://api.aret.dev');
+    expect(config.weatherAdvice, isFalse, reason: 'the departure suggestion fails closed');
   });
 
   test('accepts only http(s) backend addresses, without trailing slashes', () {

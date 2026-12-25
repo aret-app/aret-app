@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/app.dart';
+import 'package:aret/app/config.dart';
 import 'package:aret/app/map_with_panel.dart';
 import 'package:aret/app/minimal.dart';
 import 'package:aret/app/providers.dart';
@@ -609,7 +610,17 @@ void main() {
     });
     await tester.pumpWidget(
       ProviderScope(
-        overrides: [dioProvider.overrideWithValue(api.dio())],
+        overrides: [
+          dioProvider.overrideWithValue(api.dio()),
+          // The development build: the experimental suggestion box must fit too
+          appConfigProvider.overrideWithValue(
+            const AppConfig(
+              flavor: Flavor.dev,
+              apiBaseUrl: AppConfig.production,
+              weatherAdvice: true,
+            ),
+          ),
+        ],
         child: MaterialApp(
           theme: lightTheme(),
           darkTheme: darkTheme(),
