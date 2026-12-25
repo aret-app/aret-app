@@ -4,6 +4,7 @@ import 'package:aret/app/providers.dart';
 import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/route/route_view.dart';
+import 'package:aret/features/weather/hike_exposure.dart' show italianDate;
 import 'package:aret/features/weather/rain_along_the_way.dart';
 import 'package:aret/features/weather/route_rain.dart';
 import 'package:aret/features/weather/time_format.dart';
@@ -66,6 +67,25 @@ Future<void> openDepartures(WidgetTester tester) async {
 }
 
 const _tourId = 'node/3140315349~way/299132725';
+
+/// Today's departures from the first with a storm on, moved to start within the hour (times of
+/// their passages too): the page's reference departure has a storm and a rain onset whenever the
+/// test runs.
+void _stormyToday(Map<String, Object?> json) {
+  final today = (json['days']! as List).first as Map;
+  final departures = (today['departures']! as List).sublist(10);
+  final first = DateTime.parse((departures.first as Map)['start']! as String);
+  final shift = DateTime.now().toUtc().add(const Duration(minutes: 30)).difference(first);
+  Object? move(Object? value) => switch (value) {
+    final Map<String, Object?> map => {for (final e in map.entries) e.key: move(e.value)},
+    final List<Object?> list => [for (final item in list) move(item)],
+    final String text when RegExp(r'^\d{4}-\d{2}-\d{2}T').hasMatch(text) => DateTime.parse(
+      text,
+    ).add(shift).toUtc().toIso8601String(),
+    _ => value,
+  };
+  today['departures'] = move(departures);
+}
 
 /// A forecast for one grid cell: [hours] hours from the one holding [from], with the chance
 /// [pct] gives for each (by index) and a storm where [storm] says.
@@ -407,6 +427,7 @@ void main() {
     WidgetTester tester, {
     bool walking = false,
     bool production = false,
+    bool? advice,
     List<List<WeatherMark>>? marks,
     Map<String, Object?> change = const {},
     int? days,
@@ -442,10 +463,13 @@ void main() {
     final container = ProviderContainer(
       overrides: [
         dioProvider.overrideWithValue(api.dio()),
-        if (production)
-          appConfigProvider.overrideWithValue(
-            const AppConfig(flavor: Flavor.prod, apiBaseUrl: AppConfig.localStack),
+        appConfigProvider.overrideWithValue(
+          AppConfig(
+            flavor: production ? Flavor.prod : Flavor.dev,
+            apiBaseUrl: production ? AppConfig.localStack : AppConfig.production,
+            weatherAdvice: advice ?? !production,
           ),
+        ),
         if (walking) recordingProvider.overrideWith(_Walking.new),
       ],
     );
@@ -481,7 +505,16 @@ void main() {
     tester,
   ) async {
     final marks = <List<WeatherMark>>[];
-    final api = await panel(tester, marks: marks);
+    final api = await panel(
+      tester,
+      marks: marks,
+      change: {
+        'alerts': [
+          {...alert, 'date': italianDate(DateTime.now())},
+        ],
+      },
+      daysChange: _stormyToday,
+    );
     expect(api.requests.single.uri.path, '/api/weather/v1/route');
     expect(jsonBody(api.requests.single)['pace'], 1);
     // The status line in full, with time and km, in the warning colour and with its icon
@@ -499,16 +532,23 @@ void main() {
     expect(find.textContaining('Protezione Civile'), findsNothing);
     expect(marks.last, hasLength(2));
 
-    await tester.tap(find.text('Weather on route'));
-    await tester.pumpAndSettle();
+    await openPage(tester);
     expect(find.text('Weather on route'), findsOneWidget);
+    // Each thing once on the page, without opening anything: the rain and storm lines, the alert
+    expect(find.textContaining('Rain likely from'), findsOneWidget);
+    expect(find.textContaining('Storm risk from'), findsOneWidget);
+    expect(find.textContaining('Serchio-Garfagnana-Lima'), findsOneWidget);
+    // The leaving-now forecast's update time is in its details
+    await tester.ensureVisible(find.text('Rain if leaving now'));
+    await tester.tap(find.text('Rain if leaving now'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Updated at'), findsOneWidget);
     await tester.ensureVisible(find.text('Sources and limits'));
     await tester.tap(find.text('Sources and limits'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Rain likely from'), findsNothing);
-    expect(find.textContaining('Storm risk from'), findsNothing);
     expect(find.textContaining('Weather data by Open-Meteo.com'), findsOneWidget);
-    expect(find.textContaining('Protezione Civile'), findsOneWidget);
+    // The credit, and the alert's source
+    expect(find.textContaining('Protezione Civile'), findsWidgets);
     expect(find.textContaining('CAI pace'), findsOneWidget);
     expect(find.textContaining('does not rule out rain'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -606,7 +646,7 @@ void main() {
     final tomorrow = RouteDaysAnswer.fromJson(daysFixture()).days[1];
     await pickWeatherDay(tester, tomorrow);
     expect(find.textContaining(' → '), findsNothing);
-    expect(find.textContaining('LOWER EXPOSURE'), findsNothing);
+    expect(find.textContaining('Estimated return'), findsNothing);
     expect(find.textContaining('Partial coverage between forecast points'), findsOneWidget);
     expect(find.textContaining('alert'), findsNothing);
     await openDepartures(tester);
@@ -660,8 +700,8 @@ void main() {
     expect(find.textContaining('Orange alert'), findsOneWidget);
     expect(find.textContaining(day(DateTime.parse(days[1].date))), findsWidgets);
     expect(find.textContaining('Bulletin ›'), findsOneWidget);
-    expect(find.text('No favourable window'), findsOneWidget);
-    expect(find.textContaining('LOWER EXPOSURE'), findsNothing);
+    expect(find.text('No suggested window'), findsOneWidget);
+    expect(find.textContaining('Estimated return'), findsNothing);
     await pickWeatherDay(tester, days.last);
     expect(find.textContaining('Orange alert'), findsNothing);
     expect(find.textContaining('Civil Protection alerts unavailable'), findsOneWidget);
@@ -675,7 +715,7 @@ void main() {
     await pickWeatherDay(tester, RouteDaysAnswer.fromJson(daysFixture()).days[1]);
     expect(find.text('Outdated forecast'), findsOneWidget);
     expect(find.text('Insufficient data'), findsOneWidget);
-    expect(find.textContaining('LOWER EXPOSURE'), findsNothing);
+    expect(find.textContaining('Estimated return'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -686,7 +726,7 @@ void main() {
     await openPage(tester);
     expect(find.text('Daily alerts unavailable'), findsOneWidget);
     expect(find.text('Weather unavailable right now · try again later'), findsOneWidget);
-    expect(find.textContaining('LOWER EXPOSURE'), findsNothing);
+    expect(find.textContaining('Estimated return'), findsNothing);
     expect(find.textContaining('Protezione Civile'), findsWidgets);
     expectNoDryWords(texts(tester));
     await tester.pumpWidget(const SizedBox());

@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:aret/api/generated/aret_api.dart';
 import 'package:aret/app/appearance.dart';
+import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/app/theme.dart';
 import 'package:aret/features/weather/rain_along_the_way.dart';
@@ -69,7 +70,16 @@ void main() {
         final key = GlobalKey();
         await t.pumpWidget(
           ProviderScope(
-            overrides: [dioProvider.overrideWithValue(api.dio())],
+            overrides: [
+              dioProvider.overrideWithValue(api.dio()),
+              appConfigProvider.overrideWithValue(
+                const AppConfig(
+                  flavor: Flavor.dev,
+                  apiBaseUrl: AppConfig.production,
+                  weatherAdvice: true,
+                ),
+              ),
+            ],
             child: RepaintBoundary(
               key: key,
               child: MaterialApp(
@@ -113,7 +123,8 @@ void main() {
 
         final answer = RouteDaysAnswer.fromJson(body);
         await pickWeatherDay(t, answer.days[1]);
-        expect(find.textContaining('FASCIA MENO ESPOSTA'), findsOneWidget);
+        expect(find.text('SUGGERIMENTO ARET'), findsOneWidget);
+        expect(find.textContaining('Rientro stimato'), findsOneWidget);
         expect(find.textContaining('Allerta gialla'), findsNothing);
         expect(find.text('Rientro'), findsOneWidget);
         await save('meteo');
@@ -125,15 +136,15 @@ void main() {
         await t.tap(find.byKey(ValueKey(answer.days[2].date)));
         await save('allerta');
         expect(find.textContaining('Allerta gialla'), findsOneWidget);
-        expect(find.text('Nessuna fascia favorevole'), findsOneWidget);
-        expect(find.textContaining('FASCIA MENO ESPOSTA'), findsNothing);
+        expect(find.text('Nessuna fascia suggerita'), findsOneWidget);
+        expect(find.textContaining('Rientro stimato'), findsNothing);
         expect(
           t.getTopLeft(find.textContaining('Allerta gialla')).dy,
-          lessThan(t.getTopLeft(find.text('Nessuna fascia favorevole')).dy),
+          lessThan(t.getTopLeft(find.text('Nessuna fascia suggerita')).dy),
         );
         await pickWeatherDay(t, answer.days[3]);
-        expect(find.text('Nessuna fascia favorevole'), findsOneWidget);
-        expect(find.textContaining('Raffiche al rientro'), findsOneWidget);
+        expect(find.text('Nessuna fascia suggerita'), findsOneWidget);
+        expect(find.textContaining('Raffiche 72 km/h al rientro'), findsOneWidget);
         await save('raffiche');
         await pickWeatherDay(t, answer.days.last);
         expect(find.text('Dati insufficienti'), findsOneWidget);

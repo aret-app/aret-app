@@ -15,16 +15,28 @@ enum Flavor {
 /// What the build was configured with.
 class AppConfig {
   /// A configuration; normally [AppConfig.fromEnvironment].
-  const AppConfig({required this.flavor, required this.apiBaseUrl, this.closedBeta = false});
+  const AppConfig({
+    required this.flavor,
+    required this.apiBaseUrl,
+    this.closedBeta = false,
+    this.weatherAdvice = false,
+  });
 
-  /// Reads `ARET_FLAVOR`, `ARET_API_URL` and `ARET_CLOSED_BETA` given at build time. Without them
-  /// (e.g. a plain `flutter run`), a dev build against the production server, sign-up open; the
-  /// local stack is one address change away (Me → Developer tools).
+  /// Reads `ARET_FLAVOR`, `ARET_API_URL`, `ARET_CLOSED_BETA` and `ARET_WEATHER_ADVICE` given at
+  /// build time. Without them (e.g. a plain `flutter run`), a dev build against the production
+  /// server, sign-up open, no departure suggestion; the local stack is one address change away
+  /// (Me → Developer tools).
   factory AppConfig.fromEnvironment() {
     const flavor = String.fromEnvironment('ARET_FLAVOR', defaultValue: 'dev');
     const apiBaseUrl = String.fromEnvironment('ARET_API_URL', defaultValue: production);
     const closedBeta = bool.fromEnvironment('ARET_CLOSED_BETA');
-    return AppConfig(flavor: parseFlavor(flavor), apiBaseUrl: apiBaseUrl, closedBeta: closedBeta);
+    const weatherAdvice = bool.fromEnvironment('ARET_WEATHER_ADVICE');
+    return AppConfig(
+      flavor: parseFlavor(flavor),
+      apiBaseUrl: apiBaseUrl,
+      closedBeta: closedBeta,
+      weatherAdvice: weatherAdvice,
+    );
   }
 
   /// The production server (aret-infra; reached through Cloudflare's tunnel).
@@ -43,6 +55,11 @@ class AppConfig {
   /// The closed beta (aret-backend README, "Closed beta"): the team creates testers' accounts and
   /// no email is sent yet, so the app offers neither sign-up nor password recovery by email.
   final bool closedBeta;
+
+  /// The experimental departure suggestion on the route weather page
+  /// (`lib/features/weather/WEATHER_POLICY.md`). Off unless the build sets it: only
+  /// `config/dev.json` does, so a build without a config file never shows it.
+  final bool weatherAdvice;
 
   /// Whether developer tools are shown.
   bool get isDev => flavor == Flavor.dev;

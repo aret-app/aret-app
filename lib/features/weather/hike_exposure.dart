@@ -1,5 +1,6 @@
-/// The departure comparison ("Fascia meno esposta") for a chosen day, from one
-/// `POST /v1/route/days` answer: no interpolation, and no reuse of the walking forecast.
+/// The experimental departure suggestion for a chosen day, from one `POST /v1/route/days`
+/// answer: no interpolation, and no reuse of the walking forecast. Only a suggestion, shown only
+/// in builds with `ARET_WEATHER_ADVICE` (see WEATHER_POLICY.md next to this file).
 library;
 
 import 'dart:math';
@@ -40,11 +41,12 @@ PlaceKind? missingPassage(RouteDeparture d) {
   return null;
 }
 
-/// Whether [route] itself can be compared: a profile that matches the card, and a loop that
-/// really returns.
+/// Whether [route] itself can be compared: a profile that matches the card, and, unless it is
+/// one way, a route that really returns to its start.
 bool _routeUsable(RouteView route) {
-  if (route.shape == 'one way') return false;
-  if (route.positions.isNotEmpty && route.positions.first != route.positions.last) {
+  if (route.shape != 'one way' &&
+      route.positions.isNotEmpty &&
+      route.positions.first != route.positions.last) {
     return false;
   }
   if (route.samples.any((s) => !s.distance.isFinite || !s.ele.isFinite) ||
@@ -85,7 +87,8 @@ String italianDate(DateTime instant) {
   return utc.add(Duration(hours: summer ? 2 : 1)).toIso8601String().substring(0, 10);
 }
 
-/// A page can remain open beyond the lifetime of the forecast.
+/// Whether [answer] is too old to use at [now]: the server marked it stale, or it was fetched more
+/// than [ForecastCache.maxAge] ago (a page can stay open beyond the forecast's lifetime).
 bool outdated(RouteDaysAnswer answer, DateTime now) =>
     answer.stale ||
     answer.status == ForecastStatus.stale ||
@@ -136,7 +139,6 @@ enum Gap {
   timing,
   light,
   margin,
-  review,
 }
 
 /// Times on the DIN profile relative to departure. Gradients are signed percentages.
@@ -184,9 +186,17 @@ class Assessment {
 
   /// Intervals without sufficient detailed weather sampling, in metres from the start.
   final List<(num, num)> uncovered;
+
+  /// The departure assessed.
   final RouteDeparture departure;
+
+  /// Every observation with its attention level, including the merely observed ones.
   final List<Finding> findings;
+
+  /// What is missing or inconsistent: any gap keeps this departure out of a suggestion.
   final Set<Gap> gaps;
+
+  /// Time between the return and sunset; null when daylight is unknown.
   final Duration? lightLeft;
 
   /// Union of sampled adverse hourly bins clipped to the walk. Not time under rain.
@@ -215,7 +225,10 @@ class Assessment {
     }
   }
 
+  /// Whether a finding excludes this departure.
   bool get blocked => findings.any((f) => f.level == Attention.veto);
+
+  /// Whether this departure can be part of a suggested window: no gaps and nothing excluding it.
   bool get eligible => gaps.isEmpty && !blocked;
 }
 
@@ -229,16 +242,28 @@ class Window {
       }
     }
   }
+
+  /// The departure at t, t + 30 min (a late start) and t + 60 min (a further stop).
   final List<Assessment> scenarios;
+
+  /// The highest-level finding per factor across [scenarios].
   final worst = <Factor, Finding>{};
+
+  /// The suggested departure time, in UTC.
   DateTime get start => scenarios.first.departure.start.toUtc();
+
+  /// The latest return of a late start.
   DateTime get end => scenarios[1].departure.end;
+
+  /// The peak chance of precipitation across [scenarios], in %; null if any value is missing.
   num? get probability => _peak([
     for (final a in scenarios) ...[
       a.departure.maxProbabilityPct,
       ...a.departure.places.map((p) => p.probabilityPct),
     ],
   ]);
+
+  /// The peak precipitation in an hour across [scenarios], in mm; null if any value is missing.
   num? get mm => _peak([
     for (final a in scenarios) ...[
       a.departure.maxPrecipitationMm,
@@ -246,9 +271,17 @@ class Window {
     ],
   ]);
   num? _peak(Iterable<num?> values) => values.contains(null) ? null : values.nonNulls.reduce(max);
+
+  /// Whether any scenario is excluded.
   bool get blocked => scenarios.any((a) => a.blocked);
+
+  /// Whether every scenario can be part of a suggestion.
   bool get eligible => scenarios.every((a) => a.eligible);
+
+  /// The worst scenario's walking minutes in hours with warnings ([Assessment.affectedMinutes]).
   int get minutes => scenarios.map((a) => a.affectedMinutes).reduce(max);
+
+  /// The least daylight left at a return across [scenarios]; null if any is unknown.
   Duration? get lightLeft => scenarios.any((a) => a.lightLeft == null)
       ? null
       : scenarios.map((a) => a.lightLeft!).reduce((a, b) => a < b ? a : b);
@@ -259,6 +292,7 @@ enum Preference { only, factors, duration, probability, amount, daylight, earlie
 
 /// The window and the underlying, independently inspectable observations.
 class Comparison {
+  /// A comparison with its [outlook]; the rest is empty unless the comparison got that far.
   const Comparison(
     this.outlook, {
     this.best,
@@ -271,18 +305,45 @@ class Comparison {
     this.tradeoffs = const [],
     this.preference,
   });
+
+  /// Whether a window could be suggested, and if not, why.
   final Outlook outlook;
+
+  /// The suggested window, only when [outlook] is [Outlook.compared].
   final Window? best;
+
+  /// The official alerts for the day, including those of the leaving-now answer.
   final List<RouteAlert> alerts;
+
+  /// One assessment per future departure of the day.
   final List<Assessment> assessments;
+
+  /// Every window of three consecutive departures.
   final List<Window> windows;
+
+  /// The route's sections with their walking times.
   final List<Leg> legs;
+
+  /// Every gap that kept the day from a suggestion.
   final Set<Gap> gaps;
+
+  /// The worst finding per factor, highest level first: of [best] when there is one, otherwise of
+  /// every candidate departure (the limiting factors).
   final List<Finding> reasons;
+
+  /// Factors of [best] at a lower level in another eligible window.
   final List<Factor> tradeoffs;
+
+  /// What decided for [best] against the next eligible window.
   final Preference? preference;
+
+  /// How many windows were compared.
   int get count => windows.length;
+
+  /// Whether any departure has a storm finding.
   bool get storms => assessments.any((a) => a.findings.any((f) => f.factor == Factor.storm));
+
+  /// Whether any departure has likely rain (an excluding rain finding).
   bool get rain => assessments.any(
     (a) => a.findings.any((f) => f.factor == Factor.rain && f.level == Attention.veto),
   );
@@ -559,7 +620,8 @@ Assessment _assess(
         Factor.freezingLevel,
         WeatherPolicy.low(clearance, WeatherPolicy.freezingClearance),
         p: p,
-        value: clearance,
+        // The level is the clearance; the hiker reads the freezing level itself.
+        value: zero,
       );
     }
     final snowy = _snow.contains(code) || snow != null && snow > 0;
@@ -658,7 +720,6 @@ Comparison compareDay(
   RouteDay day,
   DateTime now, {
   List<RouteAlert> extraAlerts = const [],
-  bool experimental = true,
 }) {
   final starts = day.departures.where((d) => d.start.isAfter(now)).toList()
     ..sort((a, b) => a.start.compareTo(b.start));
@@ -698,15 +759,6 @@ Comparison compareDay(
       (windows.isNotEmpty &&
           windows.every((w) => w.blocked) &&
           !issues.any((g) => g != Gap.stretches && g != Gap.route));
-  if (!experimental) {
-    // Production may display the underlying forecasts and official alerts,
-    // but no decisions from the experimental policy.
-    return Comparison(
-      alerts.isEmpty ? Outlook.incomplete : Outlook.adverse,
-      alerts: alerts,
-      gaps: {Gap.review, ...issues},
-    );
-  }
   if (windows.length < 2) issues.add(Gap.margin);
   final best = issues.isEmpty ? eligible.firstOrNull : null;
   final state = adverse

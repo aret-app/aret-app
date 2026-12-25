@@ -1,4 +1,5 @@
 import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/features/route/route_view.dart';
 import 'package:aret/features/weather/hike_exposure.dart';
 import 'package:aret/features/weather/weather_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -13,7 +14,7 @@ void main() {
     int hour = 7,
     int rise = 20,
     String grade = 'E',
-    bool experimental = true,
+    RouteView? route,
     bool checked = true,
     String? alert,
     Map<String, Object?> high = const {},
@@ -36,11 +37,10 @@ void main() {
     }
     final answer = RouteDaysAnswer.fromJson(body);
     return compareDay(
-      shortTrip(minutes: minutes, grade: grade, rise: rise),
+      route ?? shortTrip(minutes: minutes, grade: grade, rise: rise),
       answer,
       answer.days[1],
       now,
-      experimental: experimental,
     );
   }
 
@@ -57,6 +57,22 @@ void main() {
     expect(missing.best, isNull);
   });
 
+  test('a valid one-way route is compared; only an incomplete route is not', () {
+    final oneWay = simulate(route: shortTrip(oneWay: true));
+    expect(oneWay.outlook, Outlook.compared);
+    expect(oneWay.gaps, isNot(contains(Gap.route)));
+    expect(oneWay.best, isNotNull);
+    // A route that should return to its start but does not, and a one-way profile cut short
+    for (final broken in [
+      reshaped(shortTrip(oneWay: true), 'out & back'),
+      reshaped(shortTrip(oneWay: true), 'one way', samples: 2),
+    ]) {
+      final result = simulate(route: broken);
+      expect(result.gaps, contains(Gap.route));
+      expect(result.best, isNull);
+    }
+  });
+
   test('clear daylight, every supported start, delayed and stop scenarios', () {
     final result = simulate();
     expect(result.outlook, Outlook.compared);
@@ -70,8 +86,6 @@ void main() {
     expect(result.legs.last.leave, const Duration(minutes: 30));
     expect(result.legs.first.gradePct, 5);
     expect(result.legs.last.gradePct, -5);
-    expect(simulate(experimental: false).gaps, contains(Gap.review));
-    expect(simulate(experimental: false).best, isNull);
   });
 
   for (final (factor, conditions) in <(Factor, Map<String, Object?>)>[

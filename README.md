@@ -7,7 +7,7 @@ contributors and AI agents: [CLAUDE.md](CLAUDE.md). Licence: MPL-2.0.
 ## Builds: dev and prod
 | Build | Backend | Config |
 |---|---|---|
-| **dev**: "Aret Dev", DEV ribbon, developer tools | `https://api.aret.dev`, changeable in **Me → Developer tools** (e.g. the local stack `http://127.0.0.1:8080`) | `config/dev.json` |
+| **dev**: "Aret Dev", DEV ribbon, developer tools, experimental departure suggestion (`ARET_WEATHER_ADVICE`) | `https://api.aret.dev`, changeable in **Me → Developer tools** (e.g. the local stack `http://127.0.0.1:8080`) | `config/dev.json` |
 | **prod**: "Aret" | `https://api.aret.dev`, closed beta (`ARET_CLOSED_BETA`: no sign-up, no email recovery) | `config/prod.json` |
 
 Pass one with `--dart-define-from-file=config/<build>.json`; without it a build is dev against the local
