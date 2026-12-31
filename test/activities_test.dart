@@ -652,8 +652,15 @@ void main() {
     Future<void> rename(WidgetTester tester, String from, String to) async {
       await tester.tap(find.byTooltip('Manage activity'));
       await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.edit_outlined), findsOneWidget);
+      expect(tester.getSemantics(find.text('Rename')), isSemantics(hasTapAction: true));
       await tester.tap(find.text('Rename'));
       await tester.pumpAndSettle();
+      expect(find.text('Rename activity'), findsOneWidget);
+      expect(
+        tester.getRect(find.text('Cancel')).center.dy,
+        closeTo(tester.getRect(find.text('Save')).center.dy, 1),
+      );
       expect(find.widgetWithText(TextField, from), findsOneWidget, reason: 'the current name');
       await tester.enterText(find.byType(TextField), to);
       await tester.tap(find.text('Save'));

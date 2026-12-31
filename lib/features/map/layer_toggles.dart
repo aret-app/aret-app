@@ -117,7 +117,7 @@ class _Toggle extends StatelessWidget {
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           minimumSize: const Size.square(44),
           fixedSize: const Size.square(44),
-          backgroundColor: on ? scheme.primary.withValues(alpha: .18) : null,
+          backgroundColor: on ? scheme.onSurface.withValues(alpha: .06) : null,
           foregroundColor: on ? scheme.primary : scheme.onSurface,
         ),
         icon: Badge(

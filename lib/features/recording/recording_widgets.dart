@@ -10,7 +10,6 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/aret_mark.dart';
-import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
 import '../../app/save_file.dart';
@@ -66,59 +65,6 @@ void listenToRecordingErrors(BuildContext context, WidgetRef ref) {
   });
 }
 
-/// Asks once, at the first Start ever, whether recordings go to the account. False when the hiker
-/// closed the question without answering.
-Future<bool> _askSyncOnce(BuildContext context, WidgetRef ref) async {
-  if (ref.read(syncTracksProvider) != null) return true;
-  final sync = await showModalBottomSheet<bool>(
-    context: context,
-    useRootNavigator: true,
-    useSafeArea: true,
-    isScrollControlled: true,
-    showDragHandle: true,
-    builder: (context) => SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Icon(Icons.cloud_upload_outlined, size: 46),
-            const SizedBox(height: 14),
-            Text(
-              context.words('Save your hikes', 'Salva le tue uscite'),
-              textAlign: TextAlign.center,
-              style: Minimal.heading,
-            ),
-            const SizedBox(height: 10),
-            Text(
-              context.words(
-                'Save hikes on ARET to find them on your other devices.',
-                'Puoi salvare le escursioni su ARET e ritrovarle sugli altri dispositivi.',
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 22),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: Text(context.words('Sync with ARET', 'Sincronizza con ARET')),
-            ),
-            const SizedBox(height: 8),
-            OutlinedButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(context.words('Only on this device', 'Solo sul dispositivo')),
-            ),
-          ],
-        ),
-      ),
-    ),
-  );
-  if (sync == null || !context.mounted) return false;
-  await ref.read(syncTracksProvider.notifier).set(sync);
-  return true;
-}
-
 /// The longest name the account keeps for a hike, in characters (tracks-svc `MAX_TITLE_CHARS`).
 const maxHikeNameChars = 200;
 
@@ -167,30 +113,64 @@ class _HikeNameDialogState extends State<_HikeNameDialog> {
       if (problem == null) Navigator.pop(context, _name.text.trim());
     }
 
-    return AlertDialog(
-      // Large text on a small phone
-      scrollable: true,
-      title: Text(context.words('Name this hike', 'Nome dell’escursione')),
-      content: TextField(
-        controller: _name,
-        autofocus: true,
-        maxLines: null,
-        textCapitalization: TextCapitalization.sentences,
-        textInputAction: TextInputAction.done,
-        decoration: InputDecoration(errorText: problem),
-        onChanged: (_) => setState(() {}),
-        onSubmitted: (_) => save(),
+    final colors = Theme.of(context).colorScheme;
+    return Dialog(
+      elevation: 0,
+      backgroundColor: colors.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Semantics(
+                header: true,
+                child: Text(
+                  context.words('Rename activity', 'Rinomina attività'),
+                  style: Minimal.heading.copyWith(fontSize: 21),
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _name,
+                autofocus: true,
+                maxLines: null,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                decoration: InputDecoration(
+                  errorText: problem,
+                  filled: true,
+                  fillColor: colors.surface,
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(12),
+                    borderSide: BorderSide(color: colors.primary),
+                  ),
+                ),
+                onChanged: (_) => setState(() {}),
+                onSubmitted: (_) => save(),
+              ),
+              const SizedBox(height: 18),
+              ActivityActions(
+                first: FilledButton(
+                  style: activityAction(context, neutral: true),
+                  onPressed: () => Navigator.pop(context),
+                  child: Text(context.words('Cancel', 'Annulla')),
+                ),
+                second: FilledButton(
+                  style: activityAction(context),
+                  onPressed: problem == null ? save : null,
+                  child: Text(context.words('Save', 'Salva')),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: Text(context.words('Cancel', 'Annulla')),
-        ),
-        FilledButton(
-          onPressed: problem == null ? save : null,
-          child: Text(context.words('Save', 'Salva')),
-        ),
-      ],
     );
   }
 }
@@ -247,6 +227,7 @@ class _StopRecordingButtonState extends ConsumerState<StopRecordingButton> {
   Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
     child: FilledButton.icon(
+      style: widget.compact ? activityAction(context, neutral: true) : null,
       onPressed: _busy
           ? null
           : () async {
@@ -311,23 +292,21 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
   Future<void> _begin(LocalRecording? resume) async {
     if (_busy || ref.read(recordingProvider).recording) return;
     setState(() => _busy = true);
-    if (await _askSyncOnce(context, ref) && mounted) {
-      final lines = widget.lines.where((line) => line.isNotEmpty);
-      await _start(
-        context,
-        ref,
-        (recorder) => resume != null
-            ? recorder.start(resume: resume.id)
-            : recorder.start(
-                route: widget.route,
-                title: freeRecordingTitle(DateTime.now(), italian: context.italian),
-                end: lines.isEmpty ? null : (widget.loop ? lines.first.first : lines.last.last),
-                loop: widget.loop,
-              ),
-      );
-      if (mounted && ref.read(recordingProvider).recording) {
-        ref.read(_planProvider.notifier).remember(widget.route, widget.plannedM, widget.minutes);
-      }
+    final lines = widget.lines.where((line) => line.isNotEmpty);
+    await _start(
+      context,
+      ref,
+      (recorder) => resume != null
+          ? recorder.start(resume: resume.id)
+          : recorder.start(
+              route: widget.route,
+              title: freeRecordingTitle(DateTime.now(), italian: context.italian),
+              end: lines.isEmpty ? null : (widget.loop ? lines.first.first : lines.last.last),
+              loop: widget.loop,
+            ),
+    );
+    if (mounted && ref.read(recordingProvider).recording) {
+      ref.read(_planProvider.notifier).remember(widget.route, widget.plannedM, widget.minutes);
     }
     if (mounted) setState(() => _busy = false);
   }
@@ -343,16 +322,17 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
       );
     }
     final resume = ref.watch(resumableRecordingProvider(widget.route));
-    ref.watch(userPositionProvider);
-    final here = ref.read(userPositionProvider.notifier).recent;
+    final here = ref.watch(recentPositionProvider);
     final away = here == null ? null : metresToRoute(here, widget.lines);
     final atRoute = away != null && away <= startReachM;
+    final access = widget.confirm ? ref.watch(locationAccessProvider).value : null;
+    final blocked = access == 'permission' || access == 'accuracy' || access == 'unavailable';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         FilledButton(
-          style: Minimal.action(context, solid: true),
-          onPressed: atRoute && !_busy ? () => _begin(resume) : null,
+          style: widget.confirm ? activityAction(context) : Minimal.action(context, solid: true),
+          onPressed: atRoute && !blocked && !_busy ? () => _begin(resume) : null,
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -474,7 +454,7 @@ class RecordButton extends ConsumerStatefulWidget {
 
 class _RecordButtonState extends ConsumerState<RecordButton> {
   bool _busy = false;
-  late final Timer _clock;
+  Timer? _clock;
   late final AppLifecycleListener _lifecycle;
   List<RecordedFix>? _lastFixes;
   late HikeStats _stats;
@@ -483,26 +463,34 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(locationAccessProvider));
-    // Refresh elapsed time independently of the five-metre fix interval.
-    _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      setState(() {});
-    });
+    void tick(bool running) {
+      _clock?.cancel();
+      if (running) {
+        _clock = Timer.periodic(const Duration(seconds: 1), (_) {
+          if (TickerMode.valuesOf(context).enabled) setState(() {});
+        });
+      }
+    }
+
+    ref.listenManual(
+      recordingProvider.select((s) => s.recording),
+      (_, active) => tick(active),
+      fireImmediately: true,
+    );
   }
 
   @override
   void dispose() {
     _lifecycle.dispose();
-    _clock.cancel();
+    _clock?.cancel();
     super.dispose();
   }
 
   Future<void> _begin() async {
     if (_busy || ref.read(recordingProvider).recording) return;
     setState(() => _busy = true);
-    if (await _askSyncOnce(context, ref) && mounted) {
-      final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
-      await _start(context, ref, (recorder) => recorder.start(title: title));
-    }
+    final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
+    await _start(context, ref, (recorder) => recorder.start(title: title));
     if (mounted) setState(() => _busy = false);
   }
 
@@ -511,165 +499,155 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     if (!ref.watch(freeRecordingSupportedProvider)) return const SizedBox.shrink();
     final status = ref.watch(recordingProvider);
     final scheme = Theme.of(context).colorScheme;
-    if (!status.recording) {
-      final paused = ref.watch(pausedHikeProvider);
-      if (paused != null) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              context.words('Paused · saved on this iPhone', 'In pausa · salvata su questo iPhone'),
-              style: Minimal.label,
-            ),
-            Row(
-              children: [
-                Expanded(child: ResumeRecordingButton(id: paused)),
-                IconButton(
-                  tooltip: context.words(
-                    'Dismiss and resume later in Activities',
-                    'Chiudi e riprendi da Attività',
-                  ),
-                  onPressed: () => ref.read(recordingProvider.notifier).dismissPause(),
-                  icon: const Icon(Icons.close),
-                ),
-              ],
-            ),
-          ],
-        );
-      }
+    final paused = ref.watch(pausedHikeProvider);
+    if (!status.recording && paused == null) {
       final flow = ref.read(recordFlowProvider.notifier);
       final choice = widget.choice;
-      ref.watch(userPositionProvider);
+      final here = ref.watch(recentPositionProvider);
       final access = ref.watch(locationAccessProvider).value;
-      final ready = access == 'allowed' && ref.read(userPositionProvider.notifier).recent != null;
+      final ready = access == 'allowed' && here != null;
       final unavailable = access == 'permission' || access == 'accuracy' || access == 'unavailable';
       final gps = ready
           ? context.words('GPS ready', 'GPS pronto')
           : unavailable
           ? context.words('GPS unavailable', 'GPS non disponibile')
           : context.words('Acquiring GPS', 'GPS in acquisizione');
+      Widget option(bool selected, IconData icon, String label, VoidCallback select) => Semantics(
+        selected: selected,
+        button: true,
+        child: InkWell(
+          onTap: select,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 46),
+            child: Row(
+              children: [
+                Icon(
+                  selected ? Icons.radio_button_checked : Icons.radio_button_off,
+                  color: selected ? scheme.primary : scheme.onSurface,
+                ),
+                const SizedBox(width: 12),
+                Icon(icon, size: 22),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  context.words('Record a hike', 'Registra un’escursione'),
-                  style: Minimal.heading.copyWith(fontSize: 21),
-                ),
-              ),
-              IconButton(
-                tooltip: context.words('Close', 'Chiudi'),
-                onPressed: flow.close,
-                icon: const Icon(Icons.close),
-              ),
-            ],
-          ),
+          Text(context.words('Record', 'Registra'), style: Minimal.heading.copyWith(fontSize: 24)),
+          const SizedBox(height: 6),
           Row(
             children: [
               Icon(
                 ready
-                    ? Icons.check_circle
+                    ? Icons.circle
                     : unavailable
                     ? Icons.gps_off
                     : Icons.gps_not_fixed,
-                size: 19,
-                color: scheme.primary,
+                size: ready ? 12 : 18,
+                color: ready
+                    ? (scheme.brightness == Brightness.dark
+                          ? const Color(0xff41cd65)
+                          : const Color(0xff18733c))
+                    : scheme.onSurfaceVariant,
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: 8),
               Expanded(child: Text(gps)),
             ],
           ),
           if (unavailable) Text(_errorMessage(context, access), style: Minimal.note(context)),
-          const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: scheme.primary),
-              borderRadius: BorderRadius.circular(14),
-              color: scheme.primary.withValues(alpha: .07),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
-              children: [
-                if (choice == null) const Icon(Icons.route_outlined) else const AretMark(size: 30),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        choice?.title ?? context.words('Free recording', 'Registrazione libera'),
-                        style: Minimal.label,
-                      ),
-                      Text(
-                        choice == null
-                            ? context.words(
-                                'Record without a route',
-                                'Registra il tuo percorso senza itinerario',
-                              )
-                            : [
-                                km(choice.length, italian: context.italian),
-                                if (choice.ascent case final a?) '+${metresText(a)}',
-                                if (choice.minutes case final m?) hoursMinutes(m),
-                              ].join(' · '),
-                        style: Minimal.note(context),
-                      ),
-                    ],
-                  ),
-                ),
-                if (choice == null)
-                  Icon(Icons.radio_button_checked, color: scheme.primary)
-                else
-                  TextButton(
-                    onPressed: flow.choose,
-                    child: Text(context.words('Change', 'Modifica')),
-                  ),
-              ],
-            ),
+          const SizedBox(height: 6),
+          option(
+            choice == null,
+            Icons.directions_walk,
+            context.words('Free recording', 'Registrazione libera'),
+            flow.free,
           ),
-          if (choice == null)
-            ListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
-              leading: const Icon(Icons.signpost_outlined),
-              title: Text(
-                context.words('Follow a route', 'Segui un itinerario'),
-                style: Minimal.label,
+          Minimal.rule,
+          option(
+            choice != null,
+            Icons.terrain_outlined,
+            context.words('Follow a route', 'Segui un itinerario'),
+            choice == null ? flow.choose : flow.open,
+          ),
+          if (choice != null) ...[
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                color: scheme.onSurface.withValues(alpha: .07),
               ),
-              subtitle: Text(
-                context.words('Choose from the catalogue', 'Scegli un itinerario dal catalogo'),
-                style: Minimal.note(context),
+              padding: const EdgeInsets.all(10),
+              child: Row(
+                children: [
+                  const AretMark(size: 30),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(choice.title, style: Minimal.heading),
+                        Text(
+                          [
+                            km(choice.length, italian: context.italian),
+                            if (choice.ascent case final a?) '↑ ${metresText(a)}',
+                            if (choice.minutes case final m?) hoursMinutes(m),
+                          ].join(' · '),
+                          style: Minimal.note(context, 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: flow.choose,
-            )
-          else
-            TextButton(
-              onPressed: flow.free,
-              child: Text(context.words('Free recording', 'Registrazione libera')),
             ),
+            const SizedBox(height: 6),
+            FilledButton(
+              style: activityAction(context, neutral: true),
+              onPressed: flow.choose,
+              child: Text(context.words('Change route', 'Cambia itinerario')),
+            ),
+          ],
+          const SizedBox(height: 10),
           choice?.start ??
               FilledButton(
-                style: Minimal.action(context, solid: true),
+                style: activityAction(context),
                 onPressed: _busy || unavailable ? null : _begin,
                 child: Text(context.words('Start recording', 'Avvia registrazione')),
               ),
+          const SizedBox(height: 5),
+          Text(
+            context.words('Saved on this device', 'Salvataggio sul dispositivo'),
+            textAlign: TextAlign.center,
+            style: Minimal.note(context),
+          ),
         ],
       );
     }
-    final fixes = switch (status.id) {
+    final fixes = switch (status.id ?? paused) {
       final id? => ref.watch(recordedFixesProvider(id)),
       null => const <RecordedFix>[],
     };
-    final elapsed = fixes.isEmpty ? Duration.zero : DateTime.now().difference(fixes.first.time);
+    final now = paused == null ? DateTime.now() : ref.read(recordingProvider.notifier).pausedAt;
+    final elapsed = fixes.isEmpty || now == null || now.isBefore(fixes.first.time)
+        ? Duration.zero
+        : now.difference(fixes.first.time);
     if (!identical(fixes, _lastFixes)) {
       _lastFixes = fixes;
       _stats = HikeStats.of(fixes);
     }
     final stats = _stats;
     final waiting = fixes.isEmpty;
-    final pause = OutlinedButton.icon(
+    final pause = FilledButton.icon(
+      style: activityAction(context),
       onPressed: _busy || status.points == 0 || status.id == null
           ? null
           : () async {
@@ -687,87 +665,114 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
       icon: const Icon(Icons.pause),
       label: Text(context.words('Pause', 'Pausa')),
     );
-    final finish = IgnorePointer(ignoring: _busy, child: const StopRecordingButton(compact: true));
-    return Glass(
-      radius: 22,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            InkWell(
-              onTap: () => _dashboard(context),
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 48),
-                child: Row(
-                  children: [
-                    Icon(Icons.circle, size: 12, color: scheme.primary),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        waiting
-                            ? context.words('Waiting for GPS', 'In attesa del GPS')
-                            : context.words('Recording in progress', 'Registrazione in corso'),
-                        style: Minimal.label,
+    final saved = paused == null
+        ? null
+        : ref.watch(localRecordingsProvider).value?.where((r) => r.id == paused).firstOrNull;
+    final time = stopwatch(elapsed);
+    final timer = elapsed.inHours == 0 ? '00:${time.padLeft(5, '0')}' : time.padLeft(8, '0');
+    final altitude = fixes.lastOrNull?.elevation;
+    final metrics = [
+      (
+        waiting ? '—' : km(stats.distanceM, italian: context.italian),
+        context.words('Distance', 'Distanza'),
+      ),
+      (
+        stats.highestM == null ? '—' : metresText(stats.ascentM),
+        context.words('Ascent', 'Dislivello'),
+      ),
+      if (altitude != null) (metresText(altitude), context.words('Altitude', 'Quota')),
+    ];
+    final clock = Semantics(
+      label: context.words('Time', 'Tempo'),
+      child: Text(timer, style: Minimal.number.copyWith(fontSize: 25, letterSpacing: -.6)),
+    );
+    final title = Text(
+      paused != null
+          ? context.words('Paused', 'In pausa')
+          : waiting
+          ? context.words('Waiting for GPS', 'In attesa del GPS')
+          : context.words('Recording in progress', 'In registrazione'),
+      style: Minimal.label.copyWith(fontSize: 15),
+    );
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        InkWell(
+          onTap: paused == null ? () => _dashboard(context) : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44),
+            child: Row(
+              children: [
+                Icon(
+                  paused == null ? Icons.circle : Icons.pause,
+                  size: paused == null ? 12 : 20,
+                  color: scheme.primary,
+                ),
+                const SizedBox(width: 7),
+                Expanded(child: title),
+                if (saved?.localOnly == true)
+                  Flexible(
+                    child: Text(
+                      context.words('Only on this device', 'Solo sul dispositivo'),
+                      style: Minimal.note(context),
+                    ),
+                  ),
+                if (paused == null) const Icon(Icons.expand_more, size: 19),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        LayoutBuilder(
+          builder: (context, box) {
+            final stacked = box.maxWidth < MediaQuery.textScalerOf(context).scale(300);
+            final values = Row(
+              children: [
+                for (final (i, (value, label)) in metrics.indexed)
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 3),
+                      decoration: BoxDecoration(
+                        border: i == 0
+                            ? null
+                            : Border(left: BorderSide(color: scheme.outlineVariant)),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(value, style: Minimal.label, textAlign: TextAlign.center),
+                          Text(
+                            label,
+                            style: Minimal.note(context, 11),
+                            textAlign: TextAlign.center,
+                          ),
+                        ],
                       ),
                     ),
-                    const Icon(Icons.expand_more),
-                  ],
-                ),
-              ),
-            ),
-            MetricStrip(
-              center: true,
-              compact: true,
-              icons: const [
-                Icons.timer_outlined,
-                Icons.route_outlined,
-                Icons.north_east,
-                Icons.terrain_outlined,
+                  ),
               ],
-              items: [
-                (
-                  elapsed.inHours == 0
-                      ? '00:${stopwatch(elapsed).padLeft(5, '0')}'
-                      : stopwatch(elapsed),
-                  context.words('Time', 'Tempo'),
+            );
+            if (stacked) return Column(spacing: 6, children: [clock, values]);
+            return Row(
+              children: [
+                Flexible(
+                  flex: 4,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: clock),
                 ),
-                (
-                  waiting ? '—' : km(stats.distanceM, italian: context.italian),
-                  context.words('Distance', 'Distanza'),
-                ),
-                (
-                  stats.highestM == null ? '—' : '+${metresText(stats.ascentM)}',
-                  context.words('Ascent', 'Salita'),
-                ),
-                (
-                  switch (fixes.lastOrNull?.elevation) {
-                    final elevation? => metresText(elevation),
-                    null => '—',
-                  },
-                  context.words('Altitude', 'Quota'),
-                ),
+                Expanded(flex: 7, child: values),
               ],
-            ),
-            const SizedBox(height: 8),
-            LayoutBuilder(
-              builder: (context, box) => box.maxWidth < MediaQuery.textScalerOf(context).scale(270)
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [pause, finish],
-                    )
-                  : Row(
-                      children: [
-                        Expanded(child: pause),
-                        const SizedBox(width: 8),
-                        Expanded(child: finish),
-                      ],
-                    ),
-            ),
-          ],
+            );
+          },
         ),
-      ),
+        const SizedBox(height: 12),
+        ActivityActions(
+          first: paused == null ? pause : ResumeRecordingButton(id: paused),
+          second: IgnorePointer(
+            ignoring: _busy || (paused != null && saved == null),
+            child: const StopRecordingButton(compact: true),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -953,14 +958,13 @@ class _ResumeRecordingButtonState extends ConsumerState<ResumeRecordingButton> {
   Future<void> _resume() async {
     if (_busy || ref.read(recordingProvider).recording) return;
     setState(() => _busy = true);
-    if (await _askSyncOnce(context, ref) && mounted) {
-      await _start(context, ref, (recorder) => recorder.start(resume: widget.id));
-    }
+    await _start(context, ref, (recorder) => recorder.start(resume: widget.id));
     if (mounted) setState(() => _busy = false);
   }
 
   @override
   Widget build(BuildContext context) => FilledButton.icon(
+    style: activityAction(context),
     onPressed: _busy || ref.watch(recordingProvider.select((status) => status.recording))
         ? null
         : _resume,

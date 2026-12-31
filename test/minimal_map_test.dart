@@ -711,12 +711,12 @@ void main() {
     expect(find.text('Tappe e dettagli'), findsOneWidget);
     await tester.tap(find.text('Registra'));
     await settle();
-    expect(find.text('Modifica'), findsOneWidget);
+    expect(find.text('Cambia itinerario'), findsOneWidget);
     expect(find.text('Avvia registrazione'), findsOneWidget);
     await tester.tap(find.text('Registrazione libera'));
     await settle();
     expect(find.text('Segui un itinerario'), findsOneWidget);
-    await tester.tap(find.byTooltip('Chiudi'));
+    await tester.tap(find.text('Mappa'));
     await settle();
     expect(find.text('Inizia'), findsOneWidget);
     final sheet = find.descendant(
@@ -763,6 +763,57 @@ void main() {
     await settle();
     expect(find.byType(DraggableScrollableSheet), findsNothing);
     await tester.pump(const Duration(milliseconds: 200));
+  });
+
+  testWidgets('Recording card floats above navigation in every palette and both themes', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    const channel = MethodChannel('app.aret/free_recording');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'locationAccess' => 'pending',
+        'list' => <Object>[],
+        _ => {'recording': false, 'points': 0},
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      canRecord: true,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+    await tester.tap(find.text('Registra'));
+    await tester.pumpAndSettle();
+    final footer = find.byKey(const ValueKey('navigation-footer'));
+    final start = find.text('Avvia registrazione');
+    for (final palette in Palette.values) {
+      await scope.read(paletteProvider.notifier).select(palette);
+      for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+        await scope.read(themeModeProvider.notifier).select(mode);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(AretMap)).bottom, 844);
+        expect(tester.getRect(start).bottom, lessThan(tester.getRect(footer).top));
+        expect(start.hitTestable(), findsOneWidget);
+        expect(find.text('Salvataggio sul dispositivo'), findsOneWidget);
+      }
+    }
+    await tester.tap(find.text('Segui un itinerario'));
+    await tester.pumpAndSettle();
+    expect(find.text('Indietro'), findsOneWidget);
+    await tester.tap(find.text('Indietro'));
+    await tester.pumpAndSettle();
+    expect(start, findsOneWidget);
   });
 
   testWidgets('Record reopens the same session after browsing and switching branches', (
@@ -870,7 +921,10 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Registra'), findsNothing);
     expect(find.byType(RadarBar), findsOneWidget);
 
-    final record = find.text('Registra');
+    final record = find.descendant(
+      of: find.byKey(const ValueKey('navigation-footer')),
+      matching: find.text('Registra'),
+    );
     final hold = await tester.startGesture(tester.getCenter(record));
     await tester.pump(const Duration(milliseconds: 500));
     await hold.moveBy(const Offset(100, -80));
@@ -890,7 +944,7 @@ void main() {
     await tester.ensureVisible(find.text('Avvia registrazione'));
     await tester.pumpAndSettle();
     expect(find.text('Avvia registrazione').hitTestable(), findsOneWidget);
-    expect(find.byTooltip('La mia posizione').hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
     tester.view.physicalSize = const Size(390, 844);
     tester.platformDispatcher.clearTextScaleFactorTestValue();
     await tester.pumpAndSettle();

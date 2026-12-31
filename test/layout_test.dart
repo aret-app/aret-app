@@ -501,7 +501,7 @@ void main() {
     expect(find.byType(AretMap), findsOneWidget);
     expect(find.text('Sources'), findsOneWidget);
     expect(find.byTooltip('Relief'), findsNothing);
-    expect(find.byTooltip('My location'), findsNothing);
+    expect(find.bySemanticsLabel('My location'), findsNothing);
   });
 
   atEverySize('finish recording with and without a fix', (tester) async {
@@ -549,7 +549,7 @@ void main() {
     );
     await tester.tap(find.text('Name'));
     await tester.pumpAndSettle();
-    expect(find.text('Name this hike'), findsOneWidget);
+    expect(find.text('Rename activity'), findsOneWidget);
     // With its error too
     await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();

@@ -27,6 +27,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
     let end: [Double]?
     let loop: Bool
     var completed: Bool
+    // Absent on legacy hikes, which retain their existing consent policy.
+    var localOnly: Bool?
     let created: Date
   }
 
@@ -111,6 +113,20 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
           try self.rename(id: args?["id"] as? String, title: args?["title"] as? String)
           return NSNull()
         }
+      case "finishPaused":
+        // Pause already flushed this file. Complete it without restarting location capture.
+        let args = call.arguments as? [String: Any]
+        self.read(reply) {
+          let file = try self.savedFile(id: args?["id"] as? String)
+          var meta = try self.readMeta(file)
+          guard !meta.completed, let title = args?["title"] as? String else {
+            throw CocoaError(.fileWriteUnknown)
+          }
+          meta.title = title
+          meta.completed = true
+          try self.writeMeta(meta, for: file)
+          return NSNull()
+        }
       case "delete":
         self.read(reply) {
           let file = try self.savedFile(id: call.arguments as? String)
@@ -133,6 +149,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         if let title = meta.title { status["title"] = title }
         if let end = meta.end { status["end"] = end }
         status["loop"] = meta.loop
+        status["localOnly"] = meta.localOnly == true
       }
     }
     return status
@@ -219,6 +236,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
           end: (args["end"] as? [NSNumber])?.map(\.doubleValue),
           loop: args["loop"] as? Bool ?? false,
           completed: false,
+          localOnly: true,
           created: Date()
         )
         try writeMeta(meta, for: file)
@@ -343,6 +361,8 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         "seconds": last.time.timeIntervalSince(first.time),
         "points": points.count,
         "completed": meta?.completed ?? true,
+        // A damaged sidecar must never opt a new recording into upload.
+        "localOnly": meta?.localOnly == true || (meta == nil && files.fileExists(atPath: metaFile(file).path)),
       ]
       if let route = meta?.route { row["route"] = ["kind": route.kind, "ref": route.ref] }
       if let title = meta?.title { row["title"] = title }
@@ -370,7 +390,7 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
       return
     }
     // Recordings from before route metadata have no sidecar: they get one, still not resumable.
-    var meta = (try? readMeta(file)) ?? Meta(
+    var meta = files.fileExists(atPath: metaFile(file).path) ? try readMeta(file) : Meta(
       route: nil, title: nil, end: nil, loop: false, completed: true, created: Date()
     )
     meta.title = title

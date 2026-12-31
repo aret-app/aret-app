@@ -430,6 +430,35 @@ void main() {
     expect(fits, 1);
   });
 
+  for (final gesture in [false, true]) {
+    testWidgets('initial map fix only once, cancelled by a gesture: $gesture', (tester) async {
+      final original = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = original);
+      await pumpApp(tester, location: '/map', flavor: Flavor.prod);
+      final camera = RecordingCamera();
+      await mapReady(tester, camera);
+      await tester.pump(const Duration(milliseconds: 150));
+      final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+      final position = scope.read(userPositionProvider.notifier);
+      position.update(const LatLng(44, 10), observed: DateTime(2000));
+      expect(camera.moves, isEmpty);
+      if (gesture) {
+        tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onCameraMoveStarted!(
+          CameraMoveReason.gesture,
+        );
+      }
+      position.update(const LatLng(44, 10));
+      await tester.pump();
+      position.update(const LatLng(44.1, 10.1));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        camera.moves,
+        gesture ? isEmpty : equals([CameraUpdate.newLatLngZoom(const LatLng(44, 10), 14).toJson()]),
+      );
+    });
+  }
+
   testWidgets('location waits for a fix and pans only on demand', (tester) async {
     final camera = RecordingCamera();
     final scope = ProviderContainer.test();
@@ -443,7 +472,13 @@ void main() {
         ),
       ),
     );
-    final crosshair = find.byTooltip('My location');
+    final crosshair = find.bySemanticsLabel('My location');
+    expect(tester.getSemantics(crosshair), isSemantics(isButton: true, label: 'My location'));
+    expect(tester.getSize(crosshair).width, greaterThanOrEqualTo(44));
+    await tester.longPress(crosshair);
+    await tester.pump();
+    expect(find.byTooltip('My location'), findsNothing);
+    expect(find.text('My location'), findsNothing);
     await tester.tap(crosshair);
     await tester.pump();
     expect(find.textContaining('No GPS fix'), findsOneWidget);

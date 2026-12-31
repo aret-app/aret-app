@@ -5,6 +5,8 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
+import 'glass.dart';
+
 /// From this window width on, the app lays out for wide screens (tablets, the web; phones are
 /// portrait-only): a side rail instead of the bottom bar, and panels beside the map instead of a
 /// sheet over it. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
@@ -72,6 +74,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
 
   /// Keeps [MapWithPanel.overlay]'s state (the search field) as it moves above a place panel.
   final _overlay = GlobalKey();
+  final _card = GlobalKey();
+  double _covered = 0;
 
   @override
   void didUpdateWidget(MapWithPanel oldWidget) {
@@ -174,13 +178,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
             if (action != null)
               ConstrainedBox(
                 key: const ValueKey('route-action'),
-                constraints: BoxConstraints(
-                  maxHeight: bar + (bounds.maxHeight - bar) * (widget.recordingSheet ? .5 : .4),
-                ),
+                constraints: BoxConstraints(maxHeight: bar + (bounds.maxHeight - bar) * .4),
                 child: Material(
-                  borderRadius: widget.recordingSheet
-                      ? const BorderRadius.vertical(top: Radius.circular(26))
-                      : null,
                   color: theme.colorScheme.surface,
                   child: Padding(
                     padding: EdgeInsets.only(bottom: bar),
@@ -188,20 +187,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          if (widget.recordingSheet)
-                            Center(
-                              child: Container(
-                                margin: const EdgeInsets.only(top: 8),
-                                width: 42,
-                                height: 5,
-                                decoration: BoxDecoration(
-                                  color: theme.colorScheme.outline,
-                                  borderRadius: BorderRadius.circular(5),
-                                ),
-                              ),
-                            )
-                          else
-                            const Divider(height: 1),
+                          const Divider(height: 1),
                           Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10), child: action),
                         ],
                       ),
@@ -270,12 +256,24 @@ class _MapWithPanelState extends State<MapWithPanel> {
           final start = min(aboveBar(initial), top);
           final bottom = bottomWith(credits);
           if (widget.compact && panel != null) {
+            if (widget.recordingSheet) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final size = _card.currentContext?.size;
+                if (mounted && size != null && _covered != size.height) {
+                  setState(() => _covered = size.height);
+                }
+              });
+            }
             return Stack(
               children: [
                 // The credit follows the place panel at its natural height.
                 ListenableBuilder(
                   listenable: _sheet,
-                  builder: (_, _) => mapArea(0, inStack: false, credits: credits),
+                  builder: (_, _) => mapArea(
+                    widget.recordingSheet ? _covered : 0,
+                    inStack: false,
+                    credits: credits,
+                  ),
                 ),
                 Offstage(
                   offstage: focused,
@@ -295,23 +293,44 @@ class _MapWithPanelState extends State<MapWithPanel> {
                           ),
                         ),
                       ),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: height * top),
-                        child: Material(
-                          key: const ValueKey('place-sheet'),
-                          color: theme.colorScheme.surface,
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                          child: SingleChildScrollView(
-                            padding: EdgeInsets.fromLTRB(
-                              16 + insets.left,
-                              8,
-                              16 + insets.right,
-                              12 + bar,
+                      if (widget.recordingSheet)
+                        Padding(
+                          key: _card,
+                          padding: EdgeInsets.fromLTRB(
+                            10 + insets.left,
+                            5,
+                            10 + insets.right,
+                            bar + 4,
+                          ),
+                          child: Glass(
+                            radius: 24,
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(maxHeight: max(0, visible * .5 - 10)),
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                child: panel,
+                              ),
                             ),
-                            child: panel,
+                          ),
+                        )
+                      else
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: height * top),
+                          child: Material(
+                            key: const ValueKey('place-sheet'),
+                            color: theme.colorScheme.surface,
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.fromLTRB(
+                                16 + insets.left,
+                                8,
+                                16 + insets.right,
+                                12 + bar,
+                              ),
+                              child: panel,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),

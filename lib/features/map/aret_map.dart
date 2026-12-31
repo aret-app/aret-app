@@ -56,6 +56,7 @@ class AretMap extends ConsumerStatefulWidget {
     super.key,
     required this.onReady,
     this.onTap,
+    this.onGesture,
     this.flow,
     this.bearing,
     this.recordingRoute,
@@ -67,6 +68,9 @@ class AretMap extends ConsumerStatefulWidget {
 
   /// A tap (click) on the map: where on the screen (logical pixels) and on the ground.
   final OnMapClickCallback? onTap;
+
+  /// User camera motion only. Programmatic changes must not cancel initial positioning.
+  final VoidCallback? onGesture;
 
   /// The selected route's lines in walking order: dots travel along them. Null for none.
   final List<List<LatLng>>? flow;
@@ -417,7 +421,10 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         unawaited(_syncRadar());
         widget.onReady(layers);
       },
-      onCameraMoveStarted: (_) => _moving = true,
+      onCameraMoveStarted: (reason) {
+        _moving = true;
+        if (reason == CameraMoveReason.gesture) widget.onGesture?.call();
+      },
       onCameraIdle: () {
         _moving = false;
         _zoom = _map?.cameraPosition?.zoom ?? _zoom;

@@ -73,6 +73,7 @@ Future<bool> _deleteAfterAsking(
     builder: (context) {
       final colors = Theme.of(context).colorScheme;
       return Dialog(
+        elevation: 0,
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
         insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -88,37 +89,29 @@ Future<bool> _deleteAfterAsking(
                   header: true,
                   child: Text(
                     context.words('Delete activity?', 'Eliminare attività?'),
+                    textAlign: TextAlign.center,
                     style: Minimal.heading.copyWith(fontSize: 23),
                   ),
                 ),
                 const SizedBox(height: 6),
-                Text(name, style: Minimal.note(context, 17)),
+                Text(name, textAlign: TextAlign.center, style: Minimal.note(context, 17)),
                 const SizedBox(height: 14),
-                Text(context.words('It will be removed $where.', 'Verrà rimossa $where.')),
+                Text(
+                  context.words('It will be removed $where.', 'Verrà rimossa $where.'),
+                  textAlign: TextAlign.center,
+                ),
                 const SizedBox(height: 20),
-                OverflowBar(
-                  alignment: MainAxisAlignment.end,
-                  spacing: 10,
-                  overflowSpacing: 8,
-                  children: [
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.onSurface,
-                        minimumSize: const Size(124, 48),
-                      ),
-                      onPressed: () => Navigator.pop(context, false),
-                      child: Text(context.words('Cancel', 'Annulla')),
-                    ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.error,
-                        foregroundColor: colors.onError,
-                        minimumSize: const Size(124, 48),
-                      ),
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(context.words('Delete', 'Elimina')),
-                    ),
-                  ],
+                ActivityActions(
+                  first: FilledButton(
+                    style: activityAction(context, neutral: true),
+                    onPressed: () => Navigator.pop(context, false),
+                    child: Text(context.words('Cancel', 'Annulla')),
+                  ),
+                  second: FilledButton(
+                    style: activityAction(context, destructive: true),
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(context.words('Delete', 'Elimina')),
+                  ),
                 ),
               ],
             ),
@@ -153,7 +146,7 @@ Future<bool> _deleteAfterAsking(
         return false;
       }
       // A first batch may be on its way: the account gets the deletion too (404 if it never got it)
-      if (!account && container.read(syncTracksProvider) == true) {
+      if (!account && !syncer.localOnly(id) && container.read(syncTracksProvider) == true) {
         await syncer.queueDelete(id);
       } else {
         await syncer.forget(id);
@@ -350,6 +343,7 @@ class ActivityCard extends ConsumerWidget {
     final saved = activity?.local;
     String? syncLabel;
     if (saved != null &&
+        !saved.localOnly &&
         saved.completed &&
         saved.points > 0 &&
         ref.watch(syncTracksProvider) == true) {
@@ -997,6 +991,14 @@ class _Numbers extends StatelessWidget {
               child: Text(title, style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1)),
             ),
             PopupMenuButton<String>(
+              color: theme.colorScheme.surface,
+              surfaceTintColor: Colors.transparent,
+              elevation: 0,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(20),
+                side: BorderSide(color: theme.colorScheme.outlineVariant, width: .5),
+              ),
+              position: PopupMenuPosition.under,
               tooltip: context.words('Manage activity', 'Gestisci attività'),
               icon: const Icon(Icons.more_horiz),
               onSelected: (action) {
@@ -1007,11 +1009,26 @@ class _Numbers extends StatelessWidget {
                 }
               },
               itemBuilder: (_) => [
-                PopupMenuItem(value: 'rename', child: Text(context.words('Rename', 'Rinomina'))),
+                PopupMenuItem(
+                  value: 'rename',
+                  child: Row(
+                    spacing: 12,
+                    children: [
+                      const Icon(Icons.edit_outlined, size: 19),
+                      Flexible(child: Text(context.words('Rename', 'Rinomina'))),
+                    ],
+                  ),
+                ),
                 if (onExport != null)
                   PopupMenuItem(
                     value: 'export',
-                    child: Text(context.words('Export GPX', 'Esporta GPX')),
+                    child: Row(
+                      spacing: 12,
+                      children: [
+                        const Icon(Icons.file_download_outlined, size: 20),
+                        Flexible(child: Text(context.words('Export GPX', 'Esporta GPX'))),
+                      ],
+                    ),
                   ),
               ],
             ),

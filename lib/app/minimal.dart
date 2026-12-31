@@ -3,6 +3,9 @@ library;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'appearance.dart';
+import 'theme.dart';
+
 /// Typography and layout shared by the pages in the Minimal boards.
 abstract final class Minimal {
   /// A page's or a route's title (34 pt, tight).
@@ -269,4 +272,57 @@ class MetricStrip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shared action styling for the recording card and activity dialogs.
+ButtonStyle activityAction(BuildContext context, {bool neutral = false, bool destructive = false}) {
+  final colors = Theme.of(context).colorScheme;
+  final obsidian =
+      colors.primary == colorsFor(Palette.obsidian, colors.brightness == Brightness.dark).action;
+  final background = destructive
+      ? const Color(0xffb20c26)
+      : neutral
+      ? Color.alphaBlend(colors.onSurface.withValues(alpha: .085), colors.surface)
+      : obsidian
+      ? const Color(0xffff891e)
+      : colors.primary;
+  final foreground = destructive
+      ? Colors.white
+      : neutral
+      ? colors.onSurface
+      : obsidian
+      ? const Color(0xff191817)
+      : colors.onPrimary;
+  return FilledButton.styleFrom(
+    backgroundColor: background,
+    foregroundColor: foreground,
+    disabledBackgroundColor: colors.outlineVariant,
+    disabledForegroundColor: colors.onSurfaceVariant,
+    minimumSize: const Size(44, 46),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+    textStyle: Minimal.label.copyWith(fontSize: 15, fontFamily: 'Inter'),
+  );
+}
+
+/// Equal widths in a row, stacked for larger text and narrow windows.
+class ActivityActions extends StatelessWidget {
+  const ActivityActions({super.key, required this.first, required this.second});
+  final Widget first, second;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => box.maxWidth < MediaQuery.textScalerOf(context).scale(252)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [first, second],
+          )
+        : Row(
+            spacing: 10,
+            children: [
+              Expanded(child: first),
+              Expanded(child: second),
+            ],
+          ),
+  );
 }

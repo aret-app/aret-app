@@ -1,4 +1,5 @@
 import 'package:aret/api/generated/aret_api.dart';
+import 'package:aret/app/config.dart';
 import 'package:aret/app/providers.dart';
 import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_screen.dart';
@@ -7,6 +8,7 @@ import 'package:aret/features/recording/free_recording.dart';
 import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
 import 'package:aret/features/recording/sync_consent.dart';
+import 'package:aret/features/recording/track_sync.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -14,7 +16,9 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_test.dart' show pumpApp;
 import 'support/fake_api.dart';
+import 'support/fake_kratos.dart';
 
 class _GestureMap extends MapLibrePlatform {
   int contacts = 0;
@@ -69,6 +73,7 @@ final _fixesWithBreak = [
 class _FakeRecorder {
   final calls = <MethodCall>[];
   bool recording = false;
+  bool localOnly = false;
   int points = 2;
   bool fail = false;
   final saved = <Map<String, Object>>[];
@@ -85,6 +90,7 @@ class _FakeRecorder {
 
   Map<String, Object> get status => {
     'recording': recording,
+    'localOnly': localOnly,
     'points': recording ? points : 0,
     if (recording) ...{
       'id': id,
@@ -108,6 +114,7 @@ class _FakeRecorder {
           id = resumed;
         } else {
           started = args;
+          localOnly = true;
         }
         return status;
       case 'stop':
@@ -127,10 +134,17 @@ class _FakeRecorder {
             'seconds': 300.0,
             'points': 2,
             'completed': completed,
+            'localOnly': localOnly,
             if (started['route'] case final Object route) 'route': route,
             'title': 'Sentiero 42',
           });
         return 2;
+      case 'finishPaused':
+        final data = call.arguments as Map;
+        final row = saved.singleWhere((r) => r['id'] == data['id']);
+        row['completed'] = true;
+        row['title'] = data['title'] as String;
+        return null;
       case 'list':
         return saved;
       case 'rename':
@@ -480,54 +494,100 @@ void main() {
     expect(recorder.named('start'), hasLength(3));
   });
 
-  testWidgets('dismissing sync leaves both consent and native recording untouched', (tester) async {
+  testWidgets('Record from the real navigation starts once and keeps the same file through pause', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = _GestureMap.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
     final recorder = mockRecorder();
-    await tester.pumpWidget(await app(const RecordButton(), saved: {}));
+    final kratos = FakeKratos();
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      kratos: kratos,
+      canRecord: true,
+      saved: {'recording.sync': true},
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
     await tester.pumpAndSettle();
-    final scope = ProviderScope.containerOf(tester.element(find.byType(RecordButton)));
-    scope
-        .read(userPositionProvider.notifier)
-        .update(_near, observed: DateTime.now().subtract(const Duration(minutes: 3)));
+    final record = find.descendant(
+      of: find.byKey(const ValueKey('navigation-footer')),
+      matching: find.text('Record'),
+    );
+    await tester.tap(record);
     await tester.pumpAndSettle();
-    expect(find.text('Acquiring GPS'), findsOneWidget);
-    await tester.tap(find.text('Start recording'));
+    await tapText(tester, 'Start recording');
+    await tapText(tester, 'Pause');
+    await tester.tap(record);
     await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(10, 10));
+    await tapText(tester, 'Resume');
+    await tester.tap(record);
     await tester.pumpAndSettle();
-    expect(scope.read(syncTracksProvider), isNull);
-    expect(recorder.named('start'), isEmpty);
+    expect(recorder.named('start').map((c) => (c.arguments as Map)['id']), [null, 'run']);
+    await tapText(tester, 'Finish');
+    await tapText(tester, 'Save and finish');
+    expect(find.text('Only on this device'), findsOneWidget);
+    expect(
+      kratos.api.requests.where((r) => r.path.contains('/tracks/') && r.method != 'GET'),
+      isEmpty,
+    );
   });
 
-  testWidgets('the first Start asks once whether to save hikes to the account', (tester) async {
-    final recorder = mockRecorder();
-    await tester.pumpWidget(await app(_button, saved: {}));
-    await tester.pumpAndSettle();
-    _standAt(tester, _near);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start'));
-    await tester.pumpAndSettle();
-    expect(find.text('Save your hikes'), findsOneWidget);
-    expect(recorder.named('start'), isEmpty);
-    await tester.tap(find.text('Sync with ARET'));
-    await tester.pumpAndSettle();
-    expect(recorder.named('start'), hasLength(1));
-    final container = ProviderScope.containerOf(tester.element(find.byType(StartRecordingButton)));
-    expect(container.read(syncTracksProvider), isTrue);
-    expect(container.read(sharedPreferencesProvider).getBool('recording.sync'), isTrue);
-    await tapText(tester, 'Recording');
-    // Asked once: the next Start goes straight on
-    await tester.tap(find.text('Finish recording'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save and finish'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('View activity'));
-    await tester.tap(find.text('View activity'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Start'));
-    await tester.pumpAndSettle();
-    expect(find.text('Save your hikes'), findsNothing);
-    expect(recorder.named('start'), hasLength(2));
-  });
+  for (final consent in [null, false, true]) {
+    testWidgets('New hike stays on device through pause, finish and restart (consent $consent)', (
+      tester,
+    ) async {
+      final recorder = mockRecorder();
+      final api = FakeApi({});
+      final settings = <String, Object>{'recording.sync': ?consent};
+      await tester.pumpWidget(
+        await app(
+          const SizedBox(height: 800, child: MapScreen()),
+          api: api,
+          saved: settings,
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(
+        tester.element(find.byType(MapScreen)),
+        listen: false,
+      );
+      scope.read(recordFlowProvider.notifier).open();
+      scope
+          .read(userPositionProvider.notifier)
+          .update(_near, observed: DateTime.now().subtract(const Duration(minutes: 3)));
+      await tester.pumpAndSettle();
+      expect(find.text('Acquiring GPS'), findsOneWidget);
+      await tester.ensureVisible(find.text('Start recording'));
+      await tapText(tester, 'Start recording');
+      expect(find.byType(BottomSheet), findsNothing);
+      await scope.read(trackSyncProvider.notifier).sync();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Pause');
+      expect(find.text('Paused'), findsOneWidget);
+      expect(find.text('Only on this device'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
+      await tapText(tester, 'Finish');
+      await tapText(tester, 'Save and finish');
+      expect(recorder.named('start'), hasLength(1));
+      expect(recorder.named('finishPaused'), hasLength(1));
+      expect(recorder.saved.single['completed'], isTrue);
+      expect(scope.read(syncTracksProvider), consent);
+      expect(scope.read(sharedPreferencesProvider).getBool('recording.sync'), consent);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpWidget(await app(_button, api: api, saved: settings));
+      final next = ProviderScope.containerOf(
+        tester.element(find.byType(StartRecordingButton)),
+        listen: false,
+      );
+      await next.read(trackSyncProvider.notifier).sync();
+      await tester.pumpAndSettle();
+      expect(api.requests, isEmpty);
+    });
+  }
 
   testWidgets('two fingers reach the live map on a small phone with large text', (tester) async {
     tester.view.physicalSize = const Size(320, 568);
@@ -563,7 +623,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(find.text('ARET'), findsOneWidget);
-    expect(find.text('Altitude'), findsOneWidget);
+    expect(find.text('Ascent'), findsOneWidget);
     expect(find.textContaining('Stop'), findsNothing);
     // A route's recording shows in the Map's pill too: one recording at a time
     expect(find.text('Record'), findsNothing);
@@ -599,10 +659,7 @@ void main() {
     await tester.ensureVisible(find.text('Start recording'));
     await tester.tap(find.text('Start recording'));
     await tester.pumpAndSettle();
-    // The same consent question as Start, once
-    expect(find.text('Save your hikes'), findsOneWidget);
-    await tester.tap(find.text('Only on this device'));
-    await tester.pumpAndSettle();
+    expect(find.text('Save your hikes'), findsNothing);
     final title = freeRecordingTitle(DateTime.now(), italian: false);
     expect(title, startsWith('Hike on '));
     // No route, no end, no distance limit
@@ -672,7 +729,7 @@ void main() {
         .read(recordFlowProvider.notifier);
     flow.open();
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Close'));
+    flow.close();
     await tester.pumpAndSettle();
     expect(find.text('Pania della Croce'), findsOneWidget);
     expect(find.text('Record'), findsNothing);

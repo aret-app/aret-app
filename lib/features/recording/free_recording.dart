@@ -72,6 +72,7 @@ class LocalRecording {
       points = data['points']! as int,
       route = _route(data['route']),
       title = data['title'] as String?,
+      localOnly = data['localOnly'] == true,
       completed = data['completed'] != false;
 
   final String id;
@@ -87,6 +88,9 @@ class LocalRecording {
 
   /// False when the hiker stopped it to resume later.
   final bool completed;
+
+  /// Persisted with the native file, independent of global sync preferences.
+  final bool localOnly;
 }
 
 /// One saved GPS fix.
@@ -155,7 +159,11 @@ class _PausedHike extends Notifier<String?> {
   @override
   String? build() => null;
 
-  void remember(String? id) => state = id;
+  DateTime? at;
+  void remember(String? id) {
+    at = id == null ? null : DateTime.now();
+    state = id;
+  }
 }
 
 /// Keep the current trace on the map across a pause, even on a free hike.
@@ -239,10 +247,13 @@ class FreeRecorder extends Notifier<RecordingState> {
         }
       });
       ref.onDispose(() => _channel.setMethodCallHandler(null));
-      unawaited(_readStatus());
+      initialStatus = _readStatus();
     }
     return _idle;
   }
+
+  /// The map waits for native restoration before moving the initial camera.
+  Future<void> initialStatus = Future.value();
 
   Future<void> _readStatus() async {
     try {
@@ -255,7 +266,12 @@ class FreeRecorder extends Notifier<RecordingState> {
     }
   }
 
+  /// Read alongside the active id, before a status change can trigger a sync.
+  bool get localOnly => _localOnly;
+  bool _localOnly = false;
+
   void _refresh(Map<Object?, Object?> data) {
+    _localOnly = data['localOnly'] == true;
     state = (
       recording: data['recording'] == true,
       points: data['points'] as int? ?? 0,
@@ -308,6 +324,20 @@ class FreeRecorder extends Notifier<RecordingState> {
     if (!state.recording || id == null || state.points == 0) return;
     final count = await stop(completed: false);
     if (ref.mounted && !state.recording && count > 0) ref.read(_pausedId.notifier).remember(id);
+  }
+
+  /// Freeze the clock at the tap, even if the last fix was minutes earlier.
+  DateTime? get pausedAt => ref.read(_pausedId.notifier).at;
+
+  /// Close an already saved pause without requesting a new GPS fix.
+  Future<void> finishPaused(String id, String title) async {
+    if (state.recording || ref.read(pausedHikeProvider) != id) {
+      throw PlatformException(code: 'resume');
+    }
+    await _channel.invokeMethod<void>('finishPaused', {'id': id, 'title': title});
+    if (!ref.mounted) return;
+    dismissPause();
+    ref.invalidate(localRecordingsProvider);
   }
 
   /// Leave the saved hike in Activities and clear the shortcut on the map.

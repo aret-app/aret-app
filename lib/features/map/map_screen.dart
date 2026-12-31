@@ -12,7 +12,6 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
-import '../../app/aret_mark.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
@@ -20,6 +19,7 @@ import '../../app/minimal.dart';
 import '../../app/providers.dart';
 import '../plan/planner.dart';
 import '../recording/free_recording.dart';
+import '../recording/position.dart';
 import '../recording/recording_widgets.dart';
 import '../route/backend_labels.dart';
 import '../route/credit.dart';
@@ -62,6 +62,31 @@ class MapScreen extends ConsumerStatefulWidget {
 class _MapScreenState extends ConsumerState<MapScreen> {
   /// Set once the map's style has loaded; until then there is no fit button to tap in vain.
   RouteLayers? _layers;
+
+  // Allow the first fresh fix and the style to arrive in either order. The
+  // indexed branch stays mounted across tab changes.
+  bool _initialCamera = true;
+  bool _restored = false;
+
+  void _centerOnce() {
+    final layers = _layers;
+    if (!_initialCamera || !_restored || layers == null) return;
+    final state = ref.read(exploreProvider);
+    if (state.place != null ||
+        state.route != null ||
+        state.tour != null ||
+        ref.read(recordingProvider).recording ||
+        ref.read(pausedHikeProvider) != null ||
+        ref.read(mapLayersProvider).radar ||
+        _editing) {
+      _initialCamera = false;
+      return;
+    }
+    final fix = ref.read(userPositionProvider.notifier).recent;
+    if (fix == null || !fix.latitude.isFinite || !fix.longitude.isFinite) return;
+    _initialCamera = false;
+    layers.map.animateCamera(CameraUpdate.newLatLngZoom(fix, 14));
+  }
 
   /// The search field has focus: the panel and the map controls make way for its results.
   bool _editing = false;
@@ -196,12 +221,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(userPositionProvider, (_, _) => _centerOnce());
     final flow = ref.watch(recordFlowProvider);
     final controller = ref.read(recordFlowProvider.notifier);
     ref.listen(recordingProvider.select((s) => s.recording), (_, _) {
       controller.close();
     });
     ref.listen(exploreProvider, (_, next) {
+      _initialCamera = false;
       _draw(next);
       if (flow == RecordFlow.catalogue && (next.route != null || next.tour?.value != null)) {
         controller.open();
@@ -218,6 +245,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final session = live && flow != RecordFlow.browse;
     final preparing = !live && (flow == RecordFlow.prepare || flow == RecordFlow.free);
     final recordingHeader = session || preparing;
+    final back = detail != null && !recordingHeader;
     final selected = flow == RecordFlow.prepare;
     final tour = detail?.value?.tour;
     final route = state.route;
@@ -267,6 +295,26 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             ExploreState(:final tours?) => ToursPanel(place: state.place!, tours: tours),
             _ => _PlacePanel(place: state.place!),
           };
+    final choosing = flow == RecordFlow.catalogue && panel == null && !_editing;
+    final catalogue = Row(
+      children: [
+        Expanded(
+          child: Text(
+            context.words(
+              'Search for a destination or select a route on the map',
+              'Cerca una meta o seleziona un percorso sulla mappa',
+            ),
+          ),
+        ),
+        TextButton(onPressed: controller.open, child: Text(context.words('Back', 'Indietro'))),
+        if (route != null || tour != null)
+          IconButton(
+            tooltip: context.words('Use route', 'Usa itinerario'),
+            onPressed: controller.open,
+            icon: const Icon(Icons.check),
+          ),
+      ],
+    );
     return PopScope(
       canPop:
           flow == RecordFlow.closed &&
@@ -308,32 +356,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 },
               )
             : null,
-        recordingSheet: preparing || session,
-        action: session || preparing
-            ? RecordButton(choice: choice)
+        recordingSheet: recordingHeader || choosing,
+        action: recordingHeader || choosing || _editing && flow == RecordFlow.catalogue
+            ? null
             : flow == RecordFlow.catalogue
-            ? Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.words(
-                        'Search for a destination or select a route on the map',
-                        'Cerca una meta o seleziona un percorso sulla mappa',
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: controller.open,
-                    child: Text(context.words('Back', 'Indietro')),
-                  ),
-                  if (route != null || tour != null)
-                    IconButton(
-                      tooltip: context.words('Use route', 'Usa itinerario'),
-                      onPressed: controller.open,
-                      icon: const Icon(Icons.check),
-                    ),
-                ],
-              )
+            ? catalogue
             : !live &&
                   !_editing &&
                   detail is AsyncData<TourDetailAnswer> &&
@@ -348,11 +375,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             : null,
         credit: LiveMapCredits(layers: () => _layers),
         // Room for one button: the menu beside Escursione, else under the search field
-        controls: detail != null
-            ? 10 + max(_topSize.height, 44) + 8
-            : 10 + _topSize.height + 10 + 44 + 8,
+        controls: back ? 10 + max(_topSize.height, 44) + 8 : 10 + _topSize.height + 10 + 44 + 8,
         map: AretMap(
           bearing: _bearing,
+          onGesture: () => _initialCamera = false,
           // Which way the open tour goes
           flow: switch (state.tour?.value?.tour) {
             // An out-and-back's dots go there and back (A/R)
@@ -381,12 +407,19 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 ref.read(exploreProvider.notifier).openTour(tours[index]);
               }
             };
+            await ref.read(recordingProvider.notifier).initialStatus;
+            if (!mounted || layers != _layers) return;
+            _restored = true;
+            _centerOnce();
             await _draw(ref.read(exploreProvider));
           },
           onTap: radar ? null : (point, _) => _tapped(point),
         ),
         profile: state.tour?.value != null,
-        compact: state.place != null && state.tours == null && detail == null,
+        compact:
+            recordingHeader ||
+            choosing ||
+            state.place != null && state.tours == null && detail == null,
         // The search bar centred at the top; under it, on the map's right edge, the layers
         overlay: SafeArea(
           child: LayoutBuilder(
@@ -404,8 +437,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               // room either, beside the back button or under the top (product owner, 2026-12-24)
               final extent = LayerToggles(onFit: fit).extent;
               bool besideBack(double width) =>
-                  (detail != null || recordingHeader) &&
-                  bounds.maxWidth - 22 >= _topSize.width + 8 + width;
+                  back && bounds.maxWidth - 22 >= _topSize.width + 8 + width;
               // Under its top margin, and under the top unless beside the back button
               bool fits(double height, {required bool beside}) =>
                   bounds.maxHeight >= 10 + (beside ? 0 : _topSize.height + 10) + height;
@@ -420,7 +452,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               // The menu button stays beside the back button, which shortens its label if it must
               // (a small phone, large text): under it there is no room either
               final beside = layout == TogglesLayout.collapsed
-                  ? detail != null || recordingHeader
+                  ? back
                   : besideBack(layout == TogglesLayout.row ? extent : 44);
               final toggles = LayerToggles(onFit: fit, layout: layout);
               return SingleChildScrollView(
@@ -429,34 +461,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (recordingHeader)
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Flexible(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Glass(
-                                key: _top,
-                                child: const Padding(
-                                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
-                                      AretMark(size: 30),
-                                      SizedBox(width: 5),
-                                      Text('ARET', style: Minimal.label),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (beside) toggles,
-                        ],
-                      )
-                    else if (detail != null)
+                    if (back)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -498,7 +503,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                             // The overlay's padding off: the results scroll under the field
                             maxHeight: bounds.maxHeight - 18,
                             hint: context.words('Search for a destination', 'Cerca una meta'),
-                            onSelected: explore.select,
+                            onSelected: (place) {
+                              if (preparing) controller.choose();
+                              if (session) controller.browse();
+                              explore.select(place);
+                            },
                           ),
                         ),
                       ),
@@ -515,7 +524,11 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             },
           ),
         ),
-        panel: panel,
+        panel: choosing
+            ? catalogue
+            : recordingHeader && !_editing
+            ? RecordButton(choice: choice)
+            : panel,
       ),
     );
   }
