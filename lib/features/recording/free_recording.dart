@@ -20,6 +20,17 @@ final freeRecordingSupportedProvider = Provider<bool>(
   (_) => !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS,
 );
 
+/// Read access without requesting authorization or creating a recording.
+final locationAccessProvider = FutureProvider.autoDispose<String?>((ref) async {
+  try {
+    return await _channel.invokeMethod<String>('locationAccess');
+  } on PlatformException {
+    return 'unavailable';
+  } on MissingPluginException {
+    return 'unavailable';
+  }
+});
+
 /// Which route a recording follows: `tour` (ref: the tour's id), `route` (ref: the OpenStreetMap
 /// relation id) or `plan` (ref: `planRef` of its points; empty in recordings made before it).
 typedef RecordingRoute = ({String kind, String ref});

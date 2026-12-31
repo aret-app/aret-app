@@ -139,32 +139,22 @@ void main() {
           expect(toggle.right, closeTo(size.width - 11, 1), reason: '${_toggles[i]} at $size');
           expect(toggle.top, greaterThan(search.bottom), reason: '${_toggles[i]} at $size');
           if (i > 0) {
-            // 8 px between the round glass buttons
-            Rect glass(String t) =>
-                tester.getRect(find.ancestor(of: find.byTooltip(t), matching: find.byType(Glass)));
-            expect(glass(_toggles[i]).top - glass(_toggles[i - 1]).bottom, closeTo(8, .5));
+            expect(toggle.top - toggles[i - 1].bottom, 2);
           }
         }
         // No layers menu or radar pill at the bottom any more
         expect(find.byType(MenuAnchor), findsNothing);
         expect(find.text('Radar'), findsNothing);
-        // Registra, centred, clear of the layers and the navigation
-        final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra').hitTestable());
-        final mapWidth = size.width < wideLayout
-            ? size.width
-            : tester.getSize(find.byType(AretMap)).width;
-        expect(
-          record.center.dx - (size.width - mapWidth),
-          closeTo(mapWidth / 2, 1),
-          reason: 'centred at $size',
-        );
+        final record = tester.getRect(find.text('Registra').hitTestable());
+        expect(find.widgetWithText(FilledButton, 'Registra'), findsNothing);
+        if (size.width < wideLayout) expect(record.center.dx, closeTo(size.width / 2, 1));
         for (final other in toggles) {
           expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
         }
         expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).attributionEnabled, isFalse);
         expect(find.textContaining('© OpenMapTiles'), findsOneWidget);
         if (size.width < wideLayout) {
-          expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
+          expect(record.center.dy, closeTo(nav.center.dy, 1));
         }
         for (final label in ['Mappa', 'Pianifica', 'Attività', 'Profilo']) {
           expect(find.text(label), findsOneWidget);
@@ -557,6 +547,41 @@ void main() {
       }
     });
   }
+  testWidgets('iOS lens follows a hold, cancels and respects reduced motion', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('aret/reduceTransparency'),
+      MockStreamHandler.inline(onListen: (_, events) => events.success(false)),
+    );
+    await pumpApp(tester, location: '/me', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final lens = find.byType(RawMagnifier);
+    final tab = find.text('Pianifica');
+    final button = tester.widget<InkWell>(
+      find.ancestor(of: tab, matching: find.byType(InkWell)).first,
+    );
+    expect(button.highlightColor, Colors.transparent);
+    expect(button.splashFactory, NoSplash.splashFactory);
+    final finger = await tester.startGesture(tester.getCenter(tab));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tester.widget<RawMagnifier>(lens).magnificationScale, greaterThan(1));
+    expect(tester.getCenter(lens).dx, closeTo(tester.getCenter(tab).dx, 1));
+    await finger.cancel();
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(lens).dx, closeTo(tester.getCenter(find.text('Profilo').last).dx, 1));
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(lens, findsNothing);
+    expect(
+      tester.getSemantics(find.text('Registra')),
+      isSemantics(isButton: true, isEnabled: false),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('planner with text x2 and keyboard fits a small window', (tester) async {
     final original = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -684,6 +709,16 @@ void main() {
     expect(tester.getRect(find.text('Inizia')).bottom, lessThanOrEqualTo(footer.top));
     expect(find.text('Inizia').hitTestable(), findsOneWidget);
     expect(find.text('Tappe e dettagli'), findsOneWidget);
+    await tester.tap(find.text('Registra'));
+    await settle();
+    expect(find.text('Modifica'), findsOneWidget);
+    expect(find.text('Avvia registrazione'), findsOneWidget);
+    await tester.tap(find.text('Registrazione libera'));
+    await settle();
+    expect(find.text('Segui un itinerario'), findsOneWidget);
+    await tester.tap(find.byTooltip('Chiudi'));
+    await settle();
+    expect(find.text('Inizia'), findsOneWidget);
     final sheet = find.descendant(
       of: find.byType(DraggableScrollableSheet),
       matching: find.byType(Scrollable),
@@ -730,6 +765,44 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   });
 
+  testWidgets('Record reopens the same session after browsing and switching branches', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    const channel = MethodChannel('app.aret/free_recording');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var starts = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'locationAccess') return 'permission';
+      if (call.method == 'list' || call.method == 'points') return <Object>[];
+      if (call.method == 'start') starts++;
+      return {'recording': true, 'id': 'active', 'points': 0};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      canRecord: true,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.text('Termina'), findsOneWidget);
+    await tester.tap(find.text('Mappa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cerca una meta'), findsOneWidget);
+    await tester.tap(find.text('Profilo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registra'));
+    await tester.pumpAndSettle();
+    expect(find.text('Termina'), findsOneWidget);
+    expect(find.text('Avvia registrazione'), findsNothing);
+    expect(starts, 0);
+  });
+
   testWidgets('Registra makes room for radar; Attività and a hike show no weather', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -743,7 +816,11 @@ void main() {
     const recorder = MethodChannel('app.aret/free_recording');
     messenger.setMockMethodCallHandler(
       recorder,
-      (call) async => call.method == 'list' ? <Object>[] : {'recording': false, 'points': 0},
+      (call) async => call.method == 'locationAccess'
+          ? 'pending'
+          : call.method == 'list'
+          ? <Object>[]
+          : {'recording': false, 'points': 0},
     );
     addTearDown(() => messenger.setMockMethodCallHandler(recorder, null));
     final kratos = FakeKratos();
@@ -793,6 +870,30 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Registra'), findsNothing);
     expect(find.byType(RadarBar), findsOneWidget);
 
+    final record = find.text('Registra');
+    final hold = await tester.startGesture(tester.getCenter(record));
+    await tester.pump(const Duration(milliseconds: 500));
+    await hold.moveBy(const Offset(100, -80));
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(RadarBar), findsOneWidget);
+    await tester.tap(record);
+    await tester.tap(record);
+    await tester.pumpAndSettle();
+    expect(find.text('Registrazione libera'), findsOneWidget);
+    expect(find.byType(RadarBar), findsNothing);
+    expect(tester.getSemantics(record), isSemantics(isSelected: true, isButton: true));
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Avvia registrazione'));
+    await tester.pumpAndSettle();
+    expect(find.text('Avvia registrazione').hitTestable(), findsOneWidget);
+    expect(find.byTooltip('La mia posizione').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Attività'));
     await tester.pumpAndSettle();
     expect(find.text('Procinto'), findsOneWidget);

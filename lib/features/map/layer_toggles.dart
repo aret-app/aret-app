@@ -13,7 +13,7 @@ import 'map_layers.dart';
 /// 2026-12-24).
 enum TogglesLayout { column, row, collapsed }
 
-/// Round glass buttons in a column at the map's top right, one per layer: Rilievo, Percorsi and,
+/// A shared glass surface at the top right with one button per layer: Rilievo, Percorsi and,
 /// with [radar], Radar meteo (product owner, 2026-12-20). Active layers use a tinted surface.
 /// With [onFit], a fourth button frames the whole path again (product owner, 2026-12-24).
 class LayerToggles extends ConsumerWidget {
@@ -33,10 +33,10 @@ class LayerToggles extends ConsumerWidget {
   /// Fits the camera to the path on the map; no button without one.
   final VoidCallback? onFit;
 
-  /// The buttons' length along their column or row: 44 each, 8 between.
+  /// The buttons' length along their column or row: 44 each, 2 between and a one-point rim.
   double get extent {
     final buttons = 2 + (radar ? 1 : 0) + (onFit == null ? 0 : 1);
-    return buttons * 44 + (buttons - 1) * 8;
+    return buttons * 46;
   }
 
   @override
@@ -46,34 +46,34 @@ class LayerToggles extends ConsumerWidget {
     if (layout == TogglesLayout.collapsed) {
       return _Menu(radar: radar, onFit: onFit, layers: layers, switches: switches);
     }
-    return Flex(
-      direction: layout == TogglesLayout.row ? Axis.horizontal : Axis.vertical,
-      mainAxisSize: MainAxisSize.min,
-      spacing: 8,
-      children: [
-        _Toggle(
-          on: layers.relief,
-          symbol: Icons.terrain_outlined,
-          label: context.words('Relief', 'Rilievo'),
-          onChanged: switches.setRelief,
-        ),
-        _Toggle(
-          on: layers.routes,
-          symbol: Icons.route_outlined,
-          label: context.words('Routes', 'Percorsi'),
-          onChanged: switches.setRoutes,
-        ),
-        if (radar)
+    return Glass(
+      radius: 23,
+      child: Flex(
+        direction: layout == TogglesLayout.row ? Axis.horizontal : Axis.vertical,
+        mainAxisSize: MainAxisSize.min,
+        spacing: 2,
+        children: [
           _Toggle(
-            on: layers.radar,
-            symbol: Icons.radar_outlined,
-            label: context.words('Weather radar', 'Radar meteo'),
-            onChanged: switches.setRadar,
+            on: layers.relief,
+            symbol: Icons.terrain_outlined,
+            label: context.words('Relief', 'Rilievo'),
+            onChanged: switches.setRelief,
           ),
-        if (onFit case final fit?)
-          Glass(
-            radius: 22,
-            child: IconButton(
+          _Toggle(
+            on: layers.routes,
+            symbol: Icons.route_outlined,
+            label: context.words('Routes', 'Percorsi'),
+            onChanged: switches.setRoutes,
+          ),
+          if (radar)
+            _Toggle(
+              on: layers.radar,
+              symbol: Icons.radar_outlined,
+              label: context.words('Weather radar', 'Radar meteo'),
+              onChanged: switches.setRadar,
+            ),
+          if (onFit case final fit?)
+            IconButton(
               tooltip: context.words('Fit the route', 'Centra sul percorso'),
               style: IconButton.styleFrom(
                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -83,8 +83,8 @@ class LayerToggles extends ConsumerWidget {
               icon: const Icon(Icons.crop_free, size: 20),
               onPressed: fit,
             ),
-          ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -108,23 +108,24 @@ class _Toggle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return Glass(
-      radius: 22,
-      child: Semantics(
-        selected: on,
-        child: IconButton(
-          tooltip: label,
-          isSelected: on,
-          style: IconButton.styleFrom(
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            minimumSize: const Size.square(44),
-            fixedSize: const Size.square(44),
-            backgroundColor: on ? scheme.primary.withValues(alpha: .18) : null,
-            foregroundColor: on ? scheme.primary : scheme.onSurface,
-          ),
-          icon: Icon(symbol, size: 20),
-          onPressed: () => onChanged(!on),
+    return Semantics(
+      selected: on,
+      child: IconButton(
+        tooltip: label,
+        isSelected: on,
+        style: IconButton.styleFrom(
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          minimumSize: const Size.square(44),
+          fixedSize: const Size.square(44),
+          backgroundColor: on ? scheme.primary.withValues(alpha: .18) : null,
+          foregroundColor: on ? scheme.primary : scheme.onSurface,
         ),
+        icon: Badge(
+          isLabelVisible: on,
+          backgroundColor: scheme.primary,
+          child: Icon(symbol, size: 20),
+        ),
+        onPressed: () => onChanged(!on),
       ),
     );
   }

@@ -1,5 +1,4 @@
-/// iOS-only recording controls: Inizia in a route's panel (along the route), Registra on the Map
-/// (a free recording, anywhere), and the running recording's card with its stop button.
+/// Preparation, in-progress controls and dashboard for the iOS recorder.
 library;
 
 import 'dart:async';
@@ -10,6 +9,7 @@ import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../app/aret_mark.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
@@ -70,32 +70,51 @@ void listenToRecordingErrors(BuildContext context, WidgetRef ref) {
 /// closed the question without answering.
 Future<bool> _askSyncOnce(BuildContext context, WidgetRef ref) async {
   if (ref.read(syncTracksProvider) != null) return true;
-  final sync = await showDialog<bool>(
+  final sync = await showModalBottomSheet<bool>(
     context: context,
-    builder: (context) => AlertDialog(
-      scrollable: true,
-      title: Text(
-        context.words('Save hikes to your account?', 'Salvare le escursioni sul tuo account?'),
-      ),
-      content: Text(
-        context.words(
-          'They sync automatically when there is signal.',
-          'Si sincronizzano automaticamente quando c’è segnale.',
+    useRootNavigator: true,
+    useSafeArea: true,
+    isScrollControlled: true,
+    showDragHandle: true,
+    builder: (context) => SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Icon(Icons.cloud_upload_outlined, size: 46),
+            const SizedBox(height: 14),
+            Text(
+              context.words('Save your hikes', 'Salva le tue uscite'),
+              textAlign: TextAlign.center,
+              style: Minimal.heading,
+            ),
+            const SizedBox(height: 10),
+            Text(
+              context.words(
+                'Save hikes on ARET to find them on your other devices.',
+                'Puoi salvare le escursioni su ARET e ritrovarle sugli altri dispositivi.',
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 22),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(context.words('Sync with ARET', 'Sincronizza con ARET')),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.words('Only on this device', 'Solo sul dispositivo')),
+            ),
+          ],
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: Text(context.words('No', 'No')),
-        ),
-        TextButton(
-          onPressed: () => Navigator.pop(context, true),
-          child: Text(context.words('Yes', 'Sì')),
-        ),
-      ],
     ),
   );
-  if (sync == null) return false;
+  if (sync == null || !context.mounted) return false;
   await ref.read(syncTracksProvider.notifier).set(sync);
   return true;
 }
@@ -263,6 +282,7 @@ class StartRecordingButton extends ConsumerStatefulWidget {
     required this.lines,
     required this.route,
     this.loop = false,
+    this.confirm = false,
     this.plannedM,
     this.minutes,
   });
@@ -275,6 +295,9 @@ class StartRecordingButton extends ConsumerStatefulWidget {
 
   /// Whether the hike ends where it started (a loop or an out-and-back): else at the last point.
   final bool loop;
+
+  /// Explicit start label in the preparation sheet.
+  final bool confirm;
   final num? plannedM;
   final int? minutes;
 
@@ -286,6 +309,7 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
   bool _busy = false;
 
   Future<void> _begin(LocalRecording? resume) async {
+    if (_busy || ref.read(recordingProvider).recording) return;
     setState(() => _busy = true);
     if (await _askSyncOnce(context, ref) && mounted) {
       final lines = widget.lines.where((line) => line.isNotEmpty);
@@ -319,7 +343,8 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
       );
     }
     final resume = ref.watch(resumableRecordingProvider(widget.route));
-    final here = ref.watch(userPositionProvider);
+    ref.watch(userPositionProvider);
+    final here = ref.read(userPositionProvider.notifier).recent;
     final away = here == null ? null : metresToRoute(here, widget.lines);
     final atRoute = away != null && away <= startReachM;
     return Column(
@@ -333,7 +358,9 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
             children: [
               Text(
                 resume == null
-                    ? context.words('Start', 'Inizia')
+                    ? widget.confirm
+                          ? context.words('Start recording', 'Avvia registrazione')
+                          : context.words('Start', 'Inizia')
                     : context.words('Resume', 'Riprendi'),
               ),
               if (!atRoute)
@@ -414,9 +441,32 @@ String stopwatch(Duration elapsed) {
   return h > 0 ? '$h:${two(m)}:${two(s)}' : '${elapsed.inMinutes}:${two(s)}';
 }
 
-/// Start on the bare map, then display live metrics and controls inline.
+/// Preparation lives in the map branch, independently of native session state.
+enum RecordFlow { closed, prepare, catalogue, free, browse }
+
+/// Controls the map's inline recording sheet.
+final recordFlowProvider = NotifierProvider<RecordFlowController, RecordFlow>(
+  RecordFlowController.new,
+);
+
+/// Browsing reuses map search, nearby routes and the tour catalogue.
+class RecordFlowController extends Notifier<RecordFlow> {
+  @override
+  RecordFlow build() => RecordFlow.closed;
+  void open() => state = RecordFlow.prepare;
+  void browse() => state = RecordFlow.browse;
+  void choose() => state = RecordFlow.catalogue;
+  void free() => state = RecordFlow.free;
+  void close() => state = RecordFlow.closed;
+}
+
+/// A selected catalogue entry and its existing start control.
+typedef RecordingChoice = ({String title, num length, num? ascent, int? minutes, Widget start});
+
+/// Prepare a hike, or display the existing session inline.
 class RecordButton extends ConsumerStatefulWidget {
-  const RecordButton({super.key});
+  const RecordButton({super.key, this.choice});
+  final RecordingChoice? choice;
 
   @override
   ConsumerState<RecordButton> createState() => _RecordButtonState();
@@ -425,25 +475,29 @@ class RecordButton extends ConsumerStatefulWidget {
 class _RecordButtonState extends ConsumerState<RecordButton> {
   bool _busy = false;
   late final Timer _clock;
+  late final AppLifecycleListener _lifecycle;
   List<RecordedFix>? _lastFixes;
   late HikeStats _stats;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onResume: () => ref.invalidate(locationAccessProvider));
     // Refresh elapsed time independently of the five-metre fix interval.
     _clock = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (ref.read(recordingProvider).recording) setState(() {});
+      setState(() {});
     });
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _clock.cancel();
     super.dispose();
   }
 
   Future<void> _begin() async {
+    if (_busy || ref.read(recordingProvider).recording) return;
     setState(() => _busy = true);
     if (await _askSyncOnce(context, ref) && mounted) {
       final title = freeRecordingTitle(DateTime.now(), italian: context.italian);
@@ -483,19 +537,125 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
           ],
         );
       }
-      return FilledButton.icon(
-        style: FilledButton.styleFrom(
-          shape: const StadiumBorder(),
-          minimumSize: const Size(132, 52),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          elevation: 0,
-          shadowColor: Colors.transparent,
-          surfaceTintColor: Colors.transparent,
-          textStyle: Minimal.label.copyWith(fontFamily: 'Inter', fontSize: 16),
-        ),
-        onPressed: _busy ? null : _begin,
-        icon: const Icon(Icons.fiber_manual_record, size: 18),
-        label: Text(context.words('Record', 'Registra')),
+      final flow = ref.read(recordFlowProvider.notifier);
+      final choice = widget.choice;
+      ref.watch(userPositionProvider);
+      final access = ref.watch(locationAccessProvider).value;
+      final ready = access == 'allowed' && ref.read(userPositionProvider.notifier).recent != null;
+      final unavailable = access == 'permission' || access == 'accuracy' || access == 'unavailable';
+      final gps = ready
+          ? context.words('GPS ready', 'GPS pronto')
+          : unavailable
+          ? context.words('GPS unavailable', 'GPS non disponibile')
+          : context.words('Acquiring GPS', 'GPS in acquisizione');
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.words('Record a hike', 'Registra un’escursione'),
+                  style: Minimal.heading.copyWith(fontSize: 21),
+                ),
+              ),
+              IconButton(
+                tooltip: context.words('Close', 'Chiudi'),
+                onPressed: flow.close,
+                icon: const Icon(Icons.close),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Icon(
+                ready
+                    ? Icons.check_circle
+                    : unavailable
+                    ? Icons.gps_off
+                    : Icons.gps_not_fixed,
+                size: 19,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(child: Text(gps)),
+            ],
+          ),
+          if (unavailable) Text(_errorMessage(context, access), style: Minimal.note(context)),
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              border: Border.all(color: scheme.primary),
+              borderRadius: BorderRadius.circular(14),
+              color: scheme.primary.withValues(alpha: .07),
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Row(
+              children: [
+                if (choice == null) const Icon(Icons.route_outlined) else const AretMark(size: 30),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        choice?.title ?? context.words('Free recording', 'Registrazione libera'),
+                        style: Minimal.label,
+                      ),
+                      Text(
+                        choice == null
+                            ? context.words(
+                                'Record without a route',
+                                'Registra il tuo percorso senza itinerario',
+                              )
+                            : [
+                                km(choice.length, italian: context.italian),
+                                if (choice.ascent case final a?) '+${metresText(a)}',
+                                if (choice.minutes case final m?) hoursMinutes(m),
+                              ].join(' · '),
+                        style: Minimal.note(context),
+                      ),
+                    ],
+                  ),
+                ),
+                if (choice == null)
+                  Icon(Icons.radio_button_checked, color: scheme.primary)
+                else
+                  TextButton(
+                    onPressed: flow.choose,
+                    child: Text(context.words('Change', 'Modifica')),
+                  ),
+              ],
+            ),
+          ),
+          if (choice == null)
+            ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+              leading: const Icon(Icons.signpost_outlined),
+              title: Text(
+                context.words('Follow a route', 'Segui un itinerario'),
+                style: Minimal.label,
+              ),
+              subtitle: Text(
+                context.words('Choose from the catalogue', 'Scegli un itinerario dal catalogo'),
+                style: Minimal.note(context),
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: flow.choose,
+            )
+          else
+            TextButton(
+              onPressed: flow.free,
+              child: Text(context.words('Free recording', 'Registrazione libera')),
+            ),
+          choice?.start ??
+              FilledButton(
+                style: Minimal.action(context, solid: true),
+                onPressed: _busy || unavailable ? null : _begin,
+                child: Text(context.words('Start recording', 'Avvia registrazione')),
+              ),
+        ],
       );
     }
     final fixes = switch (status.id) {
@@ -542,7 +702,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
                 constraints: const BoxConstraints(minHeight: 48),
                 child: Row(
                   children: [
-                    Icon(Icons.circle, size: 12, color: scheme.error),
+                    Icon(Icons.circle, size: 12, color: scheme.primary),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
@@ -560,15 +720,33 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
             MetricStrip(
               center: true,
               compact: true,
+              icons: const [
+                Icons.timer_outlined,
+                Icons.route_outlined,
+                Icons.north_east,
+                Icons.terrain_outlined,
+              ],
               items: [
-                (stopwatch(elapsed), context.words('Time', 'Tempo')),
+                (
+                  elapsed.inHours == 0
+                      ? '00:${stopwatch(elapsed).padLeft(5, '0')}'
+                      : stopwatch(elapsed),
+                  context.words('Time', 'Tempo'),
+                ),
                 (
                   waiting ? '—' : km(stats.distanceM, italian: context.italian),
                   context.words('Distance', 'Distanza'),
                 ),
                 (
-                  stats.highestM == null ? '—' : metresText(stats.ascentM),
+                  stats.highestM == null ? '—' : '+${metresText(stats.ascentM)}',
                   context.words('Ascent', 'Salita'),
+                ),
+                (
+                  switch (fixes.lastOrNull?.elevation) {
+                    final elevation? => metresText(elevation),
+                    null => '—',
+                  },
+                  context.words('Altitude', 'Quota'),
                 ),
               ],
             ),
@@ -773,6 +951,7 @@ class _ResumeRecordingButtonState extends ConsumerState<ResumeRecordingButton> {
   bool _busy = false;
 
   Future<void> _resume() async {
+    if (_busy || ref.read(recordingProvider).recording) return;
     setState(() => _busy = true);
     if (await _askSyncOnce(context, ref) && mounted) {
       await _start(context, ref, (recorder) => recorder.start(resume: widget.id));

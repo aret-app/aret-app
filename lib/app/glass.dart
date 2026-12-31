@@ -10,8 +10,8 @@ import 'package:material_ui/material_ui.dart';
 
 import 'theme.dart';
 
-/// Whether to draw glass opaque: iOS's Reduce Transparency setting (always on elsewhere).
-final _opaque = StreamProvider<bool>((ref) {
+/// Whether to draw glass opaque: iOS's Reduce Transparency setting.
+final opaqueGlassProvider = StreamProvider<bool>((ref) {
   if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS) return Stream.value(false);
   return const EventChannel('aret/reduceTransparency').receiveBroadcastStream().cast<bool>();
 });
@@ -29,7 +29,8 @@ class Glass extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final opaque = (ref.watch(_opaque).value ?? true) || MediaQuery.highContrastOf(context);
+    final opaque =
+        (ref.watch(opaqueGlassProvider).value ?? true) || MediaQuery.highContrastOf(context);
     final corners = BorderRadius.circular(radius);
     final body = Container(
       decoration: BoxDecoration(
@@ -55,7 +56,7 @@ class Glass extends ConsumerWidget {
 }
 
 /// The line icons [LineIcon] draws.
-enum Glyph { map, plan, activity, profile, search }
+enum Glyph { map, plan, record, activity, profile, search }
 
 /// A thin-stroked [Glyph], in [color] or the theme's text colour.
 class LineIcon extends StatelessWidget {
@@ -114,6 +115,9 @@ class _Stroke extends CustomPainter {
           ..lineTo(11, 12)
           ..arcToPoint(const Offset(11, 6), radius: const Radius.circular(3))
           ..lineTo(17, 6);
+      case Glyph.record:
+        canvas.drawCircle(const Offset(12, 12), 9, pen);
+        canvas.drawCircle(const Offset(12, 12), 3, Paint()..color = color);
       case Glyph.activity:
         path
           ..moveTo(2.5, 12)

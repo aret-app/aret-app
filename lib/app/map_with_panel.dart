@@ -25,6 +25,7 @@ class MapWithPanel extends StatefulWidget {
     required this.map,
     this.panel,
     this.action,
+    this.recordingSheet = false,
     this.overlay,
     this.bottom,
     this.credit,
@@ -51,6 +52,9 @@ class MapWithPanel extends StatefulWidget {
   /// The details; scrolls by itself.
   final Widget? panel;
   final Widget? action;
+
+  /// A rounded inline sheet with room for the four session metrics.
+  final bool recordingSheet;
 
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
@@ -170,8 +174,13 @@ class _MapWithPanelState extends State<MapWithPanel> {
             if (action != null)
               ConstrainedBox(
                 key: const ValueKey('route-action'),
-                constraints: BoxConstraints(maxHeight: bar + (bounds.maxHeight - bar) * .4),
+                constraints: BoxConstraints(
+                  maxHeight: bar + (bounds.maxHeight - bar) * (widget.recordingSheet ? .5 : .4),
+                ),
                 child: Material(
+                  borderRadius: widget.recordingSheet
+                      ? const BorderRadius.vertical(top: Radius.circular(26))
+                      : null,
                   color: theme.colorScheme.surface,
                   child: Padding(
                     padding: EdgeInsets.only(bottom: bar),
@@ -179,7 +188,20 @@ class _MapWithPanelState extends State<MapWithPanel> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          const Divider(height: 1),
+                          if (widget.recordingSheet)
+                            Center(
+                              child: Container(
+                                margin: const EdgeInsets.only(top: 8),
+                                width: 42,
+                                height: 5,
+                                decoration: BoxDecoration(
+                                  color: theme.colorScheme.outline,
+                                  borderRadius: BorderRadius.circular(5),
+                                ),
+                              ),
+                            )
+                          else
+                            const Divider(height: 1),
                           Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 10), child: action),
                         ],
                       ),

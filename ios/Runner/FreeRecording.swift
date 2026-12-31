@@ -67,6 +67,14 @@ final class FreeRecording: NSObject, CLLocationManagerDelegate {
         return
       }
       switch call.method {
+      case "locationAccess":
+        // Inspect only. requestStart owns the permission prompt.
+        switch self.locations.authorizationStatus {
+        case .notDetermined: reply("pending")
+        case .authorizedAlways, .authorizedWhenInUse:
+          reply(self.locations.accuracyAuthorization == .fullAccuracy ? "allowed" : "accuracy")
+        default: reply("permission")
+        }
       case "status":
         reply(self.status)
       case "start":

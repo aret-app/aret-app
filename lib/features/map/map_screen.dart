@@ -12,6 +12,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/aret_mark.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
@@ -195,7 +196,17 @@ class _MapScreenState extends ConsumerState<MapScreen> {
 
   @override
   Widget build(BuildContext context) {
-    ref.listen(exploreProvider, (_, next) => _draw(next));
+    final flow = ref.watch(recordFlowProvider);
+    final controller = ref.read(recordFlowProvider.notifier);
+    ref.listen(recordingProvider.select((s) => s.recording), (_, _) {
+      controller.close();
+    });
+    ref.listen(exploreProvider, (_, next) {
+      _draw(next);
+      if (flow == RecordFlow.catalogue && (next.route != null || next.tour?.value != null)) {
+        controller.open();
+      }
+    });
     final state = ref.watch(exploreProvider);
     listenToRecordingErrors(context, ref);
     final explore = ref.read(exploreProvider.notifier);
@@ -204,10 +215,46 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ref.watch(pausedHikeProvider) != null;
     final detail = state.tour;
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
-    // A pre-built route's line comes with its detail
-    if (state.route case final route?) ref.watch(routeDetailProvider(route.osmId));
+    final session = live && flow != RecordFlow.browse;
+    final preparing = !live && (flow == RecordFlow.prepare || flow == RecordFlow.free);
+    final recordingHeader = session || preparing;
+    final selected = flow == RecordFlow.prepare;
+    final tour = detail?.value?.tour;
+    final route = state.route;
+    // A pre-built route's line comes with its detail.
+    final geometry = route == null ? null : ref.watch(routeDetailProvider(route.osmId));
     final path = _path(state);
-    final panel = _editing
+    final RecordingChoice? choice = !selected
+        ? null
+        : tour != null
+        ? (
+            title: tour.title,
+            length: tour.lengthM,
+            ascent: tour.ascentM,
+            minutes: tour.durationMin,
+            start: StartRecordingButton(
+              confirm: true,
+              plannedM: tour.lengthM,
+              minutes: tour.durationMin,
+              lines: RouteView.fromTour(tour).lines,
+              route: (kind: 'tour', ref: tour.id),
+              loop: true,
+            ),
+          )
+        : route == null
+        ? null
+        : (
+            title: route.displayTitle(italian: context.italian),
+            length: route.lengthM,
+            ascent: route.ascentM,
+            minutes: route.durationMin,
+            start: switch (geometry) {
+              AsyncData(:final value) => _routeStart(route, value, confirm: true),
+              AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
+              _ => const LinearProgressIndicator(),
+            },
+          );
+    final panel = _editing || preparing || session
         ? null
         : switch (state) {
             ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
@@ -221,11 +268,20 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             _ => _PlacePanel(place: state.place!),
           };
     return PopScope(
-      canPop: !radar && state.place == null && state.route == null && !_editing,
+      canPop:
+          flow == RecordFlow.closed &&
+          !radar &&
+          state.place == null &&
+          state.route == null &&
+          !_editing,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         if (radar) {
           ref.read(mapLayersProvider.notifier).setRadar(false);
+          return;
+        }
+        if (flow != RecordFlow.closed) {
+          controller.close();
           return;
         }
         if (_editing) {
@@ -252,9 +308,34 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 },
               )
             : null,
-        action: live
-            ? const RecordButton()
-            : !_editing &&
+        recordingSheet: preparing || session,
+        action: session || preparing
+            ? RecordButton(choice: choice)
+            : flow == RecordFlow.catalogue
+            ? Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      context.words(
+                        'Search for a destination or select a route on the map',
+                        'Cerca una meta o seleziona un percorso sulla mappa',
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: controller.open,
+                    child: Text(context.words('Back', 'Indietro')),
+                  ),
+                  if (route != null || tour != null)
+                    IconButton(
+                      tooltip: context.words('Use route', 'Usa itinerario'),
+                      onPressed: controller.open,
+                      icon: const Icon(Icons.check),
+                    ),
+                ],
+              )
+            : !live &&
+                  !_editing &&
                   detail is AsyncData<TourDetailAnswer> &&
                   ref.watch(freeRecordingSupportedProvider)
             ? StartRecordingButton(
@@ -306,16 +387,6 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ),
         profile: state.tour?.value != null,
         compact: state.place != null && state.tours == null && detail == null,
-        // Registra only over the bare map: a panel has its own Inizia
-        bottom: !live && !_editing && panel == null
-            ? const Align(
-                alignment: Alignment.bottomCenter,
-                child: Padding(
-                  padding: EdgeInsets.only(bottom: mapControlsBottom),
-                  child: RecordButton(),
-                ),
-              )
-            : null,
         // The search bar centred at the top; under it, on the map's right edge, the layers
         overlay: SafeArea(
           child: LayoutBuilder(
@@ -333,11 +404,14 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               // room either, beside the back button or under the top (product owner, 2026-12-24)
               final extent = LayerToggles(onFit: fit).extent;
               bool besideBack(double width) =>
-                  detail != null && bounds.maxWidth - 22 >= _topSize.width + 8 + width;
+                  (detail != null || recordingHeader) &&
+                  bounds.maxWidth - 22 >= _topSize.width + 8 + width;
               // Under its top margin, and under the top unless beside the back button
               bool fits(double height, {required bool beside}) =>
                   bounds.maxHeight >= 10 + (beside ? 0 : _topSize.height + 10) + height;
-              final layout = panel == null || fits(extent + 8, beside: besideBack(44))
+              final layout =
+                  (panel == null && !preparing && !session) ||
+                      fits(extent + 8, beside: besideBack(44))
                   ? TogglesLayout.column
                   : besideBack(extent) ||
                         (bounds.maxWidth - 22 >= extent && fits(44, beside: false))
@@ -346,7 +420,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               // The menu button stays beside the back button, which shortens its label if it must
               // (a small phone, large text): under it there is no room either
               final beside = layout == TogglesLayout.collapsed
-                  ? detail != null
+                  ? detail != null || recordingHeader
                   : besideBack(layout == TogglesLayout.row ? extent : 44);
               final toggles = LayerToggles(onFit: fit, layout: layout);
               return SingleChildScrollView(
@@ -355,7 +429,34 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
-                    if (detail != null)
+                    if (recordingHeader)
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Flexible(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Glass(
+                                key: _top,
+                                child: const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      AretMark(size: 30),
+                                      SizedBox(width: 5),
+                                      Text('ARET', style: Minimal.label),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (beside) toggles,
+                        ],
+                      )
+                    else if (detail != null)
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -860,15 +961,7 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
           switch (ref.watch(routeDetailProvider(route.osmId))) {
             AsyncData(:final value) => Padding(
               padding: const EdgeInsets.only(top: 12),
-              child: StartRecordingButton(
-                plannedM: route.lengthM,
-                minutes: route.durationMin,
-                lines: [
-                  for (final line in value.route.geometry.coordinates)
-                    [for (final c in line) LatLng(c[1].toDouble(), c[0].toDouble())],
-                ],
-                route: (kind: 'route', ref: '${route.osmId}'),
-              ),
+              child: _routeStart(route, value),
             ),
             _ => const SizedBox.shrink(),
           },
@@ -898,3 +991,18 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
     );
   }
 }
+
+StartRecordingButton _routeStart(
+  PrebuiltRoute route,
+  RouteDetailAnswer value, {
+  bool confirm = false,
+}) => StartRecordingButton(
+  confirm: confirm,
+  plannedM: route.lengthM,
+  minutes: route.durationMin,
+  lines: [
+    for (final line in value.route.geometry.coordinates)
+      [for (final c in line) LatLng(c[1].toDouble(), c[0].toDouble())],
+  ],
+  route: (kind: 'route', ref: '${route.osmId}'),
+);

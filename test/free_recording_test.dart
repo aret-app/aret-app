@@ -97,6 +97,8 @@ class _FakeRecorder {
   Future<Object?> handle(MethodCall call) async {
     calls.add(call);
     switch (call.method) {
+      case 'locationAccess':
+        return 'allowed';
       case 'status':
         return status;
       case 'start':
@@ -471,11 +473,29 @@ void main() {
     await tapText(tester, 'Recording in progress');
     await finish(tester, 'Save and finish');
     recorder.id = 'free';
-    await tapText(tester, 'Record');
+    await tapText(tester, 'Start recording');
     expect(recorder.named('start').last.arguments, isNot(contains('route')));
     await tapText(tester, 'Recording in progress');
     expect(find.text('GPS · RECORDING'), findsOneWidget);
     expect(recorder.named('start'), hasLength(3));
+  });
+
+  testWidgets('dismissing sync leaves both consent and native recording untouched', (tester) async {
+    final recorder = mockRecorder();
+    await tester.pumpWidget(await app(const RecordButton(), saved: {}));
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.byType(RecordButton)));
+    scope
+        .read(userPositionProvider.notifier)
+        .update(_near, observed: DateTime.now().subtract(const Duration(minutes: 3)));
+    await tester.pumpAndSettle();
+    expect(find.text('Acquiring GPS'), findsOneWidget);
+    await tester.tap(find.text('Start recording'));
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(scope.read(syncTracksProvider), isNull);
+    expect(recorder.named('start'), isEmpty);
   });
 
   testWidgets('the first Start asks once whether to save hikes to the account', (tester) async {
@@ -486,9 +506,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
-    expect(find.text('Save hikes to your account?'), findsOneWidget);
+    expect(find.text('Save your hikes'), findsOneWidget);
     expect(recorder.named('start'), isEmpty);
-    await tester.tap(find.text('Yes'));
+    await tester.tap(find.text('Sync with ARET'));
     await tester.pumpAndSettle();
     expect(recorder.named('start'), hasLength(1));
     final container = ProviderScope.containerOf(tester.element(find.byType(StartRecordingButton)));
@@ -505,7 +525,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start'));
     await tester.pumpAndSettle();
-    expect(find.text('Save hikes to your account?'), findsNothing);
+    expect(find.text('Save your hikes'), findsNothing);
     expect(recorder.named('start'), hasLength(2));
   });
 
@@ -542,7 +562,8 @@ void main() {
     await tester.pumpWidget(await app(const SizedBox(height: 800, child: MapScreen())));
     await tester.pump();
     await tester.pump();
-    expect(find.text('Search for a destination'), findsOneWidget);
+    expect(find.text('ARET'), findsOneWidget);
+    expect(find.text('Altitude'), findsOneWidget);
     expect(find.textContaining('Stop'), findsNothing);
     // A route's recording shows in the Map's pill too: one recording at a time
     expect(find.text('Record'), findsNothing);
@@ -567,11 +588,20 @@ void main() {
     // The test window's height: the bottom controls on screen
     await tester.pumpWidget(await app(const SizedBox(height: 600, child: MapScreen()), saved: {}));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Record'));
+    final scope = ProviderScope.containerOf(tester.element(find.byType(MapScreen)));
+    scope.read(recordFlowProvider.notifier).open();
+    await tester.pumpAndSettle();
+    expect(find.text('Acquiring GPS'), findsOneWidget);
+    scope.read(userPositionProvider.notifier).update(_near);
+    await tester.pumpAndSettle();
+    expect(find.text('GPS ready'), findsOneWidget);
+    expect(recorder.named('start'), isEmpty);
+    await tester.ensureVisible(find.text('Start recording'));
+    await tester.tap(find.text('Start recording'));
     await tester.pumpAndSettle();
     // The same consent question as Start, once
-    expect(find.text('Save hikes to your account?'), findsOneWidget);
-    await tester.tap(find.text('No'));
+    expect(find.text('Save your hikes'), findsOneWidget);
+    await tester.tap(find.text('Only on this device'));
     await tester.pumpAndSettle();
     final title = freeRecordingTitle(DateTime.now(), italian: false);
     expect(title, startsWith('Hike on '));
@@ -617,14 +647,14 @@ void main() {
     await tester.tap(find.text('Back to map'));
     await tester.pumpAndSettle();
     expect(find.byType(CurrentRecording), findsNothing, reason: 'the card closes');
-    expect(find.text('Record'), findsOneWidget);
+    expect(find.text('Start recording'), findsNothing);
   });
 
-  testWidgets('Record hides while a panel is open: the panel has its own Start', (tester) async {
+  testWidgets('Cancelling preparation preserves the map selection', (tester) async {
     mockRecorder();
     await tester.pumpWidget(await app(const SizedBox(height: 800, child: MapScreen())));
     await tester.pumpAndSettle();
-    expect(find.text('Record'), findsOneWidget);
+    expect(find.text('Start recording'), findsNothing);
     ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
         .read(exploreProvider.notifier)
         .select(
@@ -637,6 +667,12 @@ void main() {
             score: 1,
           ),
         );
+    await tester.pumpAndSettle();
+    final flow = ProviderScope.containerOf(tester.element(find.byType(MapScreen)))
+        .read(recordFlowProvider.notifier);
+    flow.open();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Close'));
     await tester.pumpAndSettle();
     expect(find.text('Pania della Croce'), findsOneWidget);
     expect(find.text('Record'), findsNothing);

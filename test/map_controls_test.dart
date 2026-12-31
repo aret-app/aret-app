@@ -155,8 +155,8 @@ void main() {
           (390, 2.0): [row, column, row, column],
           (360, 1.0): [row, column, row, column],
           (360, 2.0): [collapsed, row, row, row],
-          (320, 1.0): [collapsed, row, row, row],
-          (320, 2.0): [collapsed, collapsed, row, row],
+          (320, 1.0): [collapsed, column, row, column],
+          (320, 2.0): [collapsed, row, row, row],
         }[(screen.width.round(), scale)]!;
 
         final sheetFinder = find.descendant(
@@ -232,12 +232,12 @@ void main() {
         /// In a column or collapsed, the first button starts at [top]: the corner's margin, or
         /// under the search.
         void startsAt(String reason, double top) {
-          // The round glass, whose 1 px border is outside the 44 pt button
+          // The shared glass starts at the first toggle in a column.
           Rect glass(String b) =>
               tester.getRect(find.ancestor(of: find.byTooltip(b), matching: find.byType(Glass)));
           final collapsed = find.byTooltip(_menu).evaluate().isNotEmpty;
           final first = glass(collapsed ? _menu : _layers[0]);
-          if (!collapsed && (first.right - glass(_layers[1]).right).abs() > 1) return; // a row
+          if (!collapsed && first.width > first.height) return; // a row
           expect(first.top, closeTo(top, .5), reason: reason);
           expect(first.right, closeTo(screen.width - 11, .5), reason: reason);
         }
@@ -309,10 +309,10 @@ void main() {
         expect(find.byTooltip(_fit), findsNothing);
         startsAt('bare map', underSearch());
         check('bare map', top: search);
-        // The bare map runs under the floating bar; Registra stays above it
+        // The bare map runs under the floating bar; Registra belongs to the bar
         expect(tester.getRect(find.byType(AretMap)).bottom, screen.height);
-        expect(find.byType(RecordButton).hitTestable(), findsOneWidget);
-        expect(tester.getRect(find.byType(RecordButton)).bottom, lessThanOrEqualTo(barTop()));
+        expect(find.byType(RecordButton), findsNothing);
+        expect(tester.getRect(find.text('Registra')).top, greaterThanOrEqualTo(barTop()));
         expect(compactCredits(), isFalse, reason: 'the full line over the bare map');
         final tours = fixture('tours_answer');
         explore.select(
