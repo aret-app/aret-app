@@ -63,7 +63,10 @@ class _SignedIn extends ConsumerWidget {
             child: Text(context.words('Cancel', 'Annulla')),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Theme.of(context).colorScheme.error),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
             onPressed: () => Navigator.of(context).pop(true),
             child: Text(context.words('Delete', 'Elimina')),
           ),
@@ -146,6 +149,10 @@ class _SignedIn extends ConsumerWidget {
               child: Text(context.words('Change password', 'Cambia password')),
             ),
             FilledButton.tonal(
+              style: FilledButton.styleFrom(
+                backgroundColor: theme.colorScheme.secondaryContainer,
+                foregroundColor: theme.colorScheme.onSecondaryContainer,
+              ),
               onPressed: () => ref.read(accountProvider.notifier).logout(),
               child: Text(context.words('Log out', 'Esci')),
             ),

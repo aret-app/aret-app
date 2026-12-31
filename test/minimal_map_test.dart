@@ -78,6 +78,59 @@ void main() {
     }
   });
 
+  for (final palette in Palette.values) {
+    for (final dark in [false, true]) {
+      testWidgets('Shared control colours and contrast on $palette dark=$dark', (tester) async {
+        final theme = dark ? darkTheme(palette) : lightTheme(palette);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: SizedBox()),
+          ),
+        );
+        final context = tester.element(find.byType(Scaffold));
+        final colors = theme.colorScheme;
+        final selected = theme.segmentedButtonTheme.style!;
+        const on = {WidgetState.selected};
+        const disabled = {WidgetState.disabled};
+        void readable(Color ink, Color background) {
+          final a = ink.computeLuminance() + .05;
+          final b = background.computeLuminance() + .05;
+          expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5), reason: '$ink on $background');
+        }
+
+        expect(selected.backgroundColor!.resolve(on), colors.primaryContainer);
+        expect(selected.foregroundColor!.resolve(on), colors.primary);
+        expect(theme.chipTheme.selectedColor, colors.primaryContainer);
+        expect(theme.popupMenuTheme.color, colors.surface);
+        readable(colors.primary, colors.primaryContainer);
+        if (palette == Palette.obsidian) {
+          expect(colors.primaryFixed, const Color(0xffff891e));
+          expect(colors.primaryContainer.r, closeTo(colors.primaryContainer.b, .025));
+        } else {
+          expect(colors.primaryFixed, colorsFor(palette, dark).action);
+        }
+        for (final style in [
+          theme.filledButtonTheme.style!,
+          Minimal.action(context, solid: true),
+          activityAction(context),
+        ]) {
+          final fill = style.backgroundColor!.resolve({})!;
+          final ink = style.foregroundColor!.resolve({})!;
+          expect(fill, colors.primaryFixed);
+          expect(ink, colors.onPrimaryFixed);
+          readable(ink, fill);
+          final off = style.backgroundColor!.resolve(disabled)!;
+          final label = style.foregroundColor!.resolve(disabled)!;
+          expect(off, colors.surfaceContainerHigh);
+          expect(off, isNot(colors.primaryContainer));
+          expect(label, isNot(colors.primary));
+          readable(label, off);
+        }
+      });
+    }
+  }
+
   test('base paint patches touch only existing colour properties', () async {
     final style =
         jsonDecode(await rootBundle.loadString('assets/map/style.json')) as Map<String, dynamic>;

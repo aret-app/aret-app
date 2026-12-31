@@ -452,8 +452,6 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
       children: [
         SegmentedButton<bool>(
           style: SegmentedButton.styleFrom(
-            selectedBackgroundColor: colors.primaryContainer,
-            selectedForegroundColor: colors.primary,
             minimumSize: const Size(44, 44),
             textStyle: Minimal.label,
           ),
