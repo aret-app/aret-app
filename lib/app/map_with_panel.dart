@@ -184,7 +184,9 @@ class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderSt
         else ...[
           if (overlay != null && inStack)
             Positioned.fill(
-              bottom: covered + (widget.credit == null ? 0 : credits + widget.creditGap),
+              bottom:
+                  covered +
+                  (widget.credit == null ? 0 : credits + (underSheet ? 0 : widget.creditGap)),
               // On phones it ends above the bar already: its own safe area only at the top
               child: MediaQuery.removePadding(
                 context: context,
@@ -293,7 +295,8 @@ class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderSt
               : panel != null && room(fullCredits) < highest
               ? compactCredits
               : fullCredits;
-          final top = aboveBar(max(folded, min(highest, room(credits))));
+          // Reserve the gap at maximum sheet height, not in the layer layout breakpoint.
+          final top = aboveBar(max(folded, min(highest, room(credits + widget.creditGap))));
           final start = min(aboveBar(initial), top);
           final bottom = bottomWith(credits);
           if (widget.compact && panel != null) {
