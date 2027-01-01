@@ -20,6 +20,7 @@ import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
+import 'package:aret/features/route/elevation_chart.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -536,6 +537,16 @@ void main() {
             'missing_ways': 0,
             'has_sub_routes': false,
             'osm_url': 'https://www.openstreetmap.org/relation/$id',
+            'ascent_m': 120,
+            'duration_min': 45,
+            if (id == 1)
+              'profiles': [
+                [
+                  [0, 300],
+                  [1000, 420],
+                  [2000, 380],
+                ],
+              ],
             'geometry': {
               'type': 'MultiLineString',
               'coordinates': [
@@ -579,34 +590,54 @@ void main() {
     await tester.ensureVisible(find.text('Segui un itinerario'));
     await tester.tap(find.text('Segui un itinerario'));
     await settle();
+    expect(find.text('Tocca un sentiero sulla mappa'), findsOneWidget);
+    final nativeMap = tester.element(find.byType(MapLibreMap));
     await tapTrail();
     expect(find.text('Sentiero 1'), findsOneWidget);
-    expect(find.text('Avvia registrazione'), findsNothing);
+    expect(find.text('Registrazione libera'), findsNothing);
     expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
     expect(find.text('Fonti').hitTestable(), findsOneWidget);
     expect(map().zoomGesturesEnabled, isTrue);
     expect(map().scrollGesturesEnabled, isTrue);
+    final change = find.text('Cambia');
+    final start = find.text('Avvia');
+    expect(tester.getCenter(change).dy, closeTo(tester.getCenter(start).dy, 1));
+    expect(tester.widget<StartRecordingButton>(find.byType(StartRecordingButton)).confirm, isTrue);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Avvia')).onPressed,
+      isNull,
+    );
+    expect(find.text('La registrazione GPS non è disponibile.'), findsOneWidget);
     map().onCameraMoveStarted!(CameraMoveReason.gesture);
-    await tapTrail();
-    expect(find.text('Apri in OpenStreetMap'), findsOneWidget);
-    expect(find.byType(StartRecordingButton), findsNothing);
-    await tester.tap(find.text('Torna a Registra'));
-    await settle();
-    await tester.tap(find.text('Sentiero 1'));
-    await settle();
-    expect(find.text('Avvia registrazione'), findsOneWidget);
-    final start = tester.widget<StartRecordingButton>(find.byType(StartRecordingButton));
-    expect(start.confirm, isTrue);
-    expect(find.text('In attesa della posizione'), findsOneWidget);
-    await tester.ensureVisible(find.text('Cambia itinerario'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cambia itinerario'));
+    for (final fromMap in [true, false]) {
+      if (fromMap) {
+        await tapTrail();
+      } else {
+        await tester.tap(find.byTooltip('Dettagli sentiero'));
+        await settle();
+      }
+      expect(find.text('Lunghezza'), findsOneWidget);
+      expect(find.text('Dislivello'), findsOneWidget);
+      expect(find.text('Tempo stimato'), findsOneWidget);
+      expect(tester.widget<ElevationChart>(find.byType(ElevationChart)).samples[1].ele, 420);
+      expect(find.byType(StartRecordingButton), findsNothing);
+      final back = find.text('Torna a Registra');
+      await tester.ensureVisible(back);
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await settle();
+      expect(tester.element(find.byType(MapLibreMap)), same(nativeMap));
+      expect(find.text('Sentiero 1'), findsOneWidget);
+    }
+    await tester.tap(change);
     await settle();
     layers.id = 2;
     await tapTrail();
     expect(find.text('Sentiero 2'), findsOneWidget);
     expect(find.text('Sentiero 1'), findsNothing);
-    expect(find.text('Avvia registrazione'), findsNothing);
+    await tapTrail();
+    expect(find.byType(ElevationChart), findsNothing);
+    expect(find.text('Torna a Registra'), findsOneWidget);
   });
 
   testWidgets('location waits for a fix and pans only on demand', (tester) async {

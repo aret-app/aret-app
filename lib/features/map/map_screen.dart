@@ -182,7 +182,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       FocusManager.instance.primaryFocus?.unfocus();
       return;
     }
-    if (layers == null || ref.read(exploreProvider).tours != null) return;
+    if (layers == null) return;
+    final state = ref.read(exploreProvider);
+    if (state.tours != null &&
+        !(ref.read(recordFlowProvider) == RecordFlow.catalogue && state.tour?.value != null)) {
+      return;
+    }
     final explore = ref.read(exploreProvider.notifier);
     final flow = ref.read(recordFlowProvider);
     if (flow == RecordFlow.details) {
@@ -266,10 +271,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
     final session = live && flow != RecordFlow.browse;
     final inspecting = flow == RecordFlow.details;
-    final selected = flow == RecordFlow.prepare || flow == RecordFlow.summary;
+    final selected = flow == RecordFlow.prepare || flow == RecordFlow.summary || inspecting;
     final preparing = !live && (selected || flow == RecordFlow.free);
     final recordingHeader = session || preparing;
-    final back = detail != null && !recordingHeader;
+    final back = detail != null && !recordingHeader && flow != RecordFlow.catalogue;
 
     final tour = detail?.value?.tour;
     final route = state.route;
@@ -280,6 +285,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ? null
         : tour != null
         ? (
+            profiles: inspecting ? [tour.profile.samples] : const [],
             title: tour.title,
             length: tour.lengthM,
             ascent: tour.ascentM,
@@ -297,22 +303,24 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         ? null
         : (
             title: route.displayTitle(italian: context.italian),
+            profiles: geometry?.value?.route.profiles ?? const [],
             length: route.lengthM,
-            ascent: route.ascentM,
-            minutes: route.durationMin,
+            ascent: route.ascentM ?? geometry?.value?.route.ascentM,
+            minutes: route.durationMin ?? geometry?.value?.route.durationMin,
             start: switch (geometry) {
               AsyncData(:final value) => _routeStart(route, value, confirm: true),
               AsyncError(:final error) => Text(describeApiError(error, italian: context.italian)),
               _ => const LinearProgressIndicator(),
             },
           );
-    final panel = _editing || preparing || session
+    final panel =
+        _editing ||
+            preparing ||
+            session ||
+            (flow == RecordFlow.catalogue && (route != null || tour != null))
         ? null
         : switch (state) {
-            ExploreState(:final route?) => _PrebuiltRoutePanel(
-              route: route,
-              onClose: inspecting ? controller.summarize : null,
-            ),
+            ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
             ExploreState(place: null) => null,
             ExploreState(tour: final tour?) => _TourPanel(
               tour: tour,
@@ -330,21 +338,33 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final toggleKey = plainMap ? _layerControls : null;
     final catalogue = Row(
       children: [
+        IconButton(
+          tooltip: context.words('Back', 'Indietro'),
+          icon: const Icon(Icons.arrow_back_ios_new, size: 18),
+          onPressed: controller.free,
+        ),
         Expanded(
-          child: Text(
-            context.words(
-              'Search for a destination or select a route on the map',
-              'Cerca una meta o seleziona un percorso sulla mappa',
-            ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                context.words('Choose a route', 'Scegli un itinerario'),
+                style: Minimal.heading,
+                textAlign: TextAlign.center,
+              ),
+              Text(
+                context.words('Tap a trail on the map', 'Tocca un sentiero sulla mappa'),
+                style: Minimal.note(context),
+                textAlign: TextAlign.center,
+              ),
+            ],
           ),
         ),
-        TextButton(onPressed: controller.open, child: Text(context.words('Back', 'Indietro'))),
-        if (route != null || tour != null)
-          IconButton(
-            tooltip: context.words('Use route', 'Usa itinerario'),
-            onPressed: controller.open,
-            icon: const Icon(Icons.check),
-          ),
+        IconButton(
+          tooltip: context.words('Cancel', 'Annulla'),
+          icon: const Icon(Icons.close, size: 18),
+          onPressed: controller.close,
+        ),
       ],
     );
     Widget preparation = choosing ? catalogue : RecordButton(choice: choice);
@@ -416,13 +436,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               )
             : null,
         recordingSheet: recordingHeader || choosing,
-        action: inspecting
-            ? TextButton.icon(
-                onPressed: controller.summarize,
-                icon: const Icon(Icons.arrow_back),
-                label: Text(context.words('Back to recording', 'Torna a Registra')),
-              )
-            : recordingHeader || choosing || _editing && flow == RecordFlow.catalogue
+        action: recordingHeader || choosing || _editing && flow == RecordFlow.catalogue
             ? null
             : flow == RecordFlow.catalogue
             ? catalogue
@@ -470,6 +484,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                   state.tour?.value != null &&
                   (mode == RecordFlow.summary || mode == RecordFlow.prepare)) {
                 controller.details();
+                return;
+              }
+              if (mode == RecordFlow.catalogue &&
+                  state.tour?.value != null &&
+                  !ref.read(mapLayersProvider).radar) {
+                controller.summarize();
                 return;
               }
               if (!ref.read(mapLayersProvider).radar &&
@@ -546,7 +566,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                   minimumSize: const Size(48, 48),
                                   foregroundColor: Theme.of(context).colorScheme.onSurface,
                                 ),
-                                onPressed: inspecting ? controller.summarize : explore.closeTour,
+                                onPressed: explore.closeTour,
                                 icon: const Icon(Icons.arrow_back, size: 18),
                                 label: Text(
                                   context.words('Hike', 'Escursione'),
@@ -954,8 +974,7 @@ class _TourPanel extends ConsumerWidget {
 
 /// A pre-built route's details: numbers and data only, as the route tiles carry them.
 class _PrebuiltRoutePanel extends ConsumerWidget {
-  const _PrebuiltRoutePanel({required this.route, this.onClose});
-  final VoidCallback? onClose;
+  const _PrebuiltRoutePanel({required this.route});
 
   final PrebuiltRoute route;
 
@@ -987,7 +1006,7 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             IconButton(
               tooltip: context.words('Close', 'Chiudi'),
               icon: const Icon(Icons.close),
-              onPressed: onClose ?? ref.read(exploreProvider.notifier).clear,
+              onPressed: ref.read(exploreProvider.notifier).clear,
             ),
           ],
         ),
@@ -1041,8 +1060,7 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
           ),
         ],
         // Recording starts anywhere along the route: its geometry comes with its detail
-        if (onClose == null &&
-            ref.watch(freeRecordingSupportedProvider) &&
+        if (ref.watch(freeRecordingSupportedProvider) &&
             !ref.watch(recordingProvider).recording &&
             ref.watch(pausedHikeProvider) == null)
           switch (ref.watch(routeDetailProvider(route.osmId))) {

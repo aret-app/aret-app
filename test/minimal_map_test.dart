@@ -895,9 +895,18 @@ void main() {
     expect(find.text('Tappe e dettagli'), findsOneWidget);
     await tester.tap(find.text('Registra'));
     await settle();
-    expect(find.text('Cambia itinerario'), findsOneWidget);
-    expect(find.text('Avvia registrazione'), findsOneWidget);
-    await tester.tap(find.text('Registrazione libera'));
+    expect(find.text('Cambia'), findsOneWidget);
+    expect(find.text('Avvia'), findsOneWidget);
+    expect(find.text('Registrazione libera'), findsNothing);
+    await tester.tap(find.byTooltip('Dettagli sentiero'));
+    await settle();
+    expect(find.byType(ElevationChart), findsOneWidget);
+    await tester.ensureVisible(find.text('Torna a Registra'));
+    await tester.tap(find.text('Torna a Registra'));
+    await settle();
+    await tester.tap(find.text('Cambia'));
+    await settle();
+    await tester.tap(find.byTooltip('Indietro'));
     await settle();
     expect(find.text('Segui un itinerario'), findsOneWidget);
     await tester.tap(find.text('Mappa'));
@@ -1001,8 +1010,8 @@ void main() {
     }
     await tester.tap(find.text('Segui un itinerario'));
     await tester.pumpAndSettle();
-    expect(find.text('Indietro'), findsOneWidget);
-    await tester.tap(find.text('Indietro'));
+    expect(find.text('Scegli un itinerario'), findsOneWidget);
+    await tester.tap(find.byTooltip('Indietro'));
     await tester.pumpAndSettle();
     expect(start, findsOneWidget);
   });

@@ -9,7 +9,6 @@ import 'package:go_router/go_router.dart';
 import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../../app/aret_mark.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
 import '../../app/save_file.dart';
@@ -17,6 +16,7 @@ import '../../app/settings_store.dart';
 import '../map/aret_map.dart';
 import '../map/map_sources.dart';
 import '../map/route_flow.dart';
+import '../route/elevation_chart.dart';
 import '../route/format.dart';
 import '../weather/time_format.dart';
 import 'breaks.dart';
@@ -327,39 +327,76 @@ class _StartRecordingButtonState extends ConsumerState<StartRecordingButton> {
     final atRoute = away != null && away <= startReachM;
     final access = widget.confirm ? ref.watch(locationAccessProvider).value : null;
     final blocked = access == 'permission' || access == 'accuracy' || access == 'unavailable';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        FilledButton(
-          style: widget.confirm ? activityAction(context) : Minimal.action(context, solid: true),
-          onPressed: atRoute && !blocked && !_busy ? () => _begin(resume) : null,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+    final reason = blocked
+        ? _errorMessage(context, access)
+        : atRoute
+        ? null
+        : away == null
+        ? context.words('Waiting for position', 'In attesa della posizione')
+        : context.words(
+            'Go to the route · ${km(away)}',
+            'Avvicinati al percorso · ${km(away, italian: true)}',
+          );
+    final button = FilledButton(
+      style: widget.confirm ? activityAction(context) : Minimal.action(context, solid: true),
+      onPressed: atRoute && !blocked && !_busy ? () => _begin(resume) : null,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            resume != null
+                ? context.words('Resume', 'Riprendi')
+                : widget.confirm
+                ? context.words('Start', 'Avvia')
+                : context.words('Start', 'Inizia'),
+          ),
+          if (!widget.confirm && reason != null)
+            Text(reason, textAlign: TextAlign.center, style: Minimal.note(context, 11)),
+        ],
+      ),
+    );
+    if (widget.confirm) return _ChoiceActions(start: button, reason: reason);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [button]);
+  }
+}
+
+/// The same change action remains reachable while geometry loads or is unavailable.
+class _ChoiceActions extends ConsumerWidget {
+  const _ChoiceActions({required this.start, this.reason});
+  final Widget start;
+  final String? reason;
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      ActivityActions(
+        first: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            minimumSize: const Size(44, 46),
+            foregroundColor: Theme.of(context).colorScheme.onSurface,
+            shape: const StadiumBorder(),
+          ),
+          onPressed: ref.read(recordFlowProvider.notifier).choose,
+          child: Text(context.words('Change', 'Cambia')),
+        ),
+        second: start,
+      ),
+      if (reason != null)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Text(
-                resume == null
-                    ? widget.confirm
-                          ? context.words('Start recording', 'Avvia registrazione')
-                          : context.words('Start', 'Inizia')
-                    : context.words('Resume', 'Riprendi'),
+              const Icon(Icons.location_on_outlined, size: 16),
+              const SizedBox(width: 4),
+              Flexible(
+                child: Text(reason!, style: Minimal.note(context), textAlign: TextAlign.center),
               ),
-              if (!atRoute)
-                Text(
-                  away == null
-                      ? context.words('Waiting for position', 'In attesa della posizione')
-                      : context.words(
-                          'Go to the route · ${km(away)}',
-                          'Avvicinati al percorso · ${km(away, italian: true)}',
-                        ),
-                  textAlign: TextAlign.center,
-                  style: Minimal.note(context, 11),
-                ),
             ],
           ),
         ),
-      ],
-    );
-  }
+    ],
+  );
 }
 
 /// The number and total time of the breaks in recording [id], once its fixes are read.
@@ -443,7 +480,113 @@ class RecordFlowController extends Notifier<RecordFlow> {
 }
 
 /// A selected catalogue entry and its existing start control.
-typedef RecordingChoice = ({String title, num length, num? ascent, int? minutes, Widget start});
+typedef RecordingChoice = ({
+  List<List<List<num>>> profiles,
+  String title,
+  num length,
+  num? ascent,
+  int? minutes,
+  Widget start,
+});
+
+/// The summary and its detail share the same sheet and the same map camera.
+class _Itinerary extends ConsumerWidget {
+  const _Itinerary(this.choice);
+  final RecordingChoice choice;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final details = ref.watch(recordFlowProvider) == RecordFlow.details;
+    final flow = ref.read(recordFlowProvider.notifier);
+    final metrics = [
+      (km(choice.length, italian: context.italian), context.words('Length', 'Lunghezza')),
+      if (choice.ascent case final a?)
+        ('↑ ${metresText(a)}', context.words('Ascent', 'Dislivello')),
+      if (choice.minutes case final m?)
+        (hoursMinutes(m), context.words('Estimated time', 'Tempo stimato')),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onVerticalDragEnd: (d) {
+            final v = d.primaryVelocity ?? 0;
+            if (details && v > 0) flow.summarize();
+            if (!details && v < 0) flow.details();
+          },
+          child: Column(
+            children: [
+              Container(
+                width: 36,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 6),
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.outline,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          choice.title,
+                          style: Minimal.heading,
+                          maxLines: details ? null : 1,
+                          overflow: details ? null : TextOverflow.ellipsis,
+                        ),
+                        if (!details)
+                          Text(
+                            metrics.map((m) => m.$1).join(' · '),
+                            style: Minimal.subtitle(context),
+                          ),
+                      ],
+                    ),
+                  ),
+                  if (!details)
+                    IconButton(
+                      tooltip: context.words('Trail details', 'Dettagli sentiero'),
+                      onPressed: flow.details,
+                      icon: const Icon(Icons.info_outline, size: 21),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (details) ...[
+          MetricStrip(items: metrics, compact: true, center: true),
+          for (final piece in choice.profiles)
+            if (piece.length >= 2 &&
+                piece.every((p) => p.length >= 2 && p[0].isFinite && p[1].isFinite) &&
+                piece.last.first > piece.first.first)
+              ElevationChart(
+                height: 96,
+                samples: [for (final p in piece) (distance: p[0].toDouble(), ele: p[1].toDouble())],
+              ),
+          const SizedBox(height: 8),
+          OutlinedButton(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(44, 46),
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              shape: const StadiumBorder(),
+            ),
+            onPressed: flow.summarize,
+            child: Text(context.words('Back to recording', 'Torna a Registra')),
+          ),
+        ] else if (choice.start is StartRecordingButton)
+          choice.start
+        else
+          _ChoiceActions(start: choice.start),
+      ],
+    );
+  }
+}
 
 /// Prepare a hike, or display the existing session inline.
 class RecordButton extends ConsumerStatefulWidget {
@@ -505,59 +648,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     if (!status.recording && paused == null) {
       final flow = ref.read(recordFlowProvider.notifier);
       final choice = widget.choice;
-      final folded = ref.watch(recordFlowProvider) == RecordFlow.summary;
-      final toggle = folded ? flow.open : flow.summarize;
-      final card = choice == null
-          ? null
-          : Semantics(
-              button: true,
-              expanded: !folded,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: toggle,
-                onVerticalDragEnd: (d) {
-                  if ((d.primaryVelocity ?? 0) * (folded ? -1 : 1) > 0) toggle();
-                },
-                child: Container(
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(14),
-                    color: scheme.onSurface.withValues(alpha: .07),
-                  ),
-                  padding: const EdgeInsets.all(10),
-                  child: Row(
-                    children: [
-                      const AretMark(size: 30),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              choice.title,
-                              style: Minimal.heading,
-                              maxLines: folded ? 1 : null,
-                              overflow: folded ? TextOverflow.ellipsis : null,
-                            ),
-                            Text(
-                              [
-                                km(choice.length, italian: context.italian),
-                                if (choice.ascent case final a?) '↑ ${metresText(a)}',
-                                if (choice.minutes case final m?) hoursMinutes(m),
-                              ].join(' · '),
-                              style: Minimal.note(context, 13),
-                              maxLines: folded ? 1 : null,
-                              overflow: folded ? TextOverflow.ellipsis : null,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Icon(folded ? Icons.expand_less : Icons.expand_more),
-                    ],
-                  ),
-                ),
-              ),
-            );
-      if (folded && card != null) return card;
+      if (choice != null) return _Itinerary(choice);
       final here = ref.watch(recentPositionProvider);
       final access = ref.watch(locationAccessProvider).value;
       final ready = access == 'allowed' && here != null;
@@ -622,34 +713,24 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
           if (unavailable) Text(_errorMessage(context, access), style: Minimal.note(context)),
           const SizedBox(height: 6),
           option(
-            choice == null,
+            true,
             Icons.directions_walk,
             context.words('Free recording', 'Registrazione libera'),
             flow.free,
           ),
           Minimal.rule,
           option(
-            choice != null,
+            false,
             Icons.terrain_outlined,
             context.words('Follow a route', 'Segui un itinerario'),
-            choice == null ? flow.choose : flow.open,
+            flow.choose,
           ),
-          if (choice != null) ...[
-            ?card,
-            const SizedBox(height: 6),
-            FilledButton(
-              style: activityAction(context, neutral: true),
-              onPressed: flow.choose,
-              child: Text(context.words('Change route', 'Cambia itinerario')),
-            ),
-          ],
           const SizedBox(height: 10),
-          choice?.start ??
-              FilledButton(
-                style: activityAction(context),
-                onPressed: _busy || unavailable ? null : _begin,
-                child: Text(context.words('Start recording', 'Avvia registrazione')),
-              ),
+          FilledButton(
+            style: activityAction(context),
+            onPressed: _busy || unavailable ? null : _begin,
+            child: Text(context.words('Start recording', 'Avvia registrazione')),
+          ),
           const SizedBox(height: 5),
           Text(
             context.words('Saved on this device', 'Salvataggio sul dispositivo'),
