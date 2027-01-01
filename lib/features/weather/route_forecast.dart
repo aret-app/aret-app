@@ -72,6 +72,8 @@ class _ReturnLight extends StatelessWidget {
       [
         context.words('Return ${clock(departure.end)}', 'Rientro ${clock(departure.end)}'),
         context.words('sunset ${clock(light.sunset)}', 'tramonto ${clock(light.sunset)}'),
+        if (late < 0)
+          context.words('${hoursMinutes(-late)} left', 'margine ${hoursMinutes(-late)}'),
         if (late > 0)
           context.words(
             '${hoursMinutes(late)} after sunset',
@@ -375,7 +377,8 @@ class _NextDaysState extends ConsumerState<_NextDays> {
       }
       final now = ref.watch(weatherNowProvider)();
       final selected = _selected ?? openingDay(answer.days, now)!;
-      final starts = selected.departures.where((d) => d.start.isAfter(now)).toList();
+      final starts = selected.departures.where((d) => d.start.isAfter(now)).toList()
+        ..sort((a, b) => a.start.compareTo(b.start));
       final extra =
           current?.alerts.where(
             (a) =>
@@ -406,29 +409,34 @@ class _NextDaysState extends ConsumerState<_NextDays> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const SizedBox(height: 6),
-          Semantics(
-            button: true,
-            child: InkWell(
-              key: const ValueKey('weather-date'),
-              onTap: () => _pick(answer, selected),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
-                constraints: const BoxConstraints(minHeight: 48),
-                decoration: _panel(context).copyWith(borderRadius: BorderRadius.circular(14)),
-                child: Row(
-                  children: [
-                    Icon(Icons.calendar_today_outlined, color: colors.primary, size: 19),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        _date(context, selected, now),
-                        style: Minimal.label.copyWith(fontSize: 15),
-                      ),
-                    ),
-                    const Icon(Icons.expand_more, size: 19),
-                  ],
-                ),
+          Row(
+            children: [
+              Expanded(child: Text(_date(context, selected, now), style: Minimal.heading)),
+              IconButton(
+                key: const ValueKey('weather-date'),
+                tooltip: context.words('Choose a day', 'Scegli il giorno'),
+                onPressed: () => _pick(answer, selected),
+                icon: const Icon(Icons.calendar_today_outlined, size: 19),
               ),
+            ],
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              spacing: 6,
+              children: [
+                for (final d in answer.days)
+                  ChoiceChip(
+                    showCheckmark: false,
+                    selected: d == selected,
+                    label: Text(
+                      d.date == italianDate(now)
+                          ? context.words('Today', 'Oggi')
+                          : _date(context, d, now, short: true).split('\n').last,
+                    ),
+                    onSelected: (_) => setState(() => _selected = d),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 10),
@@ -481,9 +489,11 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               ),
             ),
           if (current != null && selected.date == italianDate(now) && !_unavailable(current))
-            _Now(current, widget.updated),
+            _Now(current, widget.updated, dailyAcquisition: answer.fetchedAt),
+          const SizedBox(height: 10),
           if (starts.isNotEmpty && !none)
-            TextButton(
+            FilledButton(
+              style: Minimal.action(context, solid: true),
               onPressed: () => _sheet<void>(
                 context,
                 context.words('Compare departures', 'Confronto orari'),
@@ -909,7 +919,7 @@ class _Advice extends StatelessWidget {
               ),
           ],
           if (limits.isNotEmpty) Text(limits.join(' · '), style: Minimal.note(context, 13)),
-          for (final f in factors) Text(_scenarioReason(context, f), style: Minimal.label),
+          for (final f in factors) _Reason(_symbol(f.factor), _scenarioReason(context, f)),
           const SizedBox(height: 6),
           Text(
             context.words(
@@ -1129,12 +1139,179 @@ class _Manual extends StatefulWidget {
   State<_Manual> createState() => _ManualState();
 }
 
-class _ManualState extends State<_Manual> {
-  late RouteDeparture selected = widget.reference;
+IconData _symbol(Factor factor) => switch (factor) {
+  Factor.gust => Icons.wind_power_outlined,
+  Factor.wind || Factor.windCold => Icons.air,
+  Factor.darkness || Factor.daylightMargin => Icons.wb_twilight,
+  Factor.storm => Icons.thunderstorm_outlined,
+  Factor.visibility => Icons.visibility_outlined,
+  Factor.fog => Icons.foggy,
+  Factor.snowIce || Factor.snow || Factor.frost => Icons.ac_unit,
+  Factor.cold || Factor.heat || Factor.freezingLevel => Icons.thermostat,
+  Factor.cloud => Icons.cloud_outlined,
+  Factor.rain ||
+  Factor.intensity ||
+  Factor.freezingRain ||
+  Factor.wetTerrain => Icons.water_drop_outlined,
+  _ => Icons.warning_amber_outlined,
+};
+
+class _Reason extends StatelessWidget {
+  const _Reason(this.icon, this.label);
+  final IconData icon;
+  final String label;
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => Row(
+    children: [
+      Icon(icon, size: 19),
+      const SizedBox(width: 8),
+      Expanded(child: Text(label, style: Minimal.label)),
+    ],
+  );
+}
+
+/// Only adjacent departures with the same displayed assessment share a heading.
+typedef _Summary = ({String status, String reason, IconData icon, bool blocked});
+
+_Summary _summary(BuildContext c, RouteDeparture d, Assessment? a) {
+  final none = isUnavailable(d.status);
+  final partial = !d.covered || missingPassage(d) != null;
+  final stale = d.status == ForecastStatus.stale;
+  final storm = d.stormRiskFrom != null || d.places.any((p) => _Sky.at(p) == _Sky.storm);
+  final rain =
+      d.rainLikelyFrom != null || d.maxProbabilityPct != null && d.maxProbabilityPct! >= likelyPct;
+  final findings = a?.findings.where((f) => f.level != Attention.observed);
+  final primary = findings?.fold<Finding?>(
+    null,
+    (best, f) => best == null || f.level.index > best.level.index ? f : best,
+  );
+  final blocked = !none && a?.blocked == true;
+  final sky = d.places.map(_Sky.at).where((s) => s != _Sky.unknown).firstOrNull;
+  final status = none
+      ? c.words('— · No forecast', '— · Senza previsione')
+      : blocked
+      ? c.words('Hike not recommended', 'Escursione sconsigliata')
+      : a == null
+      ? ''
+      : !a.eligible ||
+            partial ||
+            stale ||
+            primary != null && primary.level.index >= Attention.elevated.index
+      ? c.words('Needs assessment', 'Da valutare')
+      : c.words('Favourable weather conditions', 'Condizioni meteo favorevoli');
+  final reason = [
+    if (!none) ...[
+      if (primary != null)
+        [
+          _factorLabel(c, primary.factor),
+          if (primary.value case final v?) ?_value(c, primary.factor, v),
+        ].join(' ')
+      else if (storm)
+        c.words('Storm risk', 'Rischio temporali')
+      else if (rain)
+        c.words('Rain likely', 'Pioggia probabile')
+      else if (sky != null)
+        c.words(sky.en, sky.it),
+      if (primary == null && !storm && d.maxProbabilityPct != null)
+        c.words(
+          'Rain ${d.maxProbabilityPct!.round()}%',
+          'Pioggia ${d.maxProbabilityPct!.round()}%',
+        ),
+      if (partial) c.words('Partial forecast', 'Previsione parziale'),
+      if (stale) c.words('Outdated', 'Non aggiornata'),
+      if (a != null && a.gaps.isNotEmpty) _gapLabel(c, a.gaps.first),
+    ],
+  ].join(' · ');
+  return (
+    status: status,
+    reason: reason,
+    blocked: blocked,
+    icon: none
+        ? Icons.cloud_off_outlined
+        : primary != null
+        ? _symbol(primary.factor)
+        : storm
+        ? _Sky.storm.icon
+        : rain
+        ? _Sky.rain.icon
+        : sky?.icon ?? Icons.info_outline,
+  );
+}
+
+class _ManualState extends State<_Manual> {
+  late RouteDeparture? open = widget.reference;
+  @override
+  Widget build(BuildContext context) {
+    final groups = <(_Summary, List<RouteDeparture>)>[];
+    for (final d in widget.starts) {
+      final summary = _summary(
+        context,
+        d,
+        widget.result.assessments.where((a) => a.departure == d).firstOrNull,
+      );
+      if (groups.isEmpty || groups.last.$1 != summary) groups.add((summary, []));
+      groups.last.$2.add(d);
+    }
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(day(widget.starts.first.start, italian: context.italian), style: Minimal.heading),
+        for (final (summary, starts) in groups)
+          Container(
+            margin: const EdgeInsets.only(top: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: _panel(context)
+                .copyWith(border: starts.contains(open) ? Border.all(color: colors.primary) : null),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (summary.status.isNotEmpty)
+                  Text(
+                    summary.status,
+                    style: Minimal.label.copyWith(
+                      color: summary.blocked ? colors.error : colors.onSurface,
+                    ),
+                  ),
+                if (summary.reason.isNotEmpty) _Reason(summary.icon, summary.reason),
+                for (final d in starts) ...[
+                  Semantics(
+                    button: true,
+                    expanded: open == d,
+                    child: InkWell(
+                      onTap: () => setState(() => open = open == d ? null : d),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 48),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${clock(d.start)} → ${clock(d.end)}',
+                                style: Minimal.heading,
+                              ),
+                            ),
+                            Icon(open == d ? Icons.expand_less : Icons.expand_more),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (open == d)
+                    _details(context, d)
+                  else if ((returnLight(widget.route, d)?.late.inMinutes ?? 0) > 0)
+                    _ReturnLight(widget.route, d),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _details(BuildContext context, RouteDeparture selected) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      _ReturnLight(widget.route, selected),
       Text(
         context.words(
           'Passage times starting at ${clock(selected.start)} · CAI pace',
@@ -1148,114 +1325,14 @@ class _ManualState extends State<_Manual> {
         Text(context.words('Incomplete coverage', 'Copertura incompleta'), style: Minimal.label),
       if (selected.stormRiskFrom case final storm?) Text(_stormLine(storm, context.italian)),
       if (selected.rainLikelyFrom case final rain?) Text(_rainLine(rain, context.italian)),
-      if (!isUnavailable(selected.status)) _Places(route: widget.route, departure: selected),
-      for (final d in widget.starts)
-        _DepartureRow(
-          route: widget.route,
-          departure: d,
-          assessment: widget.result.assessments.where((a) => a.departure == d).firstOrNull,
-          selected: d == selected,
-          onTap: () {
-            setState(() => selected = d);
-            Scrollable.of(context).position
-                .animateTo(0, duration: const Duration(milliseconds: 220), curve: Curves.easeOut);
-          },
+      if (!isUnavailable(selected.status) && selected.places.isNotEmpty)
+        Disclosure(
+          key: ValueKey(selected.start),
+          title: context.words('Point forecasts', 'Previsioni per punto'),
+          child: _Places(route: widget.route, departure: selected),
         ),
     ],
   );
-}
-
-class _DepartureRow extends StatelessWidget {
-  const _DepartureRow({
-    required this.route,
-    required this.assessment,
-    required this.departure,
-    required this.selected,
-    required this.onTap,
-  });
-  final RouteView route;
-  final RouteDeparture departure;
-  final Assessment? assessment;
-  final bool selected;
-  final VoidCallback onTap;
-  @override
-  Widget build(BuildContext context) {
-    final d = departure;
-    final scheme = Theme.of(context).colorScheme;
-    final none = isUnavailable(d.status);
-    final critical = assessment?.findings
-        .where((f) => f.level == Attention.veto && f.factor != Factor.alert)
-        .firstOrNull;
-    final risk = none
-        ? null
-        : d.stormRiskFrom != null || d.places.any((p) => _Sky.at(p) == _Sky.storm)
-        ? context.words('Storm risk', 'Rischio temporali')
-        : critical != null && critical.factor != Factor.rain
-        ? _factorLabel(context, critical.factor)
-        : d.rainLikelyFrom != null ||
-              d.maxProbabilityPct != null && d.maxProbabilityPct! >= likelyPct
-        ? context.words('Rain likely', 'Pioggia probabile')
-        : null;
-    final coverage = none
-        ? context.words('No forecast', 'Senza previsione')
-        : !d.covered || missingPassage(d) != null
-        ? context.words('Partial forecast', 'Previsione parziale')
-        : null;
-    return Semantics(
-      button: true,
-      selected: selected,
-      child: InkWell(
-        onTap: onTap,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 48),
-          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-          color: selected ? scheme.primary.withValues(alpha: .10) : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    flex: 3,
-                    child: Text('${clock(d.start)} → ${clock(d.end)}', style: Minimal.label),
-                  ),
-                  Icon(
-                    d.stormRiskFrom != null
-                        ? Icons.thunderstorm_outlined
-                        : none
-                        ? Icons.cloud_off_outlined
-                        : Icons.water_drop_outlined,
-                    size: 18,
-                    color: risk != null && !none ? scheme.error : scheme.primary,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    flex: 4,
-                    child: Text(
-                      [
-                        switch (d.maxProbabilityPct) {
-                          final pct? => '${pct.round()}%',
-                          null => '—',
-                        },
-                        ?risk,
-                        ?coverage,
-                        if (d.status == ForecastStatus.stale)
-                          context.words('Outdated', 'Non aggiornata'),
-                      ].join(' · '),
-                      style: Minimal.label.copyWith(
-                        color: risk != null && !none ? scheme.error : null,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              _ReturnLight(route, d),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 }
 
 /// `wind 12 · gusts 40 km/h`.
@@ -1275,109 +1352,136 @@ class _Places extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final it = context.italian;
-    final primary = Theme.of(context).colorScheme.primary;
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: _panel(context),
-      child: LayoutBuilder(
-        builder: (context, box) {
-          final stacked = box.maxWidth < MediaQuery.textScalerOf(context).scale(295);
-          final cells = [
-            for (final p in departure.places)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                child: Column(
-                  children: [
-                    Text(
-                      switch (p.place) {
-                        PlaceKindKnown(value: PlaceKindValue.start) => context.words(
-                          'Start',
-                          'Partenza',
-                        ),
-                        PlaceKindKnown(value: PlaceKindValue.highPoint) => context.words(
-                          'High point',
-                          'Punto più alto',
-                        ),
-                        _ =>
-                          route.shape == 'one way'
-                              ? context.words('Finish', 'Arrivo')
-                              : context.words('Return', 'Rientro'),
-                      },
-                      style: Minimal.label,
-                      textAlign: TextAlign.center,
-                    ),
-                    Text(
-                      [
-                        clock(p.arrival),
-                        km(p.distanceM, italian: it),
-                        if (p.elevationM case final m?) '${m.round()} m',
-                      ].join(' · '),
-                      style: Minimal.note(context),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 5),
-                    Icon(
-                      p.storm ? Icons.thunderstorm_outlined : Icons.water_drop_outlined,
-                      color: primary,
-                    ),
-                    Text(
-                      p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
-                      style: Minimal.number,
-                    ),
-                    if (p.precipitationMm case final mm?)
-                      Text('${_number(mm, it, 1)} mm', style: Minimal.note(context)),
-                    if (p.storm)
-                      Text(
-                        context.words('Storm risk', 'Rischio temporali'),
-                        style: Minimal.label,
-                        textAlign: TextAlign.center,
-                      ),
-                    if (p.temperatureC case final t?)
-                      Text('${_number(t, it)} °C', style: Minimal.label),
-                    if (p.windKmh case final wind?)
-                      Text(
-                        _windLine(context, wind, p.gustsKmh),
-                        style: Minimal.note(context),
-                        textAlign: TextAlign.center,
-                      ),
-                    if (p.freezingLevelM case final zero?)
-                      Text(
-                        context.words('0 °C at ${zero.round()} m', '0 °C a ${zero.round()} m'),
-                        style: Minimal.note(context),
-                        textAlign: TextAlign.center,
-                      ),
-                    if (p.cloudCoverPct case final cloud?)
-                      Text(
-                        [
-                          context.words('cloud ${cloud.round()}%', 'nuvole ${cloud.round()}%'),
-                          if (p.visibilityM case final v?)
-                            context.words(
-                              'visibility ${_number(v / 1000, it, v < 1000 ? 1 : 0)} km',
-                              'visibilità ${_number(v / 1000, it, v < 1000 ? 1 : 0)} km',
-                            ),
-                        ].join(' · '),
-                        style: Minimal.note(context),
-                        textAlign: TextAlign.center,
-                      ),
-                  ],
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final p in departure.places) ...[
+          Minimal.rule,
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: [
+              _Sky.at(p).symbol(context, label: true),
+              Text(
+                p.place == PlaceKind.start
+                    ? context.words('Start', 'Partenza')
+                    : p.place == PlaceKind.highPoint
+                    ? context.words('High point', 'Punto più alto')
+                    : route.shape == 'one way'
+                    ? context.words('Finish', 'Arrivo')
+                    : context.words('Return', 'Rientro'),
+                style: Minimal.label,
               ),
-          ];
-          return stacked
-              ? Column(children: cells)
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [for (final cell in cells) Expanded(child: cell)],
-                );
-        },
-      ),
+              Text(
+                [
+                  clock(p.arrival),
+                  km(p.distanceM, italian: it),
+                  if (p.elevationM case final m?) '${m.round()} m',
+                ].join(' · '),
+                style: Minimal.note(context),
+              ),
+            ],
+          ),
+          Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            children: [
+              if (p.temperatureC case final t?) Text('${_number(t, it)} °C', style: Minimal.label),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.water_drop_outlined,
+                    size: 16,
+                    semanticLabel: context.words(
+                      'Precipitation probability',
+                      'Probabilità di precipitazioni',
+                    ),
+                  ),
+                  Text(
+                    p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
+                    style: Minimal.label,
+                  ),
+                ],
+              ),
+              if (p.precipitationMm case final mm?)
+                Text('${_number(mm, it, 1)} mm/h', style: Minimal.note(context)),
+              if (p.storm)
+                Text(context.words('Storm risk', 'Rischio temporali'), style: Minimal.label),
+            ],
+          ),
+          if (p.windKmh case final wind?)
+            _Reason(Icons.air, _windLine(context, wind, p.gustsKmh))
+          else if (p.gustsKmh case final gust?)
+            _Reason(
+              _symbol(Factor.gust),
+              '${_factorLabel(context, Factor.gust)} ${gust.round()} km/h',
+            ),
+          Text(
+            [
+              if (p.freezingLevelM case final zero?)
+                context.words('0 °C at ${zero.round()} m', '0 °C a ${zero.round()} m'),
+              if (p.cloudCoverPct case final cloud?)
+                context.words('cloud ${cloud.round()}%', 'nuvole ${cloud.round()}%'),
+              if (p.visibilityM case final v?)
+                context.words(
+                  'visibility ${_number(v / 1000, it, v < 1000 ? 1 : 0)} km',
+                  'visibilità ${_number(v / 1000, it, v < 1000 ? 1 : 0)} km',
+                ),
+            ].join(' · '),
+            style: Minimal.note(context),
+          ),
+          const SizedBox(height: 8),
+        ],
+      ],
     );
   }
 }
 
-/// Preserve the separate setting-off-now forecast, also after the last scheduled start.
+/// The x axis follows route distance. Missing observations break the line.
+class _Probability extends CustomPainter {
+  const _Probability(this.samples, this.color);
+  final List<RouteSample> samples;
+  final Color color;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 2;
+    final distance = samples.last.distanceM - samples.first.distanceM;
+    Offset? last;
+    for (final sample in samples) {
+      final pct = sample.probabilityPct;
+      if (pct == null) {
+        last = null;
+        continue;
+      }
+      final x = distance == 0 ? 0.5 : (sample.distanceM - samples.first.distanceM) / distance;
+      final at = Offset(4 + (size.width - 8) * x, 4 + (size.height - 8) * (1 - pct / 100));
+      if (last != null) {
+        canvas.drawPath(
+          Path()
+            ..moveTo(last.dx, last.dy)
+            ..lineTo(at.dx, at.dy)
+            ..lineTo(at.dx, size.height)
+            ..lineTo(last.dx, size.height)
+            ..close(),
+          Paint()..color = color.withValues(alpha: .13),
+        );
+        canvas.drawLine(last, at, paint);
+      }
+      canvas.drawCircle(at, 3, paint);
+      last = at;
+    }
+  }
+
+  @override
+  bool shouldRepaint(_Probability old) => samples != old.samples || color != old.color;
+}
+
 class _Now extends StatelessWidget {
-  const _Now(this.current, this.updated);
+  const _Now(this.current, this.updated, {this.dailyAcquisition});
+  final DateTime? dailyAcquisition;
   final RouteRainAnswer current;
 
   /// When [current] was worked out.
@@ -1385,28 +1489,103 @@ class _Now extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final it = context.italian;
-    return Disclosure(
-      title: context.words('Rain if leaving now', 'Pioggia partendo ora'),
+    final points = current.samples;
+    String percent(RouteSample p) =>
+        p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%';
+    return Container(
+      decoration: _panel(context),
+      padding: const EdgeInsets.all(12),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (updated case final at?)
+          Text(
+            context.words('Rain if leaving now', 'Pioggia partendo ora'),
+            style: Minimal.heading,
+          ),
+          if (points.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Semantics(
+              label: context.words('Rain probability (%)', 'Probabilità di pioggia (%)'),
+              child: CustomPaint(
+                size: const Size(double.infinity, 60),
+                painter: _Probability(points, Theme.of(context).colorScheme.primary),
+              ),
+            ),
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              children: [
+                for (final index in {0, points.length ~/ 2, points.length - 1})
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(percent(points[index]), style: Minimal.label),
+                      Text(
+                        '${clock(points[index].arrival)} · ${km(points[index].distanceM, italian: it)}',
+                        style: Minimal.note(context, 11),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
             Text(
-              context.words('Updated at ${clock(at)}', 'Aggiornato alle ${clock(at)}'),
+              context.words(
+                'Arrival ${clock(points.last.arrival)}',
+                'Arrivo ${clock(points.last.arrival)}',
+              ),
+              style: Minimal.label,
+            ),
+          ],
+          if (current.rainLikelyFrom case final r?)
+            _Reason(
+              Icons.umbrella_outlined,
+              '${context.words("Rain likely", "Pioggia probabile")} · ${clock(r.arrival)} · ${km(r.distanceM, italian: it)}',
+            ),
+          if (current.stormRiskFrom case final r?)
+            _Reason(
+              Icons.thunderstorm_outlined,
+              '${context.words("Storm risk", "Rischio temporali")} · ${clock(r.arrival)} · ${km(r.distanceM, italian: it)}',
+            ),
+          if (!_complete(current))
+            Text(context.words('Partial coverage', 'Copertura parziale'), style: Minimal.label),
+          if (current.stale) Text(staleLine(current.fetchedAt, italian: it), style: Minimal.label),
+          if (isDemo(current.data))
+            Text(
+              context.words('DEMO DATA, not real weather', 'DEMO: dati meteo simulati'),
               style: Minimal.note(context),
             ),
-          for (final line in rainSummary(current, italian: it, includeAlerts: false))
-            Text(line, style: Minimal.label),
-          for (final p in current.samples)
+          if ((current.fetchedAt ?? updated) case final at?
+              when current.fetchedAt == null || dailyAcquisition?.isAtSameMomentAs(at) != true)
             Text(
-              [
-                '${clock(p.arrival)} · ${km(p.distanceM, italian: it)}',
-                p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
-                if (p.storm) context.words('Storm risk', 'Rischio temporali'),
-              ].join(' · '),
+              context.words(
+                current.fetchedAt == null
+                    ? 'Calculated ${dayAndClock(at)}'
+                    : 'Updated at ${dayAndClock(at)}',
+                current.fetchedAt == null
+                    ? 'Calcolo locale · ${dayAndClock(at, italian: true)}'
+                    : 'Meteo acquisito ${dayAndClock(at, italian: true)}',
+              ),
               style: Minimal.note(context),
             ),
-          _CreditLinks(sources: [current.data]),
+          Disclosure(
+            title: context.words('All points', 'Tutti i punti'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final p in current.samples)
+                  Text(
+                    [
+                      '${clock(p.arrival)} · ${km(p.distanceM, italian: it)}',
+                      percent(p),
+                      if (p.precipitationMm case final mm?) '${_number(mm, it, 1)} mm/h',
+                      if (p.storm) context.words('Storm risk', 'Rischio temporali'),
+                    ].join(' · '),
+                    style: Minimal.note(context),
+                  ),
+                _CreditLinks(sources: [current.data]),
+              ],
+            ),
+          ),
         ],
       ),
     );
@@ -1422,7 +1601,7 @@ class _Evidence extends StatelessWidget {
     final seen = <Factor>{};
     final findings = assessment.findings.where((f) => f.level != Attention.observed).toList()
       ..sort((a, b) => b.level.index.compareTo(a.level.index));
-    final light = assessment.lightLeft?.inMinutes;
+
     final passages = assessment.passages(legs).where((p) => p.worst != null);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1431,14 +1610,6 @@ class _Evidence extends StatelessWidget {
           Text(_gapLabel(context, gap), style: Minimal.note(context)),
         for (final f in findings.where((f) => seen.add(f.factor)).take(3))
           Text('${_band(context, f.level)} · ${_reason(context, f)}', style: Minimal.label),
-        if (light != null)
-          Text(
-            context.words(
-              'Daylight margin at return: $light min',
-              'Margine di luce al rientro: $light min',
-            ),
-            style: Minimal.note(context),
-          ),
         Disclosure(
           title: context.words('Sampled sections', 'Tratti campionati'),
           child: Column(

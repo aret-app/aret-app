@@ -36,8 +36,9 @@ void main() {
         t.view.physicalSize = const Size(410, 900);
         t.view.devicePixelRatio = 1;
         final route = shortTrip();
-        final body = daysFixture()
-          ..['fetched_at'] = DateTime.now().toUtc().toIso8601String()
+        final now = DateTime.utc(2026, 12, 25, 7);
+        final body = daysFixture(today: now)
+          ..['fetched_at'] = now.toIso8601String()
           ..['data'] = {
             'attribution': 'Weather data by Open-Meteo.com',
             'license': 'CC BY 4.0',
@@ -71,6 +72,7 @@ void main() {
         await t.pumpWidget(
           ProviderScope(
             overrides: [
+              weatherNowProvider.overrideWithValue(() => now),
               dioProvider.overrideWithValue(api.dio()),
               appConfigProvider.overrideWithValue(
                 const AppConfig(
@@ -146,6 +148,18 @@ void main() {
         expect(find.text('Escursione sconsigliata'), findsOneWidget);
         expect(find.textContaining('Raffiche 72 km/h al rientro'), findsOneWidget);
         await save('raffiche');
+        final compare = find.text('Dettagli e confronto orari');
+        await t.ensureVisible(compare);
+        await t.pumpAndSettle();
+        await t.tap(compare);
+        await t.pumpAndSettle();
+        expect(find.text('Confronto orari'), findsOneWidget);
+        expect(find.textContaining(' → '), findsNWidgets(answer.days[3].departures.length));
+        expect(find.byIcon(Icons.wind_power_outlined), findsWidgets);
+        expect(Theme.of(t.element(find.text('Confronto orari'))).brightness, brightness);
+        await save('confronto');
+        Navigator.of(t.element(find.text('Confronto orari'))).pop();
+        await t.pumpAndSettle();
         await pickWeatherDay(t, answer.days.last);
         expect(find.text('Da valutare'), findsOneWidget);
         expect(find.textContaining('Bollettino non verificato'), findsOneWidget);

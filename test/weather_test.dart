@@ -87,9 +87,11 @@ void main() {
     WidgetTester tester, {
     required int frames,
     bool panel = false,
+    bool gap = false,
   }) async {
     final answer = Map<String, Object?>.of(fixture('radar_answer'));
     answer['frames'] = (answer['frames']! as List<Object?>).take(frames).toList();
+    if (gap) (answer['frames'] as List).removeAt(2);
     final api = FakeApi({'/api/weather/v1/radar': (_) => (status: 200, body: answer)});
     final container = ProviderContainer(overrides: [dioProvider.overrideWithValue(api.dio())]);
     addTearDown(container.dispose);
@@ -196,6 +198,14 @@ void main() {
     expect(find.byType(Slider).hitTestable(), findsOneWidget);
   });
 
+  testWidgets('radar preserves real endpoints across a missing observation', (tester) async {
+    final container = await radarBar(tester, frames: 15, gap: true);
+    final frames = container.read(radarProvider).frames;
+    expect(find.text('Missing observations'), findsOneWidget);
+    expect(find.text(clock(frames.first.time)), findsOneWidget);
+    expect(find.text(clock(frames.last.time)), findsWidgets);
+    expect(find.textContaining('Last 2 hours'), findsNothing);
+  });
   testWidgets('with one radar picture, play is off and says why', (tester) async {
     await radarBar(tester, frames: 1);
     final play = tester.widget<IconButton>(
@@ -209,8 +219,10 @@ void main() {
   testWidgets('the radar card plays, shows the credit, and its legend the rates', (tester) async {
     final container = await radarBar(tester, frames: 24);
     final answer = RadarAnswer.fromJson(fixture('radar_answer'));
-    // The rates are behind "Legend ›"; the credit is on the card
-    expect(find.textContaining('mm/h'), findsNothing);
+    for (final step in answer.legend) {
+      expect(find.text(step.fromMmH.toString().replaceFirst(RegExp(r'\.0$'), '')), findsOneWidget);
+    }
+    expect(find.textContaining('mm/h'), findsOneWidget);
     expect(find.textContaining(answer.data.attribution), findsOneWidget);
     await tester.tap(find.widgetWithIcon(IconButton, Icons.play_arrow_outlined));
     await tester.pump();
@@ -222,6 +234,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text(' mm/h'), findsOneWidget);
     expect(find.textContaining('${answer.data.attribution} ('), findsOneWidget);
-    expect(find.textContaining('24 pictures'), findsOneWidget);
+    expect(find.textContaining('24 pictures'), findsNothing);
   });
 }

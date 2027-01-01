@@ -679,6 +679,11 @@ void main() {
     await weatherPage(tester, days: 200);
     await pickWeatherDay(tester, RouteDaysAnswer.fromJson(daysFixture()).days.last);
     await openDepartures(tester);
+    final points = find.text('Point forecasts');
+    await tester.ensureVisible(points);
+    await tester.pumpAndSettle();
+    await tester.tap(points);
+    await tester.pumpAndSettle();
     expect(
       find.descendant(of: find.byType(BottomSheet), matching: find.text('High point')),
       findsOneWidget,

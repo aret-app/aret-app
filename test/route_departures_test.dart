@@ -252,13 +252,17 @@ void main() {
       await tester.pumpWidget(const SizedBox());
     });
 
-    testWidgets('a morning start returns before sunset: times only, no warning', (tester) async {
+    testWidgets('a morning start returns before sunset: positive margin, no warning', (
+      tester,
+    ) async {
       final now = DateTime.utc(2026, 12, 25, 7, 40); // 08:40 in Italy: next is 09:00
       await page(tester, now, days(now, minutes: 240), route: route);
       final end = DateTime.utc(2026, 12, 25, 12); // 13:00 in Italy
       final light = returnLight(route, _departure(DateTime.utc(2026, 12, 25, 8)))!;
       expect(light.late.isNegative, isTrue);
-      final line = find.text('Return ${clock(end)} · sunset ${clock(light.sunset)}');
+      final line = find.text(
+        'Return ${clock(end)} · sunset ${clock(light.sunset)} · ${hoursMinutes(-light.late.inMinutes)} left',
+      );
       expect(line, findsOneWidget);
       final colors = Theme.of(tester.element(line)).colorScheme;
       expect(tester.widget<Text>(line).style?.color, isNot(colors.error));

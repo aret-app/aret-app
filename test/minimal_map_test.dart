@@ -614,7 +614,8 @@ void main() {
     final raised = tester.getCenter(location).dy;
     expect(entering, inExclusiveRange(raised, base));
     expect(tester.getCenter(layer), anchor);
-    expect(find.textContaining('Ultimo frame'), findsOneWidget);
+    expect(find.text('Precipitazioni osservate'), findsOneWidget);
+    expect(find.textContaining('Ultimo frame'), findsNothing);
     await tester.tap(find.byTooltip('Chiudi radar'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 105));

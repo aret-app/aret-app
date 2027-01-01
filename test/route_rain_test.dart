@@ -556,11 +556,14 @@ void main() {
     expect(find.textContaining('Rain likely from'), findsOneWidget);
     expect(find.textContaining('Storm risk from'), findsOneWidget);
     expect(find.textContaining('Serchio-Garfagnana-Lima'), findsOneWidget);
-    // The leaving-now forecast's update time is in its details
-    await tester.ensureVisible(find.text('Rain if leaving now'));
-    await tester.tap(find.text('Rain if leaving now'));
+    // Both answers were fetched at the same instant, even with samples open.
+    expect(find.text('Rain if leaving now'), findsOneWidget);
+    await tester.ensureVisible(find.text('All points'));
+    await tester.tap(find.text('All points'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Updated at'), findsOneWidget);
+    expect(find.text('Fetched ${dayAndClock(now)}'), findsOneWidget);
+    expect(find.textContaining('Updated at'), findsNothing);
+    expect(find.textContaining('mm/h'), findsWidgets);
     await tester.ensureVisible(find.text('Sources and limits'));
     await tester.tap(find.text('Sources and limits'));
     await tester.pumpAndSettle();
@@ -597,6 +600,11 @@ void main() {
     expect(find.textContaining('Estimated return'), findsNothing);
     expect(find.textContaining('Indicative window'), findsNothing);
     await openDepartures(tester);
+    final points = find.text('Point forecasts');
+    await tester.ensureVisible(points);
+    await tester.pumpAndSettle();
+    await tester.tap(points);
+    await tester.pumpAndSettle();
     expect(find.text('—'), findsWidgets);
     expect(find.text('0%'), findsNothing);
     await tester.pumpWidget(const SizedBox());
@@ -670,6 +678,11 @@ void main() {
     expect(find.textContaining('Sampled points only'), findsOneWidget);
     expect(find.textContaining('alert'), findsNothing);
     await openDepartures(tester);
+    final points = find.text('Point forecasts');
+    await tester.ensureVisible(points);
+    await tester.pumpAndSettle();
+    await tester.tap(points);
+    await tester.pumpAndSettle();
     final first = tomorrow.departures.first;
     expect(find.text('${clock(first.start)} → ${clock(first.end)}'), findsOneWidget);
     expect(find.textContaining(' → '), findsNWidgets(31));
