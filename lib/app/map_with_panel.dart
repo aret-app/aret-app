@@ -443,7 +443,7 @@ class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderSt
                         left: 0,
                         top: 0,
                         right: 0,
-                        bottom: sheet,
+                        bottom: sheet + widget.creditGap,
                         child: MediaQuery.removePadding(
                           context: context,
                           removeBottom: true,

@@ -238,6 +238,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                 ),
               ),
         credit: LiveMapCredits(layers: () => _layers),
+        creditGap: MediaQuery.sizeOf(context).width < wideLayout ? 13 : 0,
         // Room for one button in the corner
         controls: 10 + 44 + 8,
         map: AretMap(

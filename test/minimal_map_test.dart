@@ -750,6 +750,32 @@ void main() {
     tester.view.physicalSize = const Size(320, 568);
     tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
     await tester.pumpAndSettle();
+    void checkGap() {
+      final panel = find
+          .descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Material))
+          .first;
+      final gps = tester.getRect(
+        find.ancestor(of: find.byIcon(Icons.my_location), matching: find.byType(Glass)),
+      );
+      expect(tester.getTopLeft(panel).dy - gps.bottom, inInclusiveRange(12, 16.5));
+      expect(
+        tester.getRect(find.widgetWithText(TextButton, 'Fonti')).right,
+        lessThanOrEqualTo(gps.left),
+      );
+    }
+
+    checkGap();
+    final controller = tester
+        .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
+        .controller!;
+    final initial = controller.size;
+    for (final extent in [0.0, initial / 2, initial, 1.0]) {
+      controller.jumpTo(extent);
+      await tester.pump();
+      checkGap();
+    }
+    controller.jumpTo(initial);
+    await tester.pumpAndSettle();
     // In the sheet: dragging grows it to its full height, then scrolls its content
     final sheet = find.descendant(
       of: find.byType(DraggableScrollableSheet),
