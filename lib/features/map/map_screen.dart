@@ -82,10 +82,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _initialCamera = false;
       return;
     }
-    final fix = ref.read(userPositionProvider.notifier).recent;
-    if (fix == null || !fix.latitude.isFinite || !fix.longitude.isFinite) return;
+    final camera = initialGpsCamera(ref);
+    if (camera == null) return;
     _initialCamera = false;
-    layers.map.animateCamera(CameraUpdate.newLatLngZoom(fix, 14));
+    layers.map.animateCamera(camera);
   }
 
   /// The search field has focus: the panel and the map controls make way for its results.

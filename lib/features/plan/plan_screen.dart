@@ -20,6 +20,7 @@ import '../map/map_sources.dart';
 import '../map/place_search_field.dart';
 import '../map/route_layers.dart';
 import '../recording/free_recording.dart';
+import '../recording/position.dart';
 import '../recording/recording_widgets.dart';
 import '../route/credit.dart';
 import '../route/grades.dart';
@@ -70,6 +71,27 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
   /// Set once the map's style has loaded; until then there is no fit button to tap in vain.
   RouteLayers? _layers;
   final _bearing = ValueNotifier<double>(0);
+  bool _initialCamera = true;
+
+  void _centerOnce() {
+    final layers = _layers;
+    if (!_initialCamera || layers == null) return;
+    final plan = ref.read(plannerProvider);
+    if (_destination != null ||
+        plan.points.isNotEmpty ||
+        plan.route != null ||
+        plan.trace != null ||
+        ref.read(mapLayersProvider).radar ||
+        ref.read(recordingProvider).recording ||
+        ref.read(pausedHikeProvider) != null) {
+      _initialCamera = false;
+      return;
+    }
+    final camera = initialGpsCamera(ref);
+    if (camera == null) return;
+    _initialCamera = false;
+    layers.map.animateCamera(camera);
+  }
 
   @override
   void dispose() {
@@ -123,7 +145,11 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
 
   @override
   Widget build(BuildContext context) {
+    ref.listen(userPositionProvider, (_, _) => _centerOnce());
     ref.listen(plannerProvider, (_, next) {
+      if (next.points.isNotEmpty || next.route != null || next.trace != null) {
+        _initialCamera = false;
+      }
       _draw(next);
       // If the start came from another section, discard the unconfirmed field.
       if (next.points.isNotEmpty) _destination = null;
@@ -243,6 +269,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
         controls: 10 + 44 + 8,
         map: AretMap(
           bearing: _bearing,
+          onGesture: () => _initialCamera = false,
           // Which way the planned route goes
           flow: switch (planned.route?.value?.route) {
             final route? => RouteView.fromPlan(route, title: planned.title).lines,
@@ -255,6 +282,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           onReady: (layers) {
             if (!mounted) return;
             setState(() => _layers = layers);
+            _centerOnce();
             _draw(ref.read(plannerProvider));
           },
           onTap: (_, at) {
@@ -439,6 +467,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
           kind: place.kind,
         );
         if (end && points.isEmpty) {
+          _initialCamera = false;
           setState(() => _destination = point);
         } else if (points.length >= 2) {
           // A searched waypoint belongs before the destination already chosen.

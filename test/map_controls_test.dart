@@ -459,6 +459,46 @@ void main() {
     });
   }
 
+  for (final scenario in ['ready', 'late', 'pan', 'point']) {
+    testWidgets('initial plan fix from the tab: $scenario', (tester) async {
+      final original = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = original);
+      await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+      final position = scope.read(userPositionProvider.notifier);
+      const here = LatLng(44, 10);
+      if (scenario == 'ready') position.update(here);
+      await tester.tap(find.text('Pianifica'));
+      await tester.pumpAndSettle();
+      final camera = RecordingCamera();
+      await mapReady(tester, camera);
+      if (scenario != 'ready') expect(camera.moves, isEmpty);
+      if (scenario == 'pan') {
+        tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onCameraMoveStarted!(
+          CameraMoveReason.gesture,
+        );
+      }
+      const start = LatLng(43, 11);
+      if (scenario == 'point') {
+        scope.read(plannerProvider.notifier).stage([PlanPoint.picked(start)]);
+        await tester.pumpAndSettle();
+      }
+      position.update(here);
+      await tester.pump();
+      position.update(const LatLng(44.1, 10.1));
+      await tester.pumpAndSettle();
+      expect(camera.moves, [
+        if (scenario == 'point')
+          CameraUpdate.newLatLngZoom(start, 13).toJson()
+        else if (scenario != 'pan')
+          CameraUpdate.newLatLngZoom(here, 14).toJson(),
+      ]);
+    });
+  }
+
   testWidgets('location waits for a fix and pans only on demand', (tester) async {
     final camera = RecordingCamera();
     final scope = ProviderContainer.test();

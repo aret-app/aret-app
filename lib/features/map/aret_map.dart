@@ -48,6 +48,13 @@ const _frame = Duration(milliseconds: 66);
 /// it (Registra).
 const mapControlsBottom = 14.0;
 
+/// Initial neighbourhood view shared by Map and an empty Plan.
+CameraUpdate? initialGpsCamera(WidgetRef ref) {
+  final fix = ref.read(userPositionProvider.notifier).recent;
+  if (fix == null || !fix.latitude.isFinite || !fix.longitude.isFinite) return null;
+  return CameraUpdate.newLatLngZoom(fix, 14);
+}
+
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]);
 /// the radar only with [radar].
