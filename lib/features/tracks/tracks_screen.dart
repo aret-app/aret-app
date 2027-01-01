@@ -1323,7 +1323,7 @@ enum _ActivityAction { rename, export }
 
 /// A modal menu at the trailing edge of the detail header. The barrier consumes
 /// outside taps so dismissing the menu cannot also open the underlying map.
-class _ActivityMenu extends StatelessWidget {
+class _ActivityMenu extends ConsumerWidget {
   const _ActivityMenu({required this.onRename, required this.onExport});
   final VoidCallback onRename;
   final VoidCallback? onExport;
@@ -1374,7 +1374,10 @@ class _ActivityMenu extends StatelessWidget {
                     child: ScaleTransition(
                       alignment: flip ? Alignment.bottomRight : Alignment.topRight,
                       scale: scale,
-                      child: _surface(context),
+                      child: Consumer(
+                        builder: (context, ref, _) =>
+                            _surface(context, useControlGlass(context, ref)),
+                      ),
                     ),
                   ),
                 ),
@@ -1395,7 +1398,7 @@ class _ActivityMenu extends StatelessWidget {
     }
   }
 
-  Widget _surface(BuildContext context) {
+  Widget _surface(BuildContext context, bool native) {
     final colors = Theme.of(context).colorScheme;
     final contrast = MediaQuery.highContrastOf(context);
     Widget item(_ActivityAction value, IconData icon, String label) => TextButton(
@@ -1420,14 +1423,16 @@ class _ActivityMenu extends StatelessWidget {
         ],
       ),
     );
-    return Material(
-      color: colors.surfaceContainerLow,
+    final menu = Material(
+      color: native ? Colors.transparent : colors.surfaceContainerLow,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: contrast ? colors.onSurface : colors.outlineVariant,
-          width: contrast ? 1.5 : .5,
-        ),
+        side: native
+            ? BorderSide.none
+            : BorderSide(
+                color: contrast ? colors.onSurface : colors.outlineVariant,
+                width: contrast ? 1.5 : .5,
+              ),
       ),
       clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
@@ -1454,12 +1459,16 @@ class _ActivityMenu extends StatelessWidget {
         ),
       ),
     );
+    return native ? ControlGlass(radius: 16, child: menu) : menu;
   }
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    tooltip: context.words('Manage activity', 'Gestisci attività'),
-    icon: const Icon(Icons.more_horiz),
-    onPressed: () => _open(context),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final button = IconButton(
+      tooltip: context.words('Manage activity', 'Gestisci attività'),
+      icon: const Icon(Icons.more_horiz),
+      onPressed: () => _open(context),
+    );
+    return useControlGlass(context, ref) ? ControlGlass(radius: 24, child: button) : button;
+  }
 }

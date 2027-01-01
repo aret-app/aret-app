@@ -483,6 +483,50 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     });
   }
+  testWidgets('iOS floating glass leaves map controls and keyboard in Flutter', (tester) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockStreamHandler(
+      const EventChannel('aret/reduceTransparency'),
+      MockStreamHandler.inline(onListen: (_, events) => events.success(false)),
+    );
+    messenger.setMockMethodCallHandler(const MethodChannel('aret/controlGlass'), (_) async => true);
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+    await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final surfaces = find.byType(ControlGlass);
+    expect(surfaces, findsNWidgets(3));
+    expect(find.descendant(of: surfaces, matching: find.byType(BackdropFilter)), findsNothing);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+    for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+      await scope.read(themeModeProvider.notifier).select(mode);
+      await tester.pumpAndSettle();
+      for (final view in tester.widgetList<UiKitView>(find.byType(UiKitView))) {
+        expect(view.viewType, 'aret/controlGlass');
+        expect((view.creationParams as Map)['dark'], mode == ThemeMode.dark);
+      }
+    }
+    final routes = scope.read(mapLayersProvider).routes;
+    await tester.tap(find.byTooltip('Percorsi'));
+    await tester.pumpAndSettle();
+    expect(scope.read(mapLayersProvider).routes, !routes);
+    expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(surfaces, findsNothing);
+    expect(find.byType(UiKitView), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('the controls draw what they do: layer toggles, a quiet search hint', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -869,6 +913,7 @@ void main() {
         expect(tester.getRect(start).bottom, lessThan(tester.getRect(footer).top));
         expect(start.hitTestable(), findsOneWidget);
         expect(find.text('Salvataggio sul dispositivo'), findsOneWidget);
+        expect(find.ancestor(of: start, matching: find.byType(BackdropFilter)), findsNothing);
         expect(
           find.byWidgetPredicate(
             (w) => w is Text && w.data == 'Registra' && w.style == Minimal.panelTitle,

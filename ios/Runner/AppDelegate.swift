@@ -19,6 +19,11 @@ import UIKit
       freeRecording = FreeRecording(messenger: registrar.messenger())
       let messenger = registrar.messenger()
       if #available(iOS 26.0, *) {
+        #if compiler(>=6.2)
+        registrar.register(ControlGlassFactory(), withId: "aret/controlGlass")
+        FlutterMethodChannel(name: "aret/controlGlass", binaryMessenger: messenger)
+          .setMethodCallHandler { _, result in result(true) }
+        #endif
         registrar.register(TabFactory(messenger), withId: "aret/tabs")
         FlutterMethodChannel(name: "aret/tabs", binaryMessenger: messenger)
           .setMethodCallHandler { _, result in result(true) }
@@ -107,3 +112,34 @@ private final class NativeTabs: NSObject, FlutterPlatformView, UITabBarDelegate 
     channel.invokeMethod("select", arguments: item.tag)
   }
 }
+
+
+#if compiler(>=6.2)
+/// Only the backdrop is native. Flutter retains the original hit targets, focus and semantics.
+@available(iOS 26.0, *)
+private final class ControlGlassFactory: NSObject, FlutterPlatformViewFactory {
+  func createArgsCodec() -> (FlutterMessageCodec & NSObjectProtocol) {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+
+  func create(withFrame frame: CGRect, viewIdentifier id: Int64, arguments args: Any?) -> FlutterPlatformView {
+    ControlGlass(frame: frame, options: args as? [String: Any])
+  }
+}
+
+@available(iOS 26.0, *)
+private final class ControlGlass: NSObject, FlutterPlatformView {
+  private let surface = UIVisualEffectView(effect: UIGlassEffect(style: .regular))
+
+  init(frame: CGRect, options: [String: Any]?) {
+    super.init()
+    surface.frame = frame
+    surface.cornerConfiguration = .uniformCorners(radius: .fixed(options?["radius"] as? Double ?? 24))
+    surface.overrideUserInterfaceStyle = options?["dark"] as? Bool == true ? .dark : .light
+    surface.isUserInteractionEnabled = false
+    surface.accessibilityElementsHidden = true
+  }
+
+  func view() -> UIView { surface }
+}
+#endif

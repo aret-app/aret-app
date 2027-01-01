@@ -47,6 +47,7 @@ class LayerToggles extends ConsumerWidget {
       return _Menu(radar: radar, onFit: onFit, layers: layers, switches: switches);
     }
     return Glass(
+      control: true,
       radius: 23,
       child: Flex(
         direction: layout == TogglesLayout.row ? Axis.horizontal : Axis.vertical,
@@ -171,6 +172,7 @@ class _Menu extends StatelessWidget {
           ),
         );
     return Glass(
+      control: true,
       radius: 22,
       child: PopupMenuButton<_Item>(
         tooltip: context.words('Layers and view', 'Livelli e vista'),

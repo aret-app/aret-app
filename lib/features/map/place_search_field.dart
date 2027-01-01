@@ -218,6 +218,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
           )
         else if (widget.floating)
           Glass(
+            control: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,

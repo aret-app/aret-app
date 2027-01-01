@@ -228,6 +228,7 @@ class LiveMapCredits extends ConsumerWidget {
       Padding(
         padding: const EdgeInsets.only(right: 11),
         child: Glass(
+          control: true,
           child: IconButton(
             style: IconButton.styleFrom(
               minimumSize: const Size.square(46),

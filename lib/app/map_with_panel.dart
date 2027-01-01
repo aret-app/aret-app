@@ -5,8 +5,6 @@ import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 
-import 'glass.dart';
-
 /// From this window width on, the app lays out for wide screens (tablets, the web; phones are
 /// portrait-only): a side rail instead of the bottom bar, and panels beside the map instead of a
 /// sheet over it. The only breakpoint: the navigation (`router.dart`) and the panels both use it.
@@ -302,13 +300,18 @@ class _MapWithPanelState extends State<MapWithPanel> {
                             10 + insets.right,
                             bar + 4,
                           ),
-                          child: Glass(
-                            radius: 24,
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(maxHeight: max(0, visible * .5 - 10)),
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-                                child: panel,
+                          child: Material(
+                            color: theme.colorScheme.surface,
+                            borderRadius: BorderRadius.circular(24),
+                            clipBehavior: Clip.antiAlias,
+                            child: Padding(
+                              padding: const EdgeInsets.all(1),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxHeight: max(0, visible * .5 - 10)),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                  child: panel,
+                                ),
                               ),
                             ),
                           ),
