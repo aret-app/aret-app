@@ -598,6 +598,13 @@ void main() {
         expect(target.bottom, lessThanOrEqualTo(844 - 34));
         expect(tester.getSemantics(tab), isSemantics(isSelected: true, isButton: true));
         expect(tester.widget<Text>(tab).style!.fontSize, 12);
+        if (label != 'Mappa') {
+          final role = label == 'Pianifica' ? Minimal.panelTitle : Minimal.pageTitle;
+          expect(
+            find.byWidgetPredicate((w) => w is Text && w.data == label && w.style == role),
+            findsOneWidget,
+          );
+        }
       }
     });
   }
@@ -862,6 +869,12 @@ void main() {
         expect(tester.getRect(start).bottom, lessThan(tester.getRect(footer).top));
         expect(start.hitTestable(), findsOneWidget);
         expect(find.text('Salvataggio sul dispositivo'), findsOneWidget);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Registra' && w.style == Minimal.panelTitle,
+          ),
+          findsOneWidget,
+        );
       }
     }
     await tester.tap(find.text('Segui un itinerario'));

@@ -672,6 +672,47 @@ void main() {
 
     const panel = SingleChildScrollView(child: _panel);
 
+    testWidgets('detail menu stays anchored, dismisses outside and respects reduced motion', (
+      tester,
+    ) async {
+      recorder(local: [_local('d', 'Sentiero 42', _t0, completed: true)]);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.padding = const FakeViewPadding(right: 16);
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await pump(tester, panel);
+      final anchor = find.byTooltip('Manage activity');
+      final rename = find.widgetWithText(TextButton, 'Rename');
+      final export = find.widgetWithText(TextButton, 'Export GPX');
+      for (final reduced in [false, true]) {
+        tester.platformDispatcher.textScaleFactorTestValue = reduced ? 2 : 1;
+        tester.platformDispatcher.accessibilityFeaturesTestValue = FakeAccessibilityFeatures(
+          disableAnimations: reduced,
+          highContrast: reduced,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(anchor);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final scale = tester.widget<ScaleTransition>(
+          find.ancestor(of: rename, matching: find.byType(ScaleTransition)).first,
+        );
+        expect(scale.scale.value, reduced ? equals(1.0) : inExclusiveRange(.95, 1));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(rename).top, greaterThanOrEqualTo(tester.getRect(anchor).bottom));
+        expect(tester.getRect(export).right, lessThanOrEqualTo(304));
+        expect(tester.getRect(export).left, tester.getRect(rename).left);
+        expect(tester.getSize(rename).height, greaterThanOrEqualTo(44));
+        expect(tester.getSemantics(export), isSemantics(hasTapAction: true));
+        await tester.tapAt(const Offset(12, 420));
+        await tester.pumpAndSettle();
+        expect(rename, findsNothing);
+        expect(find.text('Rename activity'), findsNothing);
+      }
+    });
+
     testWidgets('on the phone only while sync is off', (tester) async {
       final calls = recorder(local: [_local('d', 'Sentiero 42', _t0, completed: false)]);
       final api = FakeApi({});

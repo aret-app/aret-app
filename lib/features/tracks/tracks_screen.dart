@@ -194,12 +194,13 @@ class TracksScreen extends ConsumerWidget {
           child: Material(
             type: MaterialType.transparency,
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
               children: [
-                Text(context.words('Tracks', 'Attività'), style: Minimal.title),
+                Text(context.words('Tracks', 'Attività'), style: Minimal.pageTitle),
+                Minimal.subtitleGap,
                 Text(
                   context.words('Your hikes', 'Le tue escursioni'),
-                  style: Minimal.note(context),
+                  style: Minimal.subtitle(context),
                 ),
                 const SizedBox(height: 14),
                 if (running != null)
@@ -216,8 +217,9 @@ class TracksScreen extends ConsumerWidget {
                         MaterialLocalizations.of(context)
                             .formatMonthYear(activity.started.toLocal())
                             .toUpperCase(),
-                        style: Minimal.note(context)
-                            .copyWith(letterSpacing: 1, fontWeight: FontWeight.bold),
+                        style: Minimal.label.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ActivityCard(activity, key: ValueKey(activity.id)),
@@ -1043,48 +1045,7 @@ class _Numbers extends StatelessWidget {
             Expanded(
               child: Text(title, style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1)),
             ),
-            PopupMenuButton<String>(
-              color: theme.colorScheme.surface,
-              surfaceTintColor: Colors.transparent,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(20),
-                side: BorderSide(color: theme.colorScheme.outlineVariant, width: .5),
-              ),
-              position: PopupMenuPosition.under,
-              tooltip: context.words('Manage activity', 'Gestisci attività'),
-              icon: const Icon(Icons.more_horiz),
-              onSelected: (action) {
-                if (action == 'rename') {
-                  onRename(title);
-                } else {
-                  onExport?.call();
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'rename',
-                  child: Row(
-                    spacing: 12,
-                    children: [
-                      const Icon(Icons.edit_outlined, size: 19),
-                      Flexible(child: Text(context.words('Rename', 'Rinomina'))),
-                    ],
-                  ),
-                ),
-                if (onExport != null)
-                  PopupMenuItem(
-                    value: 'export',
-                    child: Row(
-                      spacing: 12,
-                      children: [
-                        const Icon(Icons.file_download_outlined, size: 20),
-                        Flexible(child: Text(context.words('Export GPX', 'Esporta GPX'))),
-                      ],
-                    ),
-                  ),
-              ],
-            ),
+            _ActivityMenu(onRename: () => onRename(title), onExport: onExport),
           ],
         ),
         Row(
@@ -1356,4 +1317,149 @@ class _HistoryMapState extends ConsumerState<_HistoryMap> {
       ),
     );
   }
+}
+
+enum _ActivityAction { rename, export }
+
+/// A modal menu at the trailing edge of the detail header. The barrier consumes
+/// outside taps so dismissing the menu cannot also open the underlying map.
+class _ActivityMenu extends StatelessWidget {
+  const _ActivityMenu({required this.onRename, required this.onExport});
+  final VoidCallback onRename;
+  final VoidCallback? onExport;
+
+  Future<void> _open(BuildContext context) async {
+    final button = context.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject()!
+            as RenderBox;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final action = await showGeneralDialog<_ActivityAction>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: reduced ? Duration.zero : const Duration(milliseconds: 160),
+      transitionBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+        child: child,
+      ),
+      pageBuilder: (context, animation, _) {
+        final safe = MediaQuery.paddingOf(context) + const EdgeInsets.all(8);
+        return LayoutBuilder(
+          builder: (context, box) {
+            // Re-evaluate the menu origin if the safe area or screen size changes.
+            if (!button.attached) return const SizedBox.shrink();
+            final anchor = button.localToGlobal(Offset.zero, ancestor: overlay) & button.size;
+            final below = box.maxHeight - safe.bottom - anchor.bottom;
+            final above = anchor.top - safe.top;
+            final rows = onExport == null ? 1.0 : 2.0;
+            final flip =
+                below < MediaQuery.textScalerOf(context).scale(44 * rows + 9) && above > below;
+            final right = math.max(safe.right, box.maxWidth - anchor.right);
+            final scale = animation
+                .drive(CurveTween(curve: Curves.easeOutCubic))
+                .drive(Tween(begin: .95, end: 1.0));
+            return Stack(
+              children: [
+                Positioned(
+                  right: right,
+                  top: flip ? null : anchor.bottom,
+                  bottom: flip ? box.maxHeight - anchor.top : null,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: math.max(0, box.maxWidth - right - safe.left),
+                      maxHeight: math.max(0, flip ? above : below),
+                    ),
+                    child: ScaleTransition(
+                      alignment: flip ? Alignment.bottomRight : Alignment.topRight,
+                      scale: scale,
+                      child: _surface(context),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case _ActivityAction.rename:
+        onRename();
+      case _ActivityAction.export:
+        onExport?.call();
+      case null:
+        break;
+    }
+  }
+
+  Widget _surface(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final contrast = MediaQuery.highContrastOf(context);
+    Widget item(_ActivityAction value, IconData icon, String label) => TextButton(
+      onPressed: () => Navigator.of(context).pop(value),
+      style: TextButton.styleFrom(
+        foregroundColor: colors.onSurface,
+        minimumSize: const Size(0, 44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(icon, size: 18),
+          Flexible(
+            child: Text(
+              label,
+              style: Minimal.label.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+    return Material(
+      color: colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(
+          color: contrast ? colors.onSurface : colors.outlineVariant,
+          width: contrast ? 1.5 : .5,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(4),
+        child: IntrinsicWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              item(
+                _ActivityAction.rename,
+                Icons.edit_outlined,
+                context.words('Rename', 'Rinomina'),
+              ),
+              if (onExport != null) ...[
+                const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Minimal.rule),
+                item(
+                  _ActivityAction.export,
+                  Icons.file_download_outlined,
+                  context.words('Export GPX', 'Esporta GPX'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: context.words('Manage activity', 'Gestisci attività'),
+    icon: const Icon(Icons.more_horiz),
+    onPressed: () => _open(context),
+  );
 }

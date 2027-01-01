@@ -13,6 +13,16 @@ abstract final class Minimal {
     fontWeight: FontWeight.w700,
   );
 
+  /// Top-level pages, distinct from the large route titles.
+  static final pageTitle = title.copyWith(fontSize: 30, height: 1.16, letterSpacing: -1);
+
+  /// Map panels share the page hierarchy at a smaller scale.
+  static final panelTitle = pageTitle.copyWith(fontSize: 24, letterSpacing: -.65);
+
+  /// Secondary line immediately under a page or panel title.
+  static TextStyle subtitle(BuildContext context) => note(context, 13);
+  static const subtitleGap = SizedBox(height: 4);
+
   /// A section heading (16 pt).
   static const heading = TextStyle(
     fontSize: 16,

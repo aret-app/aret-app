@@ -543,8 +543,8 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(context.words('Record', 'Registra'), style: Minimal.heading.copyWith(fontSize: 24)),
-          const SizedBox(height: 6),
+          Text(context.words('Record', 'Registra'), style: Minimal.panelTitle),
+          Minimal.subtitleGap,
           Row(
             children: [
               Icon(
@@ -561,7 +561,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
                     : scheme.onSurfaceVariant,
               ),
               const SizedBox(width: 8),
-              Expanded(child: Text(gps)),
+              Expanded(child: Text(gps, style: Minimal.subtitle(context))),
             ],
           ),
           if (unavailable) Text(_errorMessage(context, access), style: Minimal.note(context)),

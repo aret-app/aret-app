@@ -301,8 +301,8 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
               _failure(context, error),
               const SizedBox(height: 6),
             ],
-            Text(context.words('Plan', 'Pianifica'), style: Minimal.title.copyWith(fontSize: 24)),
-            const SizedBox(height: 6),
+            Text(context.words('Plan', 'Pianifica'), style: Minimal.panelTitle),
+            Minimal.subtitleGap,
             Text(
               planned.trace != null
                   ? context.words(
@@ -310,7 +310,7 @@ class _PlanScreenState extends ConsumerState<PlanScreen> {
                       'Percorso dalla tua escursione. Cambia i punti per pianificarne un altro.',
                     )
                   : context.words('Choose a start and destination.', 'Scegli partenza e arrivo.'),
-              style: Minimal.note(context),
+              style: Minimal.subtitle(context),
             ),
             const SizedBox(height: 8),
             _editor(context, planner, planned),
