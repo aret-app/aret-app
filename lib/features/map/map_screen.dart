@@ -184,6 +184,25 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     }
     if (layers == null || ref.read(exploreProvider).tours != null) return;
     final explore = ref.read(exploreProvider.notifier);
+    final flow = ref.read(recordFlowProvider);
+    if (flow == RecordFlow.details) {
+      ref.read(recordFlowProvider.notifier).summarize();
+      return;
+    }
+    // Keep the recording choice on empty map taps. A second hit on the
+    // selected trail opens its existing panel without replacing the route.
+    if ((flow == RecordFlow.summary || flow == RecordFlow.prepare) &&
+        ref.read(exploreProvider).route != null) {
+      final hit = await layers.prebuiltRouteAt(point);
+      if (!mounted || hit == null || ref.read(recordFlowProvider) != flow) return;
+      if (hit.osmId == ref.read(exploreProvider).route?.osmId) {
+        ref.read(recordFlowProvider.notifier).details();
+      } else {
+        explore.openRoute(hit);
+        ref.read(recordFlowProvider.notifier).summarize();
+      }
+      return;
+    }
     if (await layers.peakAt(point) case final peak?) {
       await _openPeak(peak);
       return;
@@ -234,7 +253,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       _initialCamera = false;
       _draw(next);
       if (flow == RecordFlow.catalogue && (next.route != null || next.tour?.value != null)) {
-        controller.open();
+        controller.summarize();
       }
     });
     final state = ref.watch(exploreProvider);
@@ -246,10 +265,12 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final detail = state.tour;
     final radar = ref.watch(mapLayersProvider.select((s) => s.radar));
     final session = live && flow != RecordFlow.browse;
-    final preparing = !live && (flow == RecordFlow.prepare || flow == RecordFlow.free);
+    final inspecting = flow == RecordFlow.details;
+    final selected = flow == RecordFlow.prepare || flow == RecordFlow.summary;
+    final preparing = !live && (selected || flow == RecordFlow.free);
     final recordingHeader = session || preparing;
     final back = detail != null && !recordingHeader;
-    final selected = flow == RecordFlow.prepare;
+
     final tour = detail?.value?.tour;
     final route = state.route;
     // A pre-built route's line comes with its detail.
@@ -288,7 +309,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
     final panel = _editing || preparing || session
         ? null
         : switch (state) {
-            ExploreState(:final route?) => _PrebuiltRoutePanel(route: route),
+            ExploreState(:final route?) => _PrebuiltRoutePanel(
+              route: route,
+              onClose: inspecting ? controller.summarize : null,
+            ),
             ExploreState(place: null) => null,
             ExploreState(tour: final tour?) => _TourPanel(
               tour: tour,
@@ -323,6 +347,15 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           ),
       ],
     );
+    Widget preparation = choosing ? catalogue : RecordButton(choice: choice);
+    if (!MediaQuery.disableAnimationsOf(context) && !MediaQuery.accessibleNavigationOf(context)) {
+      preparation = AnimatedSize(
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        alignment: Alignment.bottomCenter,
+        child: preparation,
+      );
+    }
     return PopScope(
       canPop:
           flow == RecordFlow.closed &&
@@ -334,6 +367,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         if (didPop) return;
         if (radar) {
           ref.read(mapLayersProvider.notifier).setRadar(false);
+          return;
+        }
+        if (inspecting) {
+          controller.summarize();
           return;
         }
         if (flow != RecordFlow.closed) {
@@ -379,7 +416,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               )
             : null,
         recordingSheet: recordingHeader || choosing,
-        action: recordingHeader || choosing || _editing && flow == RecordFlow.catalogue
+        action: inspecting
+            ? TextButton.icon(
+                onPressed: controller.summarize,
+                icon: const Icon(Icons.arrow_back),
+                label: Text(context.words('Back to recording', 'Torna a Registra')),
+              )
+            : recordingHeader || choosing || _editing && flow == RecordFlow.catalogue
             ? null
             : flow == RecordFlow.catalogue
             ? catalogue
@@ -422,6 +465,13 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             layers.onRouteTapped = (index) {
               final state = ref.read(exploreProvider);
               final tours = state.tours?.value?.tours;
+              final mode = ref.read(recordFlowProvider);
+              if (!ref.read(mapLayersProvider).radar &&
+                  state.tour?.value != null &&
+                  (mode == RecordFlow.summary || mode == RecordFlow.prepare)) {
+                controller.details();
+                return;
+              }
               if (!ref.read(mapLayersProvider).radar &&
                   state.tour == null &&
                   tours != null &&
@@ -496,7 +546,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                                   minimumSize: const Size(48, 48),
                                   foregroundColor: Theme.of(context).colorScheme.onSurface,
                                 ),
-                                onPressed: explore.closeTour,
+                                onPressed: inspecting ? controller.summarize : explore.closeTour,
                                 icon: const Icon(Icons.arrow_back, size: 18),
                                 label: Text(
                                   context.words('Hike', 'Escursione'),
@@ -546,10 +596,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             },
           ),
         ),
-        panel: choosing
-            ? catalogue
-            : recordingHeader && !_editing
-            ? RecordButton(choice: choice)
+        panel: choosing || (preparing && !_editing)
+            ? preparation
+            : session && !_editing
+            ? const RecordButton()
             : panel,
       ),
     );
@@ -904,7 +954,8 @@ class _TourPanel extends ConsumerWidget {
 
 /// A pre-built route's details: numbers and data only, as the route tiles carry them.
 class _PrebuiltRoutePanel extends ConsumerWidget {
-  const _PrebuiltRoutePanel({required this.route});
+  const _PrebuiltRoutePanel({required this.route, this.onClose});
+  final VoidCallback? onClose;
 
   final PrebuiltRoute route;
 
@@ -936,7 +987,7 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
             IconButton(
               tooltip: context.words('Close', 'Chiudi'),
               icon: const Icon(Icons.close),
-              onPressed: ref.read(exploreProvider.notifier).clear,
+              onPressed: onClose ?? ref.read(exploreProvider.notifier).clear,
             ),
           ],
         ),
@@ -990,7 +1041,8 @@ class _PrebuiltRoutePanel extends ConsumerWidget {
           ),
         ],
         // Recording starts anywhere along the route: its geometry comes with its detail
-        if (ref.watch(freeRecordingSupportedProvider) &&
+        if (onClose == null &&
+            ref.watch(freeRecordingSupportedProvider) &&
             !ref.watch(recordingProvider).recording &&
             ref.watch(pausedHikeProvider) == null)
           switch (ref.watch(routeDetailProvider(route.osmId))) {

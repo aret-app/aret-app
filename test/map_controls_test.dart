@@ -15,6 +15,7 @@ import 'package:aret/features/map/layer_toggles.dart';
 import 'package:aret/features/map/map_layers.dart';
 import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/map/place_search_field.dart';
+import 'package:aret/features/map/prebuilt_route.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/position.dart';
@@ -68,6 +69,18 @@ class RecordingCamera implements MapLibreMapController {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+/// Synthetic tile hits, using the same map callbacks as the native view.
+class _TrailLayers extends RouteLayers {
+  _TrailLayers() : super(RecordingCamera());
+  int id = 1;
+  @override
+  Future<Never?> peakAt(Point<double> point) async => null;
+  @override
+  Future<PrebuiltRoute?> prebuiltRouteAt(Point<double> point) async => PrebuiltRoute.fromProperties(
+    {'osm_id': id, 'name': 'Sentiero $id', 'length_m': 2000, 'complete': true},
+  );
 }
 
 /// Hands the map on screen its layers, drawing on [camera] and seeing the map as laid out.
@@ -498,6 +511,103 @@ void main() {
       ]);
     });
   }
+
+  testWidgets('record from a trail tap, inspect, return and change on a small phone', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    final kratos = FakeKratos();
+    for (final id in [1, 2]) {
+      kratos.api.routes['/api/places/v1/routes/$id'] = (_) => (
+        status: 200,
+        body: {
+          'data': fixture('tours_answer')['data'],
+          'route': {
+            'osm_id': id,
+            'name': 'Sentiero $id',
+            'cai': false,
+            'difficulty': 'E',
+            'length_m': 2000,
+            'complete': true,
+            'start': [10, 44],
+            'pieces': 1,
+            'missing_ways': 0,
+            'has_sub_routes': false,
+            'osm_url': 'https://www.openstreetmap.org/relation/$id',
+            'geometry': {
+              'type': 'MultiLineString',
+              'coordinates': [
+                [
+                  [10, 44],
+                  [10.02, 44],
+                ],
+              ],
+            },
+          },
+        },
+      );
+    }
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      canRecord: true,
+      kratos: kratos,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    final layers = _TrailLayers();
+    MapLibreMap map() => tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    tester.widget<AretMap>(find.byType(AretMap)).onReady(layers);
+    Future<void> settle() async {
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapTrail() async {
+      map().onMapClick!(const Point(30.0, 80.0), const LatLng(44, 10));
+      await settle();
+    }
+
+    await settle();
+    await tester.tap(find.text('Registra'));
+    await settle();
+    await tester.ensureVisible(find.text('Segui un itinerario'));
+    await tester.tap(find.text('Segui un itinerario'));
+    await settle();
+    await tapTrail();
+    expect(find.text('Sentiero 1'), findsOneWidget);
+    expect(find.text('Avvia registrazione'), findsNothing);
+    expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
+    expect(find.text('Fonti').hitTestable(), findsOneWidget);
+    expect(map().zoomGesturesEnabled, isTrue);
+    expect(map().scrollGesturesEnabled, isTrue);
+    map().onCameraMoveStarted!(CameraMoveReason.gesture);
+    await tapTrail();
+    expect(find.text('Apri in OpenStreetMap'), findsOneWidget);
+    expect(find.byType(StartRecordingButton), findsNothing);
+    await tester.tap(find.text('Torna a Registra'));
+    await settle();
+    await tester.tap(find.text('Sentiero 1'));
+    await settle();
+    expect(find.text('Avvia registrazione'), findsOneWidget);
+    final start = tester.widget<StartRecordingButton>(find.byType(StartRecordingButton));
+    expect(start.confirm, isTrue);
+    expect(find.text('In attesa della posizione'), findsOneWidget);
+    await tester.ensureVisible(find.text('Cambia itinerario'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cambia itinerario'));
+    await settle();
+    layers.id = 2;
+    await tapTrail();
+    expect(find.text('Sentiero 2'), findsOneWidget);
+    expect(find.text('Sentiero 1'), findsNothing);
+    expect(find.text('Avvia registrazione'), findsNothing);
+  });
 
   testWidgets('location waits for a fix and pans only on demand', (tester) async {
     final camera = RecordingCamera();

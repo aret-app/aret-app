@@ -422,7 +422,7 @@ String stopwatch(Duration elapsed) {
 }
 
 /// Preparation lives in the map branch, independently of native session state.
-enum RecordFlow { closed, prepare, catalogue, free, browse }
+enum RecordFlow { closed, prepare, catalogue, summary, details, free, browse }
 
 /// Controls the map's inline recording sheet.
 final recordFlowProvider = NotifierProvider<RecordFlowController, RecordFlow>(
@@ -435,6 +435,8 @@ class RecordFlowController extends Notifier<RecordFlow> {
   RecordFlow build() => RecordFlow.closed;
   void open() => state = RecordFlow.prepare;
   void browse() => state = RecordFlow.browse;
+  void summarize() => state = RecordFlow.summary;
+  void details() => state = RecordFlow.details;
   void choose() => state = RecordFlow.catalogue;
   void free() => state = RecordFlow.free;
   void close() => state = RecordFlow.closed;
@@ -503,6 +505,59 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
     if (!status.recording && paused == null) {
       final flow = ref.read(recordFlowProvider.notifier);
       final choice = widget.choice;
+      final folded = ref.watch(recordFlowProvider) == RecordFlow.summary;
+      final toggle = folded ? flow.open : flow.summarize;
+      final card = choice == null
+          ? null
+          : Semantics(
+              button: true,
+              expanded: !folded,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: toggle,
+                onVerticalDragEnd: (d) {
+                  if ((d.primaryVelocity ?? 0) * (folded ? -1 : 1) > 0) toggle();
+                },
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    color: scheme.onSurface.withValues(alpha: .07),
+                  ),
+                  padding: const EdgeInsets.all(10),
+                  child: Row(
+                    children: [
+                      const AretMark(size: 30),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              choice.title,
+                              style: Minimal.heading,
+                              maxLines: folded ? 1 : null,
+                              overflow: folded ? TextOverflow.ellipsis : null,
+                            ),
+                            Text(
+                              [
+                                km(choice.length, italian: context.italian),
+                                if (choice.ascent case final a?) '↑ ${metresText(a)}',
+                                if (choice.minutes case final m?) hoursMinutes(m),
+                              ].join(' · '),
+                              style: Minimal.note(context, 13),
+                              maxLines: folded ? 1 : null,
+                              overflow: folded ? TextOverflow.ellipsis : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(folded ? Icons.expand_less : Icons.expand_more),
+                    ],
+                  ),
+                ),
+              ),
+            );
+      if (folded && card != null) return card;
       final here = ref.watch(recentPositionProvider);
       final access = ref.watch(locationAccessProvider).value;
       final ready = access == 'allowed' && here != null;
@@ -580,35 +635,7 @@ class _RecordButtonState extends ConsumerState<RecordButton> {
             choice == null ? flow.choose : flow.open,
           ),
           if (choice != null) ...[
-            Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(14),
-                color: scheme.onSurface.withValues(alpha: .07),
-              ),
-              padding: const EdgeInsets.all(10),
-              child: Row(
-                children: [
-                  const AretMark(size: 30),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(choice.title, style: Minimal.heading),
-                        Text(
-                          [
-                            km(choice.length, italian: context.italian),
-                            if (choice.ascent case final a?) '↑ ${metresText(a)}',
-                            if (choice.minutes case final m?) hoursMinutes(m),
-                          ].join(' · '),
-                          style: Minimal.note(context, 13),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
+            ?card,
             const SizedBox(height: 6),
             FilledButton(
               style: activityAction(context, neutral: true),
