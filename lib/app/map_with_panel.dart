@@ -29,6 +29,7 @@ class MapWithPanel extends StatefulWidget {
     this.overlay,
     this.bottom,
     this.credit,
+    this.creditGap = 0,
     this.compact = false,
     this.profile = false,
     this.focusOverlay,
@@ -67,6 +68,9 @@ class MapWithPanel extends StatefulWidget {
   /// Controls above the attribution when no exclusive overlay is active.
   final Widget? bottom;
   final Widget? credit;
+
+  /// Extra clearance for floating controls above the navigation bar.
+  final double creditGap;
 
   @override
   State<MapWithPanel> createState() => _MapWithPanelState();
@@ -180,7 +184,7 @@ class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderSt
         else ...[
           if (overlay != null && inStack)
             Positioned.fill(
-              bottom: covered + (widget.credit == null ? 0 : credits),
+              bottom: covered + (widget.credit == null ? 0 : credits + widget.creditGap),
               // On phones it ends above the bar already: its own safe area only at the top
               child: MediaQuery.removePadding(
                 context: context,
@@ -188,7 +192,10 @@ class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderSt
                 child: overlay,
               ),
             ),
-          if (!underSheet) ?bottomWith(credits),
+          if (!underSheet && widget.creditGap > 0)
+            Positioned.fill(bottom: widget.creditGap, child: bottomWith(credits)!)
+          else if (!underSheet)
+            ?bottomWith(credits),
         ],
       ],
     );

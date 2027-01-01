@@ -300,6 +300,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
           };
     final choosing = flow == RecordFlow.catalogue && panel == null && !_editing;
     final plainMap = panel == null && !recordingHeader && !choosing;
+    final size = MediaQuery.sizeOf(context);
+    final gap = plainMap && size.width < wideLayout && size.height >= 480 ? 24.0 : 0.0;
     final credits = LiveMapCredits(key: plainMap ? _credits : null, layers: () => _layers);
     final toggleKey = plainMap ? _layerControls : null;
     final catalogue = Row(
@@ -349,9 +351,22 @@ class _MapScreenState extends ConsumerState<MapScreen> {
         }
       },
       child: MapWithPanel(
+        creditGap: gap,
         focusOverlay: radar
             ? RadarFocus(
-                credits: credits,
+                // The radar card takes over the clearance as it slides in.
+                credits: Builder(
+                  builder: (context) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      credits,
+                      SizeTransition(
+                        sizeFactor: ReverseAnimation(MapWithPanel.focusProgressOf(context)),
+                        child: SizedBox(height: gap),
+                      ),
+                    ],
+                  ),
+                ),
                 toggles: LayerToggles(key: toggleKey),
                 title: switch (detail?.value) {
                   final answer? => tourCardTitle(

@@ -582,10 +582,27 @@ void main() {
         }
       }
     }
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
     final map = tester.element(find.byType(MapLibreMap));
     final layer = find.byTooltip('Radar meteo');
-    final anchor = tester.getCenter(layer);
     final location = find.bySemanticsLabel('La mia posizione');
+    final footer = tester.getTopLeft(find.byKey(const ValueKey('navigation-footer'))).dy;
+    expect(footer - tester.getBottomLeft(location).dy, greaterThanOrEqualTo(24));
+    expect(tester.getCenter(find.text('Fonti')).dy, closeTo(tester.getCenter(location).dy, 1));
+    expect(tester.getBottomLeft(layer).dy, lessThan(tester.getTopLeft(location).dy));
+    await tester.tap(layer);
+    await settle();
+    expect(tester.getBottomLeft(layer).dy, lessThan(tester.getTopLeft(location).dy));
+    expect(
+      tester.getBottomLeft(location).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(RadarBar)).dy),
+    );
+    await tester.tap(layer);
+    await settle();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final anchor = tester.getCenter(layer);
     final base = tester.getCenter(location).dy;
     await tester.tap(layer);
     await tester.pump();
