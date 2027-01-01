@@ -400,6 +400,20 @@ void main() {
         await deleteCard(tester, 'Local hike');
         expect(find.text('It will be removed from this iPhone.'), findsOneWidget);
         expect(find.text('Delete activity?'), findsOneWidget);
+        final remove = find.widgetWithText(TextButton, 'Delete');
+        final cancel = find.widgetWithText(TextButton, 'Cancel');
+        final scheme = Theme.of(tester.element(remove)).colorScheme;
+        expect(tester.getSize(remove).height, greaterThanOrEqualTo(44));
+        expect(tester.getSemantics(remove), isSemantics(isButton: true, hasTapAction: true));
+        expect(tester.widget<TextButton>(remove).style!.foregroundColor!.resolve({}), scheme.error);
+        expect(
+          tester.widget<TextButton>(cancel).style!.foregroundColor!.resolve({}),
+          scheme.onSurface,
+        );
+        expect(
+          find.descendant(of: find.byType(Dialog), matching: find.byType(FilledButton)),
+          findsNothing,
+        );
         await tester.tap(find.text(choice));
         await settle(tester);
       }

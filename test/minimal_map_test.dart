@@ -582,12 +582,46 @@ void main() {
         }
       }
     }
-    await tester.tap(find.byTooltip('Radar meteo'));
+    final map = tester.element(find.byType(MapLibreMap));
+    final layer = find.byTooltip('Radar meteo');
+    final anchor = tester.getCenter(layer);
+    final location = find.bySemanticsLabel('La mia posizione');
+    final base = tester.getCenter(location).dy;
+    await tester.tap(layer);
+    await tester.pump();
+    expect(tester.getCenter(location).dy, closeTo(base, 1));
+    await tester.pump(const Duration(milliseconds: 130));
+    final entering = tester.getCenter(location).dy;
+    expect(find.text('Fonti').hitTestable(), findsOneWidget);
     await settle();
+    final raised = tester.getCenter(location).dy;
+    expect(entering, inExclusiveRange(raised, base));
+    expect(tester.getCenter(layer), anchor);
+    expect(find.textContaining('Ultimo frame'), findsOneWidget);
     await tester.tap(find.byTooltip('Chiudi radar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 105));
+    expect(tester.getCenter(location).dy, inExclusiveRange(raised, base));
+    expect(find.text('Fonti').hitTestable(), findsOneWidget);
     await tester.pumpAndSettle();
+    expect(tester.element(find.byType(MapLibreMap)), same(map));
+    expect(tester.getCenter(location).dy, base);
+    expect(tester.getCenter(layer), anchor);
     expect(on('Radar meteo'), isFalse, reason: "the card's X turns it off");
     expect(find.byType(RadarBar), findsNothing);
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    await tester.tap(layer);
+    await tester.pump();
+    expect(tester.getCenter(location).dy, lessThan(base));
+    await settle();
+    await tester.tap(find.text('Radar meteo'));
+    await tester.pump();
+    expect(find.byType(RadarBar), findsNothing);
+    expect(tester.getCenter(location).dy, base);
     // A hint, not typed text: the secondary colour, regular weight
     final field = tester.widget<TextField>(find.byType(TextField));
     final hint = field.decoration!.hintStyle!;

@@ -96,6 +96,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
   /// The search field or the back button at the top, measured after layout: what is left for the
   /// layer buttons.
   final _top = GlobalKey();
+  // Reparent the existing platform views when the plain map opens radar.
+  final _layerControls = GlobalKey();
+  final _credits = GlobalKey();
   Size _topSize = const Size(0, 48);
 
   @override
@@ -296,6 +299,9 @@ class _MapScreenState extends ConsumerState<MapScreen> {
             _ => _PlacePanel(place: state.place!),
           };
     final choosing = flow == RecordFlow.catalogue && panel == null && !_editing;
+    final plainMap = panel == null && !recordingHeader && !choosing;
+    final credits = LiveMapCredits(key: plainMap ? _credits : null, layers: () => _layers);
+    final toggleKey = plainMap ? _layerControls : null;
     final catalogue = Row(
       children: [
         Expanded(
@@ -345,7 +351,8 @@ class _MapScreenState extends ConsumerState<MapScreen> {
       child: MapWithPanel(
         focusOverlay: radar
             ? RadarFocus(
-                credits: LiveMapCredits(layers: () => _layers),
+                credits: credits,
+                toggles: LayerToggles(key: toggleKey),
                 title: switch (detail?.value) {
                   final answer? => tourCardTitle(
                     answer.place.name ?? answer.tour.title,
@@ -373,7 +380,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                 loop: true,
               )
             : null,
-        credit: LiveMapCredits(layers: () => _layers),
+        credit: credits,
         // Room for one button: the menu beside Escursione, else under the search field
         controls: back ? 10 + max(_topSize.height, 44) + 8 : 10 + _topSize.height + 10 + 44 + 8,
         map: AretMap(
@@ -454,7 +461,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               final beside = layout == TogglesLayout.collapsed
                   ? back
                   : besideBack(layout == TogglesLayout.row ? extent : 44);
-              final toggles = LayerToggles(onFit: fit, layout: layout);
+              final toggles = LayerToggles(key: toggleKey, onFit: fit, layout: layout);
               return SingleChildScrollView(
                 hitTestBehavior: HitTestBehavior.deferToChild,
                 padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),

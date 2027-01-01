@@ -73,49 +73,77 @@ Future<bool> _deleteAfterAsking(
     context: context,
     builder: (context) {
       final colors = Theme.of(context).colorScheme;
+      Widget action(bool delete) => TextButton(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 48),
+          foregroundColor: delete ? colors.error : colors.onSurface,
+          textStyle: Minimal.label.copyWith(
+            fontSize: 15,
+            fontWeight: delete ? FontWeight.w600 : FontWeight.w500,
+          ),
+          shape: const RoundedRectangleBorder(),
+        ),
+        onPressed: () => Navigator.pop(context, delete),
+        child: Text(
+          delete ? context.words('Delete', 'Elimina') : context.words('Cancel', 'Annulla'),
+        ),
+      );
       return Dialog(
         elevation: 0,
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    context.words('Delete activity?', 'Eliminare attività?'),
-                    textAlign: TextAlign.center,
-                    style: Minimal.heading.copyWith(fontSize: 23),
-                  ),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        constraints: const BoxConstraints(maxWidth: 300),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+                child: Column(
+                  children: [
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        context.words('Delete activity?', 'Eliminare attività?'),
+                        textAlign: TextAlign.center,
+                        style: Minimal.heading,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(name, textAlign: TextAlign.center, style: Minimal.label),
+                    const SizedBox(height: 4),
+                    Text(
+                      context.words('It will be removed $where.', 'Verrà rimossa $where.'),
+                      textAlign: TextAlign.center,
+                      style: Minimal.subtitle(context),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 6),
-                Text(name, textAlign: TextAlign.center, style: Minimal.note(context, 17)),
-                const SizedBox(height: 14),
-                Text(
-                  context.words('It will be removed $where.', 'Verrà rimossa $where.'),
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 20),
-                ActivityActions(
-                  first: FilledButton(
-                    style: activityAction(context, neutral: true),
-                    onPressed: () => Navigator.pop(context, false),
-                    child: Text(context.words('Cancel', 'Annulla')),
-                  ),
-                  second: FilledButton(
-                    style: activityAction(context, destructive: true),
-                    onPressed: () => Navigator.pop(context, true),
-                    child: Text(context.words('Delete', 'Elimina')),
-                  ),
-                ),
-              ],
-            ),
+              ),
+              Minimal.rule,
+              LayoutBuilder(
+                builder: (context, box) =>
+                    box.maxWidth < MediaQuery.textScalerOf(context).scale(208)
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [action(false), Minimal.rule, action(true)],
+                      )
+                    : IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: action(false)),
+                            const VerticalDivider(width: 1, thickness: 1),
+                            Expanded(child: action(true)),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
       );

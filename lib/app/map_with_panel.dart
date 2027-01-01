@@ -47,6 +47,11 @@ class MapWithPanel extends StatefulWidget {
 
   /// An exclusive map mode. The sheet stays mounted with its scroll offset.
   final Widget? focusOverlay;
+
+  /// Lets the exclusive overlay move its controls together without animating the map.
+  static Animation<double> focusProgressOf(BuildContext context) =>
+      context.findAncestorStateOfType<_MapWithPanelState>()?._progress ??
+      const AlwaysStoppedAnimation(1);
   final Widget map;
 
   /// The details; scrolls by itself.
@@ -67,7 +72,15 @@ class MapWithPanel extends StatefulWidget {
   State<MapWithPanel> createState() => _MapWithPanelState();
 }
 
-class _MapWithPanelState extends State<MapWithPanel> {
+class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderStateMixin {
+  late final _focus = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 210),
+  );
+  late final _progress = _focus.drive(CurveTween(curve: Curves.easeInOutCubic));
+  Widget? _leaving;
+
   final _sheet = DraggableScrollableController();
 
   /// Keeps [MapWithPanel.overlay]'s state (the search field) as it moves above a place panel.
@@ -76,8 +89,29 @@ class _MapWithPanelState extends State<MapWithPanel> {
   double _covered = 0;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.focusOverlay != null) _focus.value = 1;
+  }
+
+  @override
   void didUpdateWidget(MapWithPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if ((widget.focusOverlay == null) != (oldWidget.focusOverlay == null)) {
+      _leaving = null;
+      final open = widget.focusOverlay != null;
+      if (MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context)) {
+        _focus.value = open ? 1 : 0;
+      } else if (open) {
+        _focus.forward();
+      } else {
+        // Keep only the presentation until it slides away. Radar playback has already stopped.
+        _leaving = oldWidget.focusOverlay;
+        _focus.reverse().then((_) {
+          if (mounted && _focus.isDismissed) setState(() => _leaving = null);
+        });
+      }
+    }
     if (oldWidget.profile != widget.profile) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _sheet.isAttached) _sheet.reset();
@@ -87,6 +121,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _sheet.dispose();
     super.dispose();
   }
@@ -95,7 +130,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final panel = widget.panel;
-    final focused = widget.focusOverlay != null;
+    final focus = widget.focusOverlay ?? _leaving;
+    final focused = focus != null;
     // The map keeps its place in the tree (first child) whether or not there is a panel, so
     // showing or hiding the panel never recreates the map
     // [credits]: the height of the credits' row
@@ -140,7 +176,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
           child: widget.map,
         ),
         if (focused)
-          Positioned.fill(child: widget.focusOverlay!)
+          Positioned.fill(child: focus)
         else ...[
           if (overlay != null && inStack)
             Positioned.fill(
