@@ -449,24 +449,43 @@ class RouteLayers {
     });
   }
 
+  Map<String, dynamic> _point(LatLng at, Map<String, Object> properties) => {
+    'type': 'Feature',
+    'properties': properties,
+    'geometry': {
+      'type': 'Point',
+      'coordinates': [at.longitude, at.latitude],
+    },
+  };
+
+  /// Distinct circles still render without cached map fonts. A loop has concentric pins.
+  Future<void> showEndpoints(LatLng first, LatLng last, {required bool italian}) async {
+    if (!_installed) return;
+    final start = italian ? 'P' : 'S';
+    final finish = italian ? 'A' : 'F';
+    await map.setGeoJsonSource(_target, {
+      'type': 'FeatureCollection',
+      'features': [
+        _point(first, {'radius': 10, 'color': routeColor, 'label': first == last ? '' : start}),
+        _point(last, {
+          'radius': 6,
+          'color': '#222222',
+          'label': first == last ? '$start/$finish' : finish,
+        }),
+      ],
+    });
+  }
+
   /// A place the open tour doesn't reach, with its [name], and the tour's closest point to it
   /// ([approach]); null to hide them.
   Future<void> showTarget(({LatLng place, String name, LatLng approach})? target) async {
     if (!_installed) return;
-    Map<String, dynamic> point(LatLng at, Map<String, Object> properties) => {
-      'type': 'Feature',
-      'properties': properties,
-      'geometry': {
-        'type': 'Point',
-        'coordinates': [at.longitude, at.latitude],
-      },
-    };
     await map.setGeoJsonSource(_target, {
       'type': 'FeatureCollection',
       'features': [
         if (target != null) ...[
-          point(target.approach, {'radius': 6, 'color': routeColor, 'label': ''}),
-          point(target.place, {'radius': 8, 'color': '#222222', 'label': target.name}),
+          _point(target.approach, {'radius': 6, 'color': routeColor, 'label': ''}),
+          _point(target.place, {'radius': 8, 'color': '#222222', 'label': target.name}),
         ],
       ],
     });

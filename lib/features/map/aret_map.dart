@@ -62,6 +62,7 @@ class AretMap extends ConsumerStatefulWidget {
     this.recordingRoute,
     this.radar = true,
     this.fixed = false,
+    this.exploreHistory = false,
   });
 
   final ValueChanged<RouteLayers> onReady;
@@ -88,6 +89,9 @@ class AretMap extends ConsumerStatefulWidget {
   /// A map that only shows (a past hike): no gestures, no hiker's position; only the code moves
   /// its camera.
   final bool fixed;
+
+  /// Allow camera gestures on a historical trace without enabling live GPS.
+  final bool exploreHistory;
 
   @override
   ConsumerState<AretMap> createState() => _AretMapState();
@@ -349,6 +353,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
     ref.listen(radarProvider, (_, _) => _syncRadar());
+    final gestures = !widget.fixed || widget.exploreHistory;
     final shown = widget.fixed ? null : ref.watch(shownRecordingProvider(widget.recordingRoute));
     final recording = shown == null
         ? const <RecordedFix>[]
@@ -382,16 +387,18 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       compassEnabled: false,
       // Phones show where the hiker is; the route panel needs it to start a recording at the start
       myLocationEnabled: !kIsWeb && !widget.fixed,
-      rotateGesturesEnabled: !widget.fixed,
-      scrollGesturesEnabled: !widget.fixed,
-      zoomGesturesEnabled: !widget.fixed,
-      tiltGesturesEnabled: !widget.fixed,
+      rotateGesturesEnabled: gestures,
+      scrollGesturesEnabled: gestures,
+      zoomGesturesEnabled: gestures,
+      tiltGesturesEnabled: gestures,
       // Null keeps the web's defaults on the other maps (it needs all five to change any)
-      doubleClickZoomEnabled: widget.fixed ? false : null,
-      dragEnabled: !widget.fixed,
-      onUserLocationUpdated: (location) => ref
-          .read(userPositionProvider.notifier)
-          .update(location.position, observed: location.timestamp),
+      doubleClickZoomEnabled: gestures ? null : false,
+      dragEnabled: gestures,
+      onUserLocationUpdated: widget.fixed
+          ? null
+          : (location) => ref
+                .read(userPositionProvider.notifier)
+                .update(location.position, observed: location.timestamp),
       onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;

@@ -14,6 +14,7 @@ import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_layers.dart';
 import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/route/elevation_chart.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/weather/radar_bar.dart';
 import 'package:flutter/services.dart';
@@ -600,7 +601,7 @@ void main() {
       }
     });
   }
-  testWidgets('iOS lens follows a hold, cancels and respects reduced motion', (tester) async {
+  testWidgets('iOS without native tabs cancels a hold and respects reduced motion', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockStreamHandler(
       const EventChannel('aret/reduceTransparency'),
       MockStreamHandler.inline(onListen: (_, events) => events.success(false)),
@@ -618,11 +619,13 @@ void main() {
     final finger = await tester.startGesture(tester.getCenter(tab));
     await tester.pump(const Duration(milliseconds: 150));
     await tester.pump(const Duration(milliseconds: 300));
-    expect(tester.widget<RawMagnifier>(lens).magnificationScale, greaterThan(1));
-    expect(tester.getCenter(lens).dx, closeTo(tester.getCenter(tab).dx, 1));
+    expect(lens, findsNothing);
     await finger.cancel();
     await tester.pumpAndSettle();
-    expect(tester.getCenter(lens).dx, closeTo(tester.getCenter(find.text('Profilo').last).dx, 1));
+    expect(
+      tester.getSemantics(find.text('Profilo').last),
+      isSemantics(isSelected: true, isButton: true),
+    );
     tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
       disableAnimations: true,
     );
@@ -1021,5 +1024,27 @@ void main() {
     expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).scrollGesturesEnabled, isFalse);
     expect(find.text('Fonti'), findsOneWidget);
     expect(find.byTooltip('Radar meteo'), findsNothing);
+    final open = find.text('Apri mappa');
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    final offset = tester.getTopLeft(open);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('Percorso registrato'), findsOneWidget);
+    expect(find.byKey(const ValueKey('navigation-footer')), findsNothing);
+    final history = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    expect(history.scrollGesturesEnabled, isTrue);
+    expect(history.zoomGesturesEnabled, isTrue);
+    expect(history.myLocationEnabled, isFalse);
+    expect(find.text('Fonti'), findsOneWidget);
+    final chart = find.byType(ElevationChart);
+    expect(tester.widget<ElevationChart>(chart).samples.last.ele, 1100);
+    await tester.drag(chart, const Offset(85, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.fit_screen));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(open), offset);
+    expect(find.text('Dislivello e quota'), findsOneWidget);
   });
 }

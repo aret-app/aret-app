@@ -18,6 +18,7 @@ import '../features/tracks/tracks_screen.dart';
 import 'glass.dart';
 import 'language.dart';
 import 'map_with_panel.dart';
+import 'native_tabs.dart';
 
 /// One section of the app.
 class Section {
@@ -116,6 +117,15 @@ class _Shell extends ConsumerStatefulWidget {
 
 class _ShellState extends ConsumerState<_Shell> {
   int? _pressed;
+  bool _native = false;
+
+  @override
+  void initState() {
+    super.initState();
+    hasNativeTabs().then((available) {
+      if (mounted && available) setState(() => _native = true);
+    });
+  }
 
   void _go(int slot) {
     FocusManager.instance.primaryFocus?.unfocus();
@@ -286,83 +296,63 @@ class _ShellState extends ConsumerState<_Shell> {
         return Scaffold(
           extendBody: true,
           body: shell,
-          bottomNavigationBar: SafeArea(
-            key: const ValueKey('navigation-footer'),
-            top: false,
-            minimum: EdgeInsets.fromLTRB(inset, compact ? 4 : 8, inset, 8),
-            child: Glass(
-              radius: 40,
-              child: Padding(
-                padding: EdgeInsets.all(compact ? 2 : 5),
-                child: Stack(
-                  children: [
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
+          bottomNavigationBar: liquid && _native && !enlarged
+              ? SizedBox(
+                  key: const ValueKey('navigation-footer'),
+                  height: 74 + MediaQuery.viewPaddingOf(context).bottom,
+                  child: NativeTabs(
+                    labels: labels,
+                    active: active,
+                    supported: supported,
+                    onSelect: _go,
+                    scheme: scheme,
+                  ),
+                )
+              : SafeArea(
+                  key: const ValueKey('navigation-footer'),
+                  top: false,
+                  minimum: EdgeInsets.fromLTRB(inset, compact ? 4 : 8, inset, 8),
+                  child: Glass(
+                    radius: 40,
+                    child: Padding(
+                      padding: EdgeInsets.all(compact ? 2 : 5),
+                      child: Stack(
                         children: [
-                          for (var i = 0; i < 5; i++)
-                            Expanded(child: destination(i, height: tabHeight)),
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0; i < 5; i++)
+                                  Expanded(child: destination(i, height: tabHeight)),
+                              ],
+                            ),
+                          ),
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Align(
+                                alignment: Alignment((_pressed ?? active) / 2 - 1, 0),
+                                child: FractionallySizedBox(
+                                  widthFactor: .2,
+                                  heightFactor: 1,
+                                  child: DecoratedBox(
+                                    decoration: ShapeDecoration(
+                                      shape: StadiumBorder(
+                                        side: BorderSide(
+                                          color: scheme.primary,
+                                          width: opaque ? 2 : 1,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: AnimatedAlign(
-                          alignment: Alignment((_pressed ?? active) / 2 - 1, 0),
-                          curve: Curves.easeOutCubic,
-                          duration: liquid ? const Duration(milliseconds: 220) : Duration.zero,
-                          child: FractionallySizedBox(
-                            widthFactor: .2,
-                            heightFactor: 1,
-                            child: LayoutBuilder(
-                              builder: (context, box) {
-                                final rim = Border.all(
-                                  color: liquid
-                                      ? Colors.white.withValues(alpha: _pressed == null ? .55 : .9)
-                                      : scheme.primary,
-                                  width: opaque ? 2 : 1,
-                                );
-                                final surface = DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(box.maxHeight / 2),
-                                    border: rim,
-                                    gradient: liquid
-                                        ? LinearGradient(
-                                            begin: Alignment.topLeft,
-                                            end: Alignment.bottomRight,
-                                            colors: [
-                                              Colors.white.withValues(alpha: .28),
-                                              Colors.white.withValues(alpha: 0),
-                                              Colors.white.withValues(alpha: .14),
-                                            ],
-                                          )
-                                        : null,
-                                  ),
-                                );
-                                if (!liquid) return surface;
-                                return TweenAnimationBuilder<double>(
-                                  duration: const Duration(milliseconds: 140),
-                                  tween: Tween(end: _pressed == null ? 1.0 : 1.09),
-                                  builder: (context, zoom, child) => RawMagnifier(
-                                    size: box.biggest,
-                                    magnificationScale: zoom,
-                                    clipBehavior: Clip.antiAlias,
-                                    decoration: const MagnifierDecoration(shape: StadiumBorder()),
-                                    child: child,
-                                  ),
-                                  child: surface,
-                                );
-                              },
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-          ),
         );
       },
     );
