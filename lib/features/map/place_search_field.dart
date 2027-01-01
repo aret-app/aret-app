@@ -218,6 +218,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
           )
         else if (widget.floating)
           Glass(
+            control: true,
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
@@ -227,6 +228,27 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                 padding: const EdgeInsets.symmetric(horizontal: 13),
                 child: Row(
                   children: [
+                    if (!_focus.hasFocus) ...[
+                      const ExcludeSemantics(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            AretMark(size: 28),
+                            SizedBox(width: 4),
+                            Text(
+                              'ARET',
+                              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w800),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 18,
+                        margin: const EdgeInsets.symmetric(horizontal: 10),
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ],
                     const LineIcon(Glyph.search, size: 16),
                     const SizedBox(width: 8),
                     Expanded(
@@ -256,23 +278,7 @@ class _PlaceSearchFieldState extends ConsumerState<PlaceSearchField> {
                     ValueListenableBuilder(
                       valueListenable: _query,
                       builder: (context, value, _) => value.text.isEmpty
-                          // A decorative badge: nothing for screen readers
-                          ? const ExcludeSemantics(
-                              child: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  AretMark(size: 26),
-                                  Text(
-                                    'ARET',
-                                    style: TextStyle(
-                                      fontSize: 9,
-                                      fontWeight: FontWeight.w800,
-                                      letterSpacing: 1.53,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            )
+                          ? const SizedBox.shrink()
                           : IconButton(
                               tooltip: context.words('Clear', 'Cancella'),
                               icon: const Icon(Icons.close),

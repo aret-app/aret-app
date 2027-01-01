@@ -228,9 +228,18 @@ class LiveMapCredits extends ConsumerWidget {
       Padding(
         padding: const EdgeInsets.only(right: 11),
         child: Glass(
+          control: true,
           child: IconButton(
-            tooltip: context.words('My location', 'La mia posizione'),
-            icon: const Icon(Icons.my_location),
+            style: IconButton.styleFrom(
+              minimumSize: const Size.square(46),
+              foregroundColor: Theme.of(context).colorScheme.onSurface,
+              highlightColor: Colors.transparent,
+              splashFactory: NoSplash.splashFactory,
+            ),
+            icon: Icon(
+              Icons.my_location,
+              semanticLabel: context.words('My location', 'La mia posizione'),
+            ),
             onPressed: () {
               final here = ref.read(userPositionProvider.notifier).recent;
               final denied = ref.read(recordingProvider).error == 'permission';

@@ -9,6 +9,7 @@ import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
 import '../../app/glass.dart';
 import '../../app/language.dart';
+import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
 import '../map/layer_toggles.dart';
 import '../map/map_layers.dart';
@@ -19,12 +20,21 @@ import 'time_format.dart';
 /// The radar's card at the bottom of the map: its title and a close button, play or pause, a
 /// slider over the frames and the frame's time, the legend's colours, and a footer with the credit,
 /// the latest frame's time and "Legend ›" for the details (product, rates, licence).
-class RadarBar extends ConsumerWidget {
+class RadarBar extends ConsumerStatefulWidget {
   const RadarBar({super.key});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(radarProvider);
+  ConsumerState<RadarBar> createState() => _RadarBarState();
+}
+
+class _RadarBarState extends ConsumerState<RadarBar> {
+  // Playback stops and the provider clears immediately. Keep the final readout
+  // only until this card has slid off screen.
+  RadarState? _last;
+  @override
+  Widget build(BuildContext context) {
+    final current = ref.watch(radarProvider);
+    if (current.on) _last = current;
+    final state = _last ?? current;
     final radar = ref.read(radarProvider.notifier);
     final scheme = Theme.of(context).colorScheme;
     final answer = state.answer;
@@ -469,108 +479,173 @@ class RainLegend extends StatelessWidget {
 }
 
 /// A dedicated radar viewport over the same MapLibre instance.
-class RadarFocus extends ConsumerWidget {
-  const RadarFocus({super.key, this.title, this.credits = const MapSources()});
+class RadarFocus extends ConsumerStatefulWidget {
+  const RadarFocus({
+    super.key,
+    this.title,
+    this.credits = const MapSources(),
+    this.toggles = const LayerToggles(),
+  });
   final Widget credits;
+  final Widget toggles;
   final String? title;
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    void close() => ref.read(mapLayersProvider.notifier).setRadar(false);
-    final latest = ref.watch(radarProvider.select((r) => r.frames.lastOrNull?.time));
+  ConsumerState<RadarFocus> createState() => _RadarFocusState();
+}
+
+class _RadarFocusState extends ConsumerState<RadarFocus> {
+  DateTime? _latest;
+
+  void close() => ref.read(mapLayersProvider.notifier).setRadar(false);
+
+  @override
+  Widget build(BuildContext context) {
+    // Playback updates only the card, not the native glass or map controls.
+    final (active, time) = ref.watch(
+      radarProvider.select((r) => (r.on, r.frames.lastOrNull?.time)),
+    );
+    if (active) _latest = time;
+    final latest = _latest;
+    final progress = MapWithPanel.focusProgressOf(context);
+    final still =
+        MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context);
+    final panel = _panel(context);
     return SafeArea(
       child: LayoutBuilder(
-        builder: (context, box) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                hitTestBehavior: HitTestBehavior.deferToChild,
-                padding: const EdgeInsets.fromLTRB(12, 10, 12, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.end,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Flexible(
-                          child: Glass(
-                            child: TextButton.icon(
-                              onPressed: close,
-                              icon: const Icon(Icons.arrow_back),
-                              label: Text(context.words('Weather radar', 'Radar meteo')),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (latest != null)
-                          Flexible(
-                            child: Glass(
-                              child: Padding(
-                                padding: const EdgeInsets.all(10),
-                                child: Text(
-                                  '${context.words("Latest frame", "Ultimo frame")} ${clock(latest)}',
-                                  style: Minimal.label,
-                                ),
-                              ),
-                            ),
-                          ),
-                        const Spacer(),
-                        const LayerToggles(),
-                      ],
-                    ),
-                  ],
+        builder: (context, box) {
+          final compact = box.maxWidth < MediaQuery.textScalerOf(context).scale(300);
+          final frame = latest == null
+              ? null
+              : Text(
+                  '${context.words("Latest frame", "Ultimo frame")} ${clock(latest)}',
+                  style: Minimal.note(context),
+                );
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: SingleChildScrollView(
+                  hitTestBehavior: HitTestBehavior.deferToChild,
+                  padding: const EdgeInsets.fromLTRB(11, 10, 11, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      _header(context, progress, compact, frame),
+                      const SizedBox(height: 10),
+                      widget.toggles,
+                    ],
+                  ),
                 ),
               ),
-            ),
-            ConstrainedBox(
-              constraints: BoxConstraints(maxHeight: box.maxHeight * .58),
-              child: SingleChildScrollView(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (title != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 14),
-                        child: Glass(
-                          radius: 16,
-                          child: TextButton.icon(
-                            onPressed: close,
-                            icon: const Icon(Icons.arrow_back),
-                            label: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(title!, style: Minimal.label),
-                                Text(
-                                  context.words('Back to hike', 'Torna all’escursione'),
-                                  style: Minimal.note(context),
-                                ),
-                              ],
+              widget.credits,
+              SizeTransition(
+                sizeFactor: progress,
+                alignment: Alignment.topCenter,
+                child: FadeTransition(
+                  opacity: progress,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: box.maxHeight * .52),
+                    child: IgnorePointer(
+                      ignoring: !active,
+                      child: still
+                          ? panel
+                          : AnimatedSize(
+                              duration: const Duration(milliseconds: 180),
+                              alignment: Alignment.topCenter,
+                              curve: Curves.easeOutCubic,
+                              child: panel,
                             ),
-                          ),
-                        ),
-                      ),
-                    credits,
-                    Center(
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(10, 0, 10, 12),
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(maxWidth: 560),
-                          child: RadarBar(),
-                        ),
-                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ],
-        ),
+            ],
+          );
+        },
       ),
     );
   }
+
+  Widget _header(BuildContext context, Animation<double> progress, bool compact, Widget? frame) =>
+      Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Glass(
+            control: true,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: 45),
+              child: FadeTransition(
+                opacity: progress,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 44),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 4),
+                  ),
+                  onPressed: close,
+                  child: Row(
+                    spacing: 8,
+                    children: [
+                      const Icon(Icons.arrow_back, size: 18),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              context.words('Weather radar', 'Radar meteo'),
+                              style: Minimal.label,
+                            ),
+                            if (compact && frame != null) frame,
+                          ],
+                        ),
+                      ),
+                      if (!compact && frame != null) Flexible(child: frame),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+  Widget _panel(BuildContext context) => SingleChildScrollView(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (widget.title case final title?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(16),
+              child: TextButton.icon(
+                onPressed: close,
+                icon: const Icon(Icons.arrow_back),
+                label: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: Minimal.label),
+                    Text(
+                      context.words('Back to hike', 'Torna all’escursione'),
+                      style: Minimal.note(context),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        Center(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 560),
+              child: const RadarBar(),
+            ),
+          ),
+        ),
+      ],
+    ),
+  );
 }

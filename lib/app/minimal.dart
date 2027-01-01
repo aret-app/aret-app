@@ -13,6 +13,16 @@ abstract final class Minimal {
     fontWeight: FontWeight.w700,
   );
 
+  /// Top-level pages, distinct from the large route titles.
+  static final pageTitle = title.copyWith(fontSize: 30, height: 1.16, letterSpacing: -1);
+
+  /// Map panels share the page hierarchy at a smaller scale.
+  static final panelTitle = pageTitle.copyWith(fontSize: 24, letterSpacing: -.65);
+
+  /// Secondary line immediately under a page or panel title.
+  static TextStyle subtitle(BuildContext context) => note(context, 13);
+  static const subtitleGap = SizedBox(height: 4);
+
   /// A section heading (16 pt).
   static const heading = TextStyle(
     fontSize: 16,
@@ -54,10 +64,10 @@ abstract final class Minimal {
     final colors = Theme.of(context).colorScheme;
     return FilledButton.styleFrom(
       minimumSize: const Size(44, 49),
-      backgroundColor: solid ? colors.primary : colors.primaryContainer,
-      foregroundColor: solid ? colors.onPrimary : colors.primary,
-      disabledBackgroundColor: colors.primaryContainer,
-      disabledForegroundColor: colors.primary,
+      backgroundColor: solid ? colors.primaryFixed : colors.primaryContainer,
+      foregroundColor: solid ? colors.onPrimaryFixed : colors.onPrimaryContainer,
+      disabledBackgroundColor: colors.surfaceContainerHigh,
+      disabledForegroundColor: colors.onSurfaceVariant,
       textStyle: label.copyWith(fontFamily: 'Inter', fontSize: 14),
       padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -269,4 +279,49 @@ class MetricStrip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Shared action styling for the recording card and activity dialogs.
+ButtonStyle activityAction(BuildContext context, {bool neutral = false, bool destructive = false}) {
+  final colors = Theme.of(context).colorScheme;
+  return FilledButton.styleFrom(
+    backgroundColor: destructive
+        ? const Color(0xffb20c26)
+        : neutral
+        ? colors.surfaceContainer
+        : colors.primaryFixed,
+    foregroundColor: destructive
+        ? Colors.white
+        : neutral
+        ? colors.onSurface
+        : colors.onPrimaryFixed,
+    disabledBackgroundColor: colors.surfaceContainerHigh,
+    disabledForegroundColor: colors.onSurfaceVariant,
+    minimumSize: const Size(44, 46),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+    textStyle: Minimal.label.copyWith(fontSize: 15, fontFamily: 'Inter'),
+  );
+}
+
+/// Equal widths in a row, stacked for larger text and narrow windows.
+class ActivityActions extends StatelessWidget {
+  const ActivityActions({super.key, required this.first, required this.second});
+  final Widget first, second;
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, box) => box.maxWidth < MediaQuery.textScalerOf(context).scale(252)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 8,
+            children: [first, second],
+          )
+        : Row(
+            spacing: 10,
+            children: [
+              Expanded(child: first),
+              Expanded(child: second),
+            ],
+          ),
+  );
 }

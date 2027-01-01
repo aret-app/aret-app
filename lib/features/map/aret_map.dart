@@ -48,6 +48,13 @@ const _frame = Duration(milliseconds: 66);
 /// it (Registra).
 const mapControlsBottom = 14.0;
 
+/// Initial neighbourhood view shared by Map and an empty Plan.
+CameraUpdate? initialGpsCamera(WidgetRef ref) {
+  final fix = ref.read(userPositionProvider.notifier).recent;
+  if (fix == null || !fix.latitude.isFinite || !fix.longitude.isFinite) return null;
+  return CameraUpdate.newLatLngZoom(fix, 14);
+}
+
 /// A map of Italy; [onReady] gets its layers once the style has loaded. Every map follows
 /// the layer switches (relief, pre-built routes, rain radar: [mapLayersProvider], [radarProvider]);
 /// the radar only with [radar].
@@ -56,17 +63,22 @@ class AretMap extends ConsumerStatefulWidget {
     super.key,
     required this.onReady,
     this.onTap,
+    this.onGesture,
     this.flow,
     this.bearing,
     this.recordingRoute,
     this.radar = true,
     this.fixed = false,
+    this.exploreHistory = false,
   });
 
   final ValueChanged<RouteLayers> onReady;
 
   /// A tap (click) on the map: where on the screen (logical pixels) and on the ground.
   final OnMapClickCallback? onTap;
+
+  /// User camera motion only. Programmatic changes must not cancel initial positioning.
+  final VoidCallback? onGesture;
 
   /// The selected route's lines in walking order: dots travel along them. Null for none.
   final List<List<LatLng>>? flow;
@@ -84,6 +96,9 @@ class AretMap extends ConsumerStatefulWidget {
   /// A map that only shows (a past hike): no gestures, no hiker's position; only the code moves
   /// its camera.
   final bool fixed;
+
+  /// Allow camera gestures on a historical trace without enabling live GPS.
+  final bool exploreHistory;
 
   @override
   ConsumerState<AretMap> createState() => _AretMapState();
@@ -345,6 +360,7 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
   Widget build(BuildContext context) {
     ref.listen(mapLayersProvider, (_, next) => _applyLayers(next));
     ref.listen(radarProvider, (_, _) => _syncRadar());
+    final gestures = !widget.fixed || widget.exploreHistory;
     final shown = widget.fixed ? null : ref.watch(shownRecordingProvider(widget.recordingRoute));
     final recording = shown == null
         ? const <RecordedFix>[]
@@ -378,16 +394,18 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
       compassEnabled: false,
       // Phones show where the hiker is; the route panel needs it to start a recording at the start
       myLocationEnabled: !kIsWeb && !widget.fixed,
-      rotateGesturesEnabled: !widget.fixed,
-      scrollGesturesEnabled: !widget.fixed,
-      zoomGesturesEnabled: !widget.fixed,
-      tiltGesturesEnabled: !widget.fixed,
+      rotateGesturesEnabled: gestures,
+      scrollGesturesEnabled: gestures,
+      zoomGesturesEnabled: gestures,
+      tiltGesturesEnabled: gestures,
       // Null keeps the web's defaults on the other maps (it needs all five to change any)
-      doubleClickZoomEnabled: widget.fixed ? false : null,
-      dragEnabled: !widget.fixed,
-      onUserLocationUpdated: (location) => ref
-          .read(userPositionProvider.notifier)
-          .update(location.position, observed: location.timestamp),
+      doubleClickZoomEnabled: gestures ? null : false,
+      dragEnabled: gestures,
+      onUserLocationUpdated: widget.fixed
+          ? null
+          : (location) => ref
+                .read(userPositionProvider.notifier)
+                .update(location.position, observed: location.timestamp),
       onCameraMove: (position) => widget.bearing?.value = position.bearing,
       onMapCreated: (map) {
         _map = map;
@@ -417,7 +435,10 @@ class _AretMapState extends ConsumerState<AretMap> with SingleTickerProviderStat
         unawaited(_syncRadar());
         widget.onReady(layers);
       },
-      onCameraMoveStarted: (_) => _moving = true,
+      onCameraMoveStarted: (reason) {
+        _moving = true;
+        if (reason == CameraMoveReason.gesture) widget.onGesture?.call();
+      },
       onCameraIdle: () {
         _moving = false;
         _zoom = _map?.cameraPosition?.zoom ?? _zoom;

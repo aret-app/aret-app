@@ -210,9 +210,7 @@ void main() {
     expect(box.east, greaterThanOrEqualTo(_east));
   }
 
-  testWidgets('a past hike: a still map without buttons, on its trace, not on the hiker', (
-    tester,
-  ) async {
+  testWidgets('a past hike: a still preview, on its trace, not on the hiker', (tester) async {
     final scope = await open(tester, const Size(1100, 800));
     final map = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
     expect(map.scrollGesturesEnabled, isFalse);
@@ -225,7 +223,7 @@ void main() {
     expect(map.myLocationTrackingMode, MyLocationTrackingMode.none);
     expect(map.compassEnabled, isFalse);
     expect(tester.widget<AretMap>(find.byType(AretMap)).onTap, isNull);
-    // Nothing over the map but its credits
+    // The preview opens on tap. Only the credits need a separate button.
     expect(find.byType(LayerToggles), findsNothing);
     expect(find.byType(CompassButton), findsNothing);
     final area = tester.getRect(find.byType(AretMap));
@@ -250,6 +248,30 @@ void main() {
     scope.read(userPositionProvider.notifier).update(const LatLng(45.46, 9.19));
     await tester.pumpAndSettle();
     expect(camera.updates, hasLength(1));
+  });
+
+  testWidgets('full map keeps gaps and both endpoints without altitude or live GPS', (
+    tester,
+  ) async {
+    await open(tester, const Size(390, 844));
+    await tester.tap(find.text('Open map'));
+    await tester.pumpAndSettle();
+    final camera = _Camera();
+    final layers = RouteLayers(camera);
+    await layers.install();
+    tester.widget<AretMap>(find.byType(AretMap)).onReady(layers);
+    await tester.pumpAndSettle();
+    framesTheTrace(camera.updates.single);
+    expect(camera.sources['aret-recording']!['features'], isEmpty);
+    final pins = camera.sources['aret-target']!['features'] as List;
+    expect(pins, hasLength(2));
+    expect(pins.first['geometry']['coordinates'], [_west, _south]);
+    expect(pins.last['geometry']['coordinates'], [_west, _north]);
+    expect(find.textContaining('No continuous GPS'), findsOneWidget);
+    expect(find.text('Elevation'), findsNothing);
+    await tester.tap(find.byIcon(Icons.fit_screen));
+    await tester.pumpAndSettle();
+    expect(camera.updates, hasLength(2));
   });
 
   testWidgets('a past hike is framed again when its map changes size or gets covered', (

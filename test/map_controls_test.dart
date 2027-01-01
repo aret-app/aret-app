@@ -15,10 +15,12 @@ import 'package:aret/features/map/layer_toggles.dart';
 import 'package:aret/features/map/map_layers.dart';
 import 'package:aret/features/map/map_sources.dart';
 import 'package:aret/features/map/place_search_field.dart';
+import 'package:aret/features/map/prebuilt_route.dart';
 import 'package:aret/features/map/route_layers.dart';
 import 'package:aret/features/plan/planner.dart';
 import 'package:aret/features/recording/position.dart';
 import 'package:aret/features/recording/recording_widgets.dart';
+import 'package:aret/features/route/elevation_chart.dart';
 import 'package:aret/features/route/route_view.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -68,6 +70,18 @@ class RecordingCamera implements MapLibreMapController {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => Future<void>.value();
+}
+
+/// Synthetic tile hits, using the same map callbacks as the native view.
+class _TrailLayers extends RouteLayers {
+  _TrailLayers() : super(RecordingCamera());
+  int id = 1;
+  @override
+  Future<Never?> peakAt(Point<double> point) async => null;
+  @override
+  Future<PrebuiltRoute?> prebuiltRouteAt(Point<double> point) async => PrebuiltRoute.fromProperties(
+    {'osm_id': id, 'name': 'Sentiero $id', 'length_m': 2000, 'complete': true},
+  );
 }
 
 /// Hands the map on screen its layers, drawing on [camera] and seeing the map as laid out.
@@ -155,8 +169,8 @@ void main() {
           (390, 2.0): [row, column, row, column],
           (360, 1.0): [row, column, row, column],
           (360, 2.0): [collapsed, row, row, row],
-          (320, 1.0): [collapsed, row, row, row],
-          (320, 2.0): [collapsed, collapsed, row, row],
+          (320, 1.0): [collapsed, column, row, column],
+          (320, 2.0): [collapsed, row, row, row],
         }[(screen.width.round(), scale)]!;
 
         final sheetFinder = find.descendant(
@@ -232,12 +246,12 @@ void main() {
         /// In a column or collapsed, the first button starts at [top]: the corner's margin, or
         /// under the search.
         void startsAt(String reason, double top) {
-          // The round glass, whose 1 px border is outside the 44 pt button
+          // The shared glass starts at the first toggle in a column.
           Rect glass(String b) =>
               tester.getRect(find.ancestor(of: find.byTooltip(b), matching: find.byType(Glass)));
           final collapsed = find.byTooltip(_menu).evaluate().isNotEmpty;
           final first = glass(collapsed ? _menu : _layers[0]);
-          if (!collapsed && (first.right - glass(_layers[1]).right).abs() > 1) return; // a row
+          if (!collapsed && first.width > first.height) return; // a row
           expect(first.top, closeTo(top, .5), reason: reason);
           expect(first.right, closeTo(screen.width - 11, .5), reason: reason);
         }
@@ -309,10 +323,10 @@ void main() {
         expect(find.byTooltip(_fit), findsNothing);
         startsAt('bare map', underSearch());
         check('bare map', top: search);
-        // The bare map runs under the floating bar; Registra stays above it
+        // The bare map runs under the floating bar; Registra belongs to the bar
         expect(tester.getRect(find.byType(AretMap)).bottom, screen.height);
-        expect(find.byType(RecordButton).hitTestable(), findsOneWidget);
-        expect(tester.getRect(find.byType(RecordButton)).bottom, lessThanOrEqualTo(barTop()));
+        expect(find.byType(RecordButton), findsNothing);
+        expect(tester.getRect(find.text('Registra')).top, greaterThanOrEqualTo(barTop()));
         expect(compactCredits(), isFalse, reason: 'the full line over the bare map');
         final tours = fixture('tours_answer');
         explore.select(
@@ -430,6 +444,202 @@ void main() {
     expect(fits, 1);
   });
 
+  for (final gesture in [false, true]) {
+    testWidgets('initial map fix only once, cancelled by a gesture: $gesture', (tester) async {
+      final original = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = original);
+      await pumpApp(tester, location: '/map', flavor: Flavor.prod);
+      final camera = RecordingCamera();
+      await mapReady(tester, camera);
+      await tester.pump(const Duration(milliseconds: 150));
+      final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+      final position = scope.read(userPositionProvider.notifier);
+      position.update(const LatLng(44, 10), observed: DateTime(2000));
+      expect(camera.moves, isEmpty);
+      if (gesture) {
+        tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onCameraMoveStarted!(
+          CameraMoveReason.gesture,
+        );
+      }
+      position.update(const LatLng(44, 10));
+      await tester.pump();
+      position.update(const LatLng(44.1, 10.1));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(
+        camera.moves,
+        gesture ? isEmpty : equals([CameraUpdate.newLatLngZoom(const LatLng(44, 10), 14).toJson()]),
+      );
+    });
+  }
+
+  for (final scenario in ['ready', 'late', 'pan', 'point']) {
+    testWidgets('initial plan fix from the tab: $scenario', (tester) async {
+      final original = MapLibrePlatform.createInstance;
+      MapLibrePlatform.createInstance = MapSurface.new;
+      addTearDown(() => MapLibrePlatform.createInstance = original);
+      await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+      final position = scope.read(userPositionProvider.notifier);
+      const here = LatLng(44, 10);
+      if (scenario == 'ready') position.update(here);
+      await tester.tap(find.text('Pianifica'));
+      await tester.pumpAndSettle();
+      final camera = RecordingCamera();
+      await mapReady(tester, camera);
+      if (scenario != 'ready') expect(camera.moves, isEmpty);
+      if (scenario == 'pan') {
+        tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onCameraMoveStarted!(
+          CameraMoveReason.gesture,
+        );
+      }
+      const start = LatLng(43, 11);
+      if (scenario == 'point') {
+        scope.read(plannerProvider.notifier).stage([PlanPoint.picked(start)]);
+        await tester.pumpAndSettle();
+      }
+      position.update(here);
+      await tester.pump();
+      position.update(const LatLng(44.1, 10.1));
+      await tester.pumpAndSettle();
+      expect(camera.moves, [
+        if (scenario == 'point')
+          CameraUpdate.newLatLngZoom(start, 13).toJson()
+        else if (scenario != 'pan')
+          CameraUpdate.newLatLngZoom(here, 14).toJson(),
+      ]);
+    });
+  }
+
+  testWidgets('record from a trail tap, inspect, return and change on a small phone', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    final kratos = FakeKratos();
+    for (final id in [1, 2]) {
+      kratos.api.routes['/api/places/v1/routes/$id'] = (_) => (
+        status: 200,
+        body: {
+          'data': fixture('tours_answer')['data'],
+          'route': {
+            'osm_id': id,
+            'name': 'Sentiero $id',
+            'cai': false,
+            'difficulty': 'E',
+            'length_m': 2000,
+            'complete': true,
+            'start': [10, 44],
+            'pieces': 1,
+            'missing_ways': 0,
+            'has_sub_routes': false,
+            'osm_url': 'https://www.openstreetmap.org/relation/$id',
+            'ascent_m': 120,
+            'duration_min': 45,
+            if (id == 1)
+              'profiles': [
+                [
+                  [0, 300],
+                  [1000, 420],
+                  [2000, 380],
+                ],
+              ],
+            'geometry': {
+              'type': 'MultiLineString',
+              'coordinates': [
+                [
+                  [10, 44],
+                  [10.02, 44],
+                ],
+              ],
+            },
+          },
+        },
+      );
+    }
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      canRecord: true,
+      kratos: kratos,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(320, 568);
+    await tester.pumpAndSettle();
+    final layers = _TrailLayers();
+    MapLibreMap map() => tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    tester.widget<AretMap>(find.byType(AretMap)).onReady(layers);
+    Future<void> settle() async {
+      await tester.pumpAndSettle();
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tapTrail() async {
+      map().onMapClick!(const Point(30.0, 80.0), const LatLng(44, 10));
+      await settle();
+    }
+
+    await settle();
+    await tester.tap(find.text('Registra'));
+    await settle();
+    await tester.ensureVisible(find.text('Segui un itinerario'));
+    await tester.tap(find.text('Segui un itinerario'));
+    await settle();
+    expect(find.text('Tocca un sentiero sulla mappa'), findsOneWidget);
+    final nativeMap = tester.element(find.byType(MapLibreMap));
+    await tapTrail();
+    expect(find.text('Sentiero 1'), findsOneWidget);
+    expect(find.text('Registrazione libera'), findsNothing);
+    expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
+    expect(find.text('Fonti').hitTestable(), findsOneWidget);
+    expect(map().zoomGesturesEnabled, isTrue);
+    expect(map().scrollGesturesEnabled, isTrue);
+    final change = find.text('Cambia');
+    final start = find.text('Avvia');
+    expect(tester.getCenter(change).dy, closeTo(tester.getCenter(start).dy, 1));
+    expect(tester.widget<StartRecordingButton>(find.byType(StartRecordingButton)).confirm, isTrue);
+    expect(
+      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Avvia')).onPressed,
+      isNull,
+    );
+    expect(find.text('La registrazione GPS non è disponibile.'), findsOneWidget);
+    map().onCameraMoveStarted!(CameraMoveReason.gesture);
+    for (final fromMap in [true, false]) {
+      if (fromMap) {
+        await tapTrail();
+      } else {
+        await tester.tap(find.byTooltip('Dettagli sentiero'));
+        await settle();
+      }
+      expect(find.text('Lunghezza'), findsOneWidget);
+      expect(find.text('Dislivello'), findsOneWidget);
+      expect(find.text('Tempo stimato'), findsOneWidget);
+      expect(tester.widget<ElevationChart>(find.byType(ElevationChart)).samples[1].ele, 420);
+      expect(find.byType(StartRecordingButton), findsNothing);
+      final back = find.text('Torna a Registra');
+      await tester.ensureVisible(back);
+      await tester.pumpAndSettle();
+      await tester.tap(back);
+      await settle();
+      expect(tester.element(find.byType(MapLibreMap)), same(nativeMap));
+      expect(find.text('Sentiero 1'), findsOneWidget);
+    }
+    await tester.tap(change);
+    await settle();
+    layers.id = 2;
+    await tapTrail();
+    expect(find.text('Sentiero 2'), findsOneWidget);
+    expect(find.text('Sentiero 1'), findsNothing);
+    await tapTrail();
+    expect(find.byType(ElevationChart), findsNothing);
+    expect(find.text('Torna a Registra'), findsOneWidget);
+  });
+
   testWidgets('location waits for a fix and pans only on demand', (tester) async {
     final camera = RecordingCamera();
     final scope = ProviderContainer.test();
@@ -443,7 +653,13 @@ void main() {
         ),
       ),
     );
-    final crosshair = find.byTooltip('My location');
+    final crosshair = find.bySemanticsLabel('My location');
+    expect(tester.getSemantics(crosshair), isSemantics(isButton: true, label: 'My location'));
+    expect(tester.getSize(crosshair).width, greaterThanOrEqualTo(44));
+    await tester.longPress(crosshair);
+    await tester.pump();
+    expect(find.byTooltip('My location'), findsNothing);
+    expect(find.text('My location'), findsNothing);
     await tester.tap(crosshair);
     await tester.pump();
     expect(find.textContaining('No GPS fix'), findsOneWidget);

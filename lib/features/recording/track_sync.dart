@@ -358,9 +358,11 @@ class TrackSyncer extends Notifier<int> {
     stopped.sort((a, b) => a.started.compareTo(b.started));
     final running = ref.read(recordingProvider);
     return [
-      for (final r in stopped) (id: r.id, title: r.title, route: r.route, completed: r.completed),
+      for (final r in stopped)
+        if (!r.localOnly) (id: r.id, title: r.title, route: r.route, completed: r.completed),
       // Last: still growing, and older recordings are complete
-      if (running.id case final id? when running.recording)
+      if (running.id case final id?
+          when running.recording && !ref.read(recordingProvider.notifier).localOnly)
         (id: id, title: running.title, route: running.route, completed: null),
     ];
   }
@@ -373,6 +375,13 @@ class TrackSyncer extends Notifier<int> {
       error: status.error,
       synced: status.synced && named && (_sync.gone(id) || _sync.uploaded(id) >= points),
     );
+  }
+
+  /// Covers active, paused and finished files, including after a restart.
+  bool localOnly(String id) {
+    final active = ref.read(recordingProvider);
+    if (active.id == id) return ref.read(recordingProvider.notifier).localOnly;
+    return ref.read(localRecordingsProvider).value?.any((r) => r.id == id && r.localOnly) ?? false;
   }
 
   /// See [TrackSync.sentToAccount].
@@ -393,8 +402,10 @@ class TrackSyncer extends Notifier<int> {
   /// Names recording [id] [title] on the phone and, with the hiker's consent, on the account with
   /// the next upload (started now unless stopping). Throws when the phone could not save it.
   Future<void> rename(String id, String title, {bool syncNow = true}) async {
+    final local = localOnly(id);
     await renameRecording(id, title);
     ref.invalidate(localRecordingsProvider);
+    if (local) return;
     if (!await ref.read(sharedPreferencesProvider).setString(TrackSync.titleKey(id), title)) {
       throw PlatformException(code: 'storage');
     }

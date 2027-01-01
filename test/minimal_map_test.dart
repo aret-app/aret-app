@@ -14,6 +14,7 @@ import 'package:aret/features/map/explore.dart';
 import 'package:aret/features/map/map_layers.dart';
 import 'package:aret/features/map/place_search_field.dart';
 import 'package:aret/features/plan/planner.dart';
+import 'package:aret/features/route/elevation_chart.dart';
 import 'package:aret/features/route/route_card.dart';
 import 'package:aret/features/weather/radar_bar.dart';
 import 'package:flutter/services.dart';
@@ -78,6 +79,59 @@ void main() {
     }
   });
 
+  for (final palette in Palette.values) {
+    for (final dark in [false, true]) {
+      testWidgets('Shared control colours and contrast on $palette dark=$dark', (tester) async {
+        final theme = dark ? darkTheme(palette) : lightTheme(palette);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: const Scaffold(body: SizedBox()),
+          ),
+        );
+        final context = tester.element(find.byType(Scaffold));
+        final colors = theme.colorScheme;
+        final selected = theme.segmentedButtonTheme.style!;
+        const on = {WidgetState.selected};
+        const disabled = {WidgetState.disabled};
+        void readable(Color ink, Color background) {
+          final a = ink.computeLuminance() + .05;
+          final b = background.computeLuminance() + .05;
+          expect(a > b ? a / b : b / a, greaterThanOrEqualTo(4.5), reason: '$ink on $background');
+        }
+
+        expect(selected.backgroundColor!.resolve(on), colors.primaryContainer);
+        expect(selected.foregroundColor!.resolve(on), colors.primary);
+        expect(theme.chipTheme.selectedColor, colors.primaryContainer);
+        expect(theme.popupMenuTheme.color, colors.surface);
+        readable(colors.primary, colors.primaryContainer);
+        if (palette == Palette.obsidian) {
+          expect(colors.primaryFixed, const Color(0xffff891e));
+          expect(colors.primaryContainer.r, closeTo(colors.primaryContainer.b, .025));
+        } else {
+          expect(colors.primaryFixed, colorsFor(palette, dark).action);
+        }
+        for (final style in [
+          theme.filledButtonTheme.style!,
+          Minimal.action(context, solid: true),
+          activityAction(context),
+        ]) {
+          final fill = style.backgroundColor!.resolve({})!;
+          final ink = style.foregroundColor!.resolve({})!;
+          expect(fill, colors.primaryFixed);
+          expect(ink, colors.onPrimaryFixed);
+          readable(ink, fill);
+          final off = style.backgroundColor!.resolve(disabled)!;
+          final label = style.foregroundColor!.resolve(disabled)!;
+          expect(off, colors.surfaceContainerHigh);
+          expect(off, isNot(colors.primaryContainer));
+          expect(label, isNot(colors.primary));
+          readable(label, off);
+        }
+      });
+    }
+  }
+
   test('base paint patches touch only existing colour properties', () async {
     final style =
         jsonDecode(await rootBundle.loadString('assets/map/style.json')) as Map<String, dynamic>;
@@ -139,32 +193,22 @@ void main() {
           expect(toggle.right, closeTo(size.width - 11, 1), reason: '${_toggles[i]} at $size');
           expect(toggle.top, greaterThan(search.bottom), reason: '${_toggles[i]} at $size');
           if (i > 0) {
-            // 8 px between the round glass buttons
-            Rect glass(String t) =>
-                tester.getRect(find.ancestor(of: find.byTooltip(t), matching: find.byType(Glass)));
-            expect(glass(_toggles[i]).top - glass(_toggles[i - 1]).bottom, closeTo(8, .5));
+            expect(toggle.top - toggles[i - 1].bottom, 2);
           }
         }
         // No layers menu or radar pill at the bottom any more
         expect(find.byType(MenuAnchor), findsNothing);
         expect(find.text('Radar'), findsNothing);
-        // Registra, centred, clear of the layers and the navigation
-        final record = tester.getRect(find.widgetWithText(FilledButton, 'Registra').hitTestable());
-        final mapWidth = size.width < wideLayout
-            ? size.width
-            : tester.getSize(find.byType(AretMap)).width;
-        expect(
-          record.center.dx - (size.width - mapWidth),
-          closeTo(mapWidth / 2, 1),
-          reason: 'centred at $size',
-        );
+        final record = tester.getRect(find.text('Registra').hitTestable());
+        expect(find.widgetWithText(FilledButton, 'Registra'), findsNothing);
+        if (size.width < wideLayout) expect(record.center.dx, closeTo(size.width / 2, 1));
         for (final other in toggles) {
           expect(record.overlaps(other), isFalse, reason: 'Registra over $other at $size');
         }
         expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).attributionEnabled, isFalse);
         expect(find.textContaining('© OpenMapTiles'), findsOneWidget);
         if (size.width < wideLayout) {
-          expect(record.bottom, lessThan(nav.top), reason: 'above the bar at $size');
+          expect(record.center.dy, closeTo(nav.center.dy, 1));
         }
         for (final label in ['Mappa', 'Pianifica', 'Attività', 'Profilo']) {
           expect(find.text(label), findsOneWidget);
@@ -439,6 +483,50 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     });
   }
+  testWidgets('iOS floating glass leaves map controls and keyboard in Flutter', (tester) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockStreamHandler(
+      const EventChannel('aret/reduceTransparency'),
+      MockStreamHandler.inline(onListen: (_, events) => events.success(false)),
+    );
+    messenger.setMockMethodCallHandler(const MethodChannel('aret/controlGlass'), (_) async => true);
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (_) async => null);
+    await pumpApp(tester, location: '/map', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final surfaces = find.byType(ControlGlass);
+    expect(surfaces, findsNWidgets(3));
+    expect(find.descendant(of: surfaces, matching: find.byType(BackdropFilter)), findsNothing);
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+    for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+      await scope.read(themeModeProvider.notifier).select(mode);
+      await tester.pumpAndSettle();
+      for (final view in tester.widgetList<UiKitView>(find.byType(UiKitView))) {
+        expect(view.viewType, 'aret/controlGlass');
+        expect((view.creationParams as Map)['dark'], mode == ThemeMode.dark);
+      }
+    }
+    final routes = scope.read(mapLayersProvider).routes;
+    await tester.tap(find.byTooltip('Percorsi'));
+    await tester.pumpAndSettle();
+    expect(scope.read(mapLayersProvider).routes, !routes);
+    expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
+    await tester.tap(find.byType(TextField));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      highContrast: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(surfaces, findsNothing);
+    expect(find.byType(UiKitView), findsNothing);
+    expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('the controls draw what they do: layer toggles, a quiet search hint', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -494,12 +582,63 @@ void main() {
         }
       }
     }
-    await tester.tap(find.byTooltip('Radar meteo'));
-    await settle();
-    await tester.tap(find.byTooltip('Chiudi radar'));
+    tester.view.physicalSize = const Size(320, 568);
     await tester.pumpAndSettle();
+    final map = tester.element(find.byType(MapLibreMap));
+    final layer = find.byTooltip('Radar meteo');
+    final location = find.bySemanticsLabel('La mia posizione');
+    final footer = tester.getTopLeft(find.byKey(const ValueKey('navigation-footer'))).dy;
+    expect(footer - tester.getBottomLeft(location).dy, greaterThanOrEqualTo(24));
+    expect(tester.getCenter(find.text('Fonti')).dy, closeTo(tester.getCenter(location).dy, 1));
+    expect(tester.getBottomLeft(layer).dy, lessThan(tester.getTopLeft(location).dy));
+    await tester.tap(layer);
+    await settle();
+    expect(tester.getBottomLeft(layer).dy, lessThan(tester.getTopLeft(location).dy));
+    expect(
+      tester.getBottomLeft(location).dy,
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(RadarBar)).dy),
+    );
+    await tester.tap(layer);
+    await settle();
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final anchor = tester.getCenter(layer);
+    final base = tester.getCenter(location).dy;
+    await tester.tap(layer);
+    await tester.pump();
+    expect(tester.getCenter(location).dy, closeTo(base, 1));
+    await tester.pump(const Duration(milliseconds: 130));
+    final entering = tester.getCenter(location).dy;
+    expect(find.text('Fonti').hitTestable(), findsOneWidget);
+    await settle();
+    final raised = tester.getCenter(location).dy;
+    expect(entering, inExclusiveRange(raised, base));
+    expect(tester.getCenter(layer), anchor);
+    expect(find.textContaining('Ultimo frame'), findsOneWidget);
+    await tester.tap(find.byTooltip('Chiudi radar'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 105));
+    expect(tester.getCenter(location).dy, inExclusiveRange(raised, base));
+    expect(find.text('Fonti').hitTestable(), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(tester.element(find.byType(MapLibreMap)), same(map));
+    expect(tester.getCenter(location).dy, base);
+    expect(tester.getCenter(layer), anchor);
     expect(on('Radar meteo'), isFalse, reason: "the card's X turns it off");
     expect(find.byType(RadarBar), findsNothing);
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    await tester.tap(layer);
+    await tester.pump();
+    expect(tester.getCenter(location).dy, lessThan(base));
+    await settle();
+    await tester.tap(find.text('Radar meteo'));
+    await tester.pump();
+    expect(find.byType(RadarBar), findsNothing);
+    expect(tester.getCenter(location).dy, base);
     // A hint, not typed text: the secondary colour, regular weight
     final field = tester.widget<TextField>(find.byType(TextField));
     final hint = field.decoration!.hintStyle!;
@@ -554,9 +693,53 @@ void main() {
         expect(target.bottom, lessThanOrEqualTo(844 - 34));
         expect(tester.getSemantics(tab), isSemantics(isSelected: true, isButton: true));
         expect(tester.widget<Text>(tab).style!.fontSize, 12);
+        if (label != 'Mappa') {
+          final role = label == 'Pianifica' ? Minimal.panelTitle : Minimal.pageTitle;
+          expect(
+            find.byWidgetPredicate((w) => w is Text && w.data == label && w.style == role),
+            findsOneWidget,
+          );
+        }
       }
     });
   }
+  testWidgets('iOS without native tabs cancels a hold and respects reduced motion', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockStreamHandler(
+      const EventChannel('aret/reduceTransparency'),
+      MockStreamHandler.inline(onListen: (_, events) => events.success(false)),
+    );
+    await pumpApp(tester, location: '/me', flavor: Flavor.prod, saved: {'ui.language': 'it'});
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    final lens = find.byType(RawMagnifier);
+    final tab = find.text('Pianifica');
+    final button = tester.widget<InkWell>(
+      find.ancestor(of: tab, matching: find.byType(InkWell)).first,
+    );
+    expect(button.highlightColor, Colors.transparent);
+    expect(button.splashFactory, NoSplash.splashFactory);
+    final finger = await tester.startGesture(tester.getCenter(tab));
+    await tester.pump(const Duration(milliseconds: 150));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(lens, findsNothing);
+    await finger.cancel();
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSemantics(find.text('Profilo').last),
+      isSemantics(isSelected: true, isButton: true),
+    );
+    tester.platformDispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpAndSettle();
+    expect(lens, findsNothing);
+    expect(
+      tester.getSemantics(find.text('Registra')),
+      isSemantics(isButton: true, isEnabled: false),
+    );
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('planner with text x2 and keyboard fits a small window', (tester) async {
     final original = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -566,6 +749,32 @@ void main() {
     await pumpApp(tester, location: '/plan', flavor: Flavor.prod, saved: {'ui.language': 'it'});
     tester.view.physicalSize = const Size(320, 568);
     tester.view.padding = const FakeViewPadding(top: 40, bottom: 24);
+    await tester.pumpAndSettle();
+    void checkGap() {
+      final panel = find
+          .descendant(of: find.byType(DraggableScrollableSheet), matching: find.byType(Material))
+          .first;
+      final gps = tester.getRect(
+        find.ancestor(of: find.byIcon(Icons.my_location), matching: find.byType(Glass)),
+      );
+      expect(tester.getTopLeft(panel).dy - gps.bottom, inInclusiveRange(12, 16.5));
+      expect(
+        tester.getRect(find.widgetWithText(TextButton, 'Fonti')).right,
+        lessThanOrEqualTo(gps.left),
+      );
+    }
+
+    checkGap();
+    final controller = tester
+        .widget<DraggableScrollableSheet>(find.byType(DraggableScrollableSheet))
+        .controller!;
+    final initial = controller.size;
+    for (final extent in [0.0, initial / 2, initial, 1.0]) {
+      controller.jumpTo(extent);
+      await tester.pump();
+      checkGap();
+    }
+    controller.jumpTo(initial);
     await tester.pumpAndSettle();
     // In the sheet: dragging grows it to its full height, then scrolls its content
     final sheet = find.descendant(
@@ -684,6 +893,25 @@ void main() {
     expect(tester.getRect(find.text('Inizia')).bottom, lessThanOrEqualTo(footer.top));
     expect(find.text('Inizia').hitTestable(), findsOneWidget);
     expect(find.text('Tappe e dettagli'), findsOneWidget);
+    await tester.tap(find.text('Registra'));
+    await settle();
+    expect(find.text('Cambia'), findsOneWidget);
+    expect(find.text('Avvia'), findsOneWidget);
+    expect(find.text('Registrazione libera'), findsNothing);
+    await tester.tap(find.byTooltip('Dettagli sentiero'));
+    await settle();
+    expect(find.byType(ElevationChart), findsOneWidget);
+    await tester.ensureVisible(find.text('Torna a Registra'));
+    await tester.tap(find.text('Torna a Registra'));
+    await settle();
+    await tester.tap(find.text('Cambia'));
+    await settle();
+    await tester.tap(find.byTooltip('Indietro'));
+    await settle();
+    expect(find.text('Segui un itinerario'), findsOneWidget);
+    await tester.tap(find.text('Mappa'));
+    await settle();
+    expect(find.text('Inizia'), findsOneWidget);
     final sheet = find.descendant(
       of: find.byType(DraggableScrollableSheet),
       matching: find.byType(Scrollable),
@@ -730,6 +958,102 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
   });
 
+  testWidgets('Recording card floats above navigation in every palette and both themes', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    const channel = MethodChannel('app.aret/free_recording');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'locationAccess' => 'pending',
+        'list' => <Object>[],
+        _ => {'recording': false, 'points': 0},
+      },
+    );
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      canRecord: true,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.padding = const FakeViewPadding(top: 47, bottom: 34);
+    await tester.pumpAndSettle();
+    final scope = ProviderScope.containerOf(tester.element(find.byType(AretApp)), listen: false);
+    await tester.tap(find.text('Registra'));
+    await tester.pumpAndSettle();
+    final footer = find.byKey(const ValueKey('navigation-footer'));
+    final start = find.text('Avvia registrazione');
+    for (final palette in Palette.values) {
+      await scope.read(paletteProvider.notifier).select(palette);
+      for (final mode in [ThemeMode.dark, ThemeMode.light]) {
+        await scope.read(themeModeProvider.notifier).select(mode);
+        await tester.pumpAndSettle();
+        expect(tester.getRect(find.byType(AretMap)).bottom, 844);
+        expect(tester.getRect(start).bottom, lessThan(tester.getRect(footer).top));
+        expect(start.hitTestable(), findsOneWidget);
+        expect(find.text('Salvataggio sul dispositivo'), findsOneWidget);
+        expect(find.ancestor(of: start, matching: find.byType(BackdropFilter)), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is Text && w.data == 'Registra' && w.style == Minimal.panelTitle,
+          ),
+          findsOneWidget,
+        );
+      }
+    }
+    await tester.tap(find.text('Segui un itinerario'));
+    await tester.pumpAndSettle();
+    expect(find.text('Scegli un itinerario'), findsOneWidget);
+    await tester.tap(find.byTooltip('Indietro'));
+    await tester.pumpAndSettle();
+    expect(start, findsOneWidget);
+  });
+
+  testWidgets('Record reopens the same session after browsing and switching branches', (
+    tester,
+  ) async {
+    final original = MapLibrePlatform.createInstance;
+    MapLibrePlatform.createInstance = MapSurface.new;
+    addTearDown(() => MapLibrePlatform.createInstance = original);
+    const channel = MethodChannel('app.aret/free_recording');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var starts = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'locationAccess') return 'permission';
+      if (call.method == 'list' || call.method == 'points') return <Object>[];
+      if (call.method == 'start') starts++;
+      return {'recording': true, 'id': 'active', 'points': 0};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await pumpApp(
+      tester,
+      location: '/map',
+      flavor: Flavor.prod,
+      canRecord: true,
+      saved: {'ui.language': 'it'},
+    );
+    tester.view.physicalSize = const Size(390, 844);
+    await tester.pumpAndSettle();
+    expect(find.text('Termina'), findsOneWidget);
+    await tester.tap(find.text('Mappa'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cerca una meta'), findsOneWidget);
+    await tester.tap(find.text('Profilo'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Registra'));
+    await tester.pumpAndSettle();
+    expect(find.text('Termina'), findsOneWidget);
+    expect(find.text('Avvia registrazione'), findsNothing);
+    expect(starts, 0);
+  });
+
   testWidgets('Registra makes room for radar; Attività and a hike show no weather', (tester) async {
     final create = MapLibrePlatform.createInstance;
     MapLibrePlatform.createInstance = MapSurface.new;
@@ -743,7 +1067,11 @@ void main() {
     const recorder = MethodChannel('app.aret/free_recording');
     messenger.setMockMethodCallHandler(
       recorder,
-      (call) async => call.method == 'list' ? <Object>[] : {'recording': false, 'points': 0},
+      (call) async => call.method == 'locationAccess'
+          ? 'pending'
+          : call.method == 'list'
+          ? <Object>[]
+          : {'recording': false, 'points': 0},
     );
     addTearDown(() => messenger.setMockMethodCallHandler(recorder, null));
     final kratos = FakeKratos();
@@ -793,6 +1121,33 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Registra'), findsNothing);
     expect(find.byType(RadarBar), findsOneWidget);
 
+    final record = find.descendant(
+      of: find.byKey(const ValueKey('navigation-footer')),
+      matching: find.text('Registra'),
+    );
+    final hold = await tester.startGesture(tester.getCenter(record));
+    await tester.pump(const Duration(milliseconds: 500));
+    await hold.moveBy(const Offset(100, -80));
+    await hold.up();
+    await tester.pumpAndSettle();
+    expect(find.byType(RadarBar), findsOneWidget);
+    await tester.tap(record);
+    await tester.tap(record);
+    await tester.pumpAndSettle();
+    expect(find.text('Registrazione libera'), findsOneWidget);
+    expect(find.byType(RadarBar), findsNothing);
+    expect(tester.getSemantics(record), isSemantics(isSelected: true, isButton: true));
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Avvia registrazione'));
+    await tester.pumpAndSettle();
+    expect(find.text('Avvia registrazione').hitTestable(), findsOneWidget);
+    expect(find.bySemanticsLabel('La mia posizione').hitTestable(), findsOneWidget);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.platformDispatcher.clearTextScaleFactorTestValue();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Attività'));
     await tester.pumpAndSettle();
     expect(find.text('Procinto'), findsOneWidget);
@@ -813,5 +1168,27 @@ void main() {
     expect(tester.widget<MapLibreMap>(find.byType(MapLibreMap)).scrollGesturesEnabled, isFalse);
     expect(find.text('Fonti'), findsOneWidget);
     expect(find.byTooltip('Radar meteo'), findsNothing);
+    final open = find.text('Apri mappa');
+    await tester.ensureVisible(open);
+    await tester.pumpAndSettle();
+    final offset = tester.getTopLeft(open);
+    await tester.tap(open);
+    await tester.pumpAndSettle();
+    expect(find.text('Percorso registrato'), findsOneWidget);
+    expect(find.byKey(const ValueKey('navigation-footer')), findsNothing);
+    final history = tester.widget<MapLibreMap>(find.byType(MapLibreMap));
+    expect(history.scrollGesturesEnabled, isTrue);
+    expect(history.zoomGesturesEnabled, isTrue);
+    expect(history.myLocationEnabled, isFalse);
+    expect(find.text('Fonti'), findsOneWidget);
+    final chart = find.byType(ElevationChart);
+    expect(tester.widget<ElevationChart>(chart).samples.last.ele, 1100);
+    await tester.drag(chart, const Offset(85, 0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.fit_screen));
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(open), offset);
+    expect(find.text('Dislivello e quota'), findsOneWidget);
   });
 }

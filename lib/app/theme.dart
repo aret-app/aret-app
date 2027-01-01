@@ -5,6 +5,11 @@ import 'package:material_ui/material_ui.dart';
 
 import 'appearance.dart';
 
+// The same solid CTA in both modes. Fine text on a light surface needs a
+// deeper shade of orange to keep 4.5:1 contrast, including over glass.
+const _orange = Color(0xffff891e);
+const _orangeInk = Color(0xff191817);
+
 /// The light theme, in [palette]'s colours.
 ThemeData lightTheme([Palette palette = Palette.obsidian]) => _theme(false, palette);
 
@@ -36,10 +41,10 @@ MinimalColors colorsFor(Palette palette, bool dark) => switch ((palette, dark)) 
     Color(0xfff9f5ef),
     Color(0xffbcb6af),
     Color(0xff343438),
-    Color(0xd91f1f22),
-    Color(0xffff995c),
-    Color(0xff1b1009),
-    Color(0xff452a20),
+    Color(0xdf1f1f22),
+    _orange,
+    _orangeInk,
+    Color(0xff343438),
   ),
   (Palette.obsidian, false) => const MinimalColors(
     Color(0xfff4f1ed),
@@ -48,9 +53,9 @@ MinimalColors colorsFor(Palette palette, bool dark) => switch ((palette, dark)) 
     Color(0xff59534e),
     Color(0xffe4ddd4),
     Color(0xd9fff9f1),
-    Color(0xff9c3811),
+    Color(0xff993e00),
     Color(0xffffffff),
-    Color(0xfffae3d3),
+    Color(0xffefeff1),
   ),
   (Palette.slate, true) => const MinimalColors(
     Color(0xff101b22),
@@ -120,13 +125,17 @@ ThemeData _theme(bool dark, Palette palette) {
         brightness: dark ? Brightness.dark : Brightness.light,
       ).copyWith(
         primary: action,
+        primaryFixed: palette == Palette.obsidian ? _orange : action,
+        onPrimaryFixed: palette == Palette.obsidian ? _orangeInk : actionInk,
+        surfaceTint: Colors.transparent,
+        surfaceContainerHigh: dark ? const Color(0xff29292d) : const Color(0xffe6e6e9),
         onPrimary: actionInk,
         surface: surface,
         surfaceContainer: secondarySurface,
         surfaceContainerLow: surface,
         surfaceContainerHighest: secondarySurface,
         secondaryContainer: secondarySurface,
-        onSecondaryContainer: ink,
+        onSecondaryContainer: action,
         onSurface: ink,
         onSurfaceVariant: muted,
         outline: muted,
@@ -142,16 +151,41 @@ ThemeData _theme(bool dark, Palette palette) {
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: background,
+    highlightColor: Colors.transparent,
+    splashColor: Colors.transparent,
+    popupMenuTheme: PopupMenuThemeData(color: surface, surfaceTintColor: Colors.transparent),
+    chipTheme: ChipThemeData(
+      backgroundColor: surface,
+      selectedColor: secondarySurface,
+      disabledColor: scheme.surfaceContainerHigh,
+      checkmarkColor: action,
+      surfaceTintColor: Colors.transparent,
+    ),
     visualDensity: VisualDensity.standard,
     materialTapTargetSize: MaterialTapTargetSize.padded,
     filledButtonTheme: FilledButtonThemeData(
-      style: FilledButton.styleFrom(minimumSize: minimum, shape: shape),
+      style: FilledButton.styleFrom(
+        minimumSize: minimum,
+        shape: shape,
+        backgroundColor: scheme.primaryFixed,
+        foregroundColor: scheme.onPrimaryFixed,
+        disabledBackgroundColor: scheme.surfaceContainerHigh,
+        disabledForegroundColor: muted,
+      ),
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(minimumSize: minimum, foregroundColor: action),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(minimumSize: minimum, foregroundColor: action),
+    ),
+    // A selected segment and a disabled CTA must never share the accent.
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        selectedBackgroundColor: secondarySurface,
+        selectedForegroundColor: action,
+        disabledForegroundColor: muted,
+      ),
     ),
     // On and off told apart by the thumb's icon too, not by colour alone
     switchTheme: SwitchThemeData(

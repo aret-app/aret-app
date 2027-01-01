@@ -35,7 +35,7 @@ class MeScreen extends ConsumerWidget {
     final theme = Theme.of(context);
     return MinimalPage(
       children: [
-        Text(context.words('Profile', 'Profilo'), style: Minimal.title),
+        Text(context.words('Profile', 'Profilo'), style: Minimal.pageTitle),
         const SizedBox(height: 12),
         const AppearanceCard(),
         const SizedBox(height: 10),

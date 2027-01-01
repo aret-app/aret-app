@@ -1,19 +1,24 @@
 /// Navigation: four sections, each keeping its own state when you switch between them.
 library;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../features/account/account_forms.dart';
 import '../features/account/session_reminder.dart';
+import '../features/map/map_layers.dart';
 import '../features/map/map_screen.dart';
 import '../features/me/me_screen.dart';
 import '../features/plan/plan_screen.dart';
+import '../features/recording/free_recording.dart';
+import '../features/recording/recording_widgets.dart';
 import '../features/tracks/tracks_screen.dart';
 import 'glass.dart';
 import 'language.dart';
 import 'map_with_panel.dart';
+import 'native_tabs.dart';
 
 /// One section of the app.
 class Section {
@@ -102,21 +107,156 @@ GoRouter buildRouter({
 );
 
 /// Bottom navigation on phones, a side rail on wide screens (tablets, the web).
-class _Shell extends StatelessWidget {
+class _Shell extends ConsumerStatefulWidget {
   const _Shell({required this.shell});
-
   final StatefulNavigationShell shell;
 
-  void _go(int index) => shell.goBranch(index, initialLocation: index == shell.currentIndex);
+  @override
+  ConsumerState<_Shell> createState() => _ShellState();
+}
+
+class _ShellState extends ConsumerState<_Shell> {
+  int? _pressed;
+  bool _native = false;
+
+  @override
+  void initState() {
+    super.initState();
+    hasNativeTabs().then((available) {
+      if (mounted && available) setState(() => _native = true);
+    });
+  }
+
+  void _go(int slot) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    final shell = widget.shell;
+    if (slot == 2) {
+      if (ref.read(mapLayersProvider).radar) ref.read(mapLayersProvider.notifier).setRadar(false);
+      if (ref.read(recordingProvider).recording || ref.read(pausedHikeProvider) != null) {
+        ref.read(recordFlowProvider.notifier).close();
+      } else {
+        ref.read(recordFlowProvider.notifier).open();
+      }
+      if (shell.currentIndex != 0) shell.goBranch(0);
+      return;
+    }
+    final flow = ref.read(recordFlowProvider.notifier);
+    if (slot == 0 &&
+        (ref.read(recordingProvider).recording || ref.read(pausedHikeProvider) != null)) {
+      flow.browse();
+    } else {
+      flow.close();
+    }
+    final index = slot > 2 ? slot - 1 : slot;
+    shell.goBranch(index, initialLocation: index == shell.currentIndex);
+  }
 
   @override
   Widget build(BuildContext context) {
-    String label(Section section) => switch (section.path) {
-      '/map' => context.words('Map', 'Mappa'),
-      '/plan' => context.words('Plan', 'Pianifica'),
-      '/tracks' => context.words('Tracks', 'Attività'),
-      _ => context.words('Me', 'Profilo'),
-    };
+    final shell = widget.shell;
+    final scheme = Theme.of(context).colorScheme;
+    final supported = ref.watch(freeRecordingSupportedProvider);
+    final recording =
+        ref.watch(recordingProvider.select((s) => s.recording)) ||
+        ref.watch(pausedHikeProvider) != null;
+    final flow = ref.watch(recordFlowProvider);
+    final active =
+        shell.currentIndex == 0 &&
+            (flow != RecordFlow.browse && (flow != RecordFlow.closed || recording)) &&
+            !ref.watch(mapLayersProvider.select((s) => s.radar))
+        ? 2
+        : shell.currentIndex + (shell.currentIndex >= 2 ? 1 : 0);
+    final opaque =
+        (ref.watch(opaqueGlassProvider).value ?? true) || MediaQuery.highContrastOf(context);
+    final liquid =
+        !kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.iOS &&
+        !opaque &&
+        !MediaQuery.disableAnimationsOf(context) &&
+        !MediaQuery.accessibleNavigationOf(context);
+    final labels = [
+      context.words('Map', 'Mappa'),
+      context.words('Plan', 'Pianifica'),
+      context.words('Record', 'Registra'),
+      context.words('Tracks', 'Attività'),
+      context.words('Me', 'Profilo'),
+    ];
+    final glyphs = sections.map((s) => s.glyph).toList()..insert(2, Glyph.record);
+    Widget destination(int i, {double? height}) {
+      final enabled = i != 2 || supported;
+      final selected = i == active;
+      final phone = height != null;
+      final button = Semantics(
+        selected: selected,
+        button: true,
+        enabled: enabled,
+        child: InkWell(
+          onTap: enabled ? () => _go(i) : null,
+          onHighlightChanged: (down) {
+            if (mounted && (down || _pressed == i)) setState(() => _pressed = down ? i : null);
+          },
+          splashFactory: NoSplash.splashFactory,
+          highlightColor: Colors.transparent,
+          hoverColor: scheme.primary.withValues(alpha: .08),
+          focusColor: scheme.primary.withValues(alpha: .16),
+          customBorder: const StadiumBorder(),
+          child: Container(
+            constraints: BoxConstraints(minHeight: height ?? 56, minWidth: 44),
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            decoration: phone
+                ? null
+                : ShapeDecoration(
+                    shape: StadiumBorder(
+                      side: selected || _pressed == i
+                          ? BorderSide(color: scheme.primary)
+                          : BorderSide.none,
+                    ),
+                  ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                LineIcon(
+                  glyphs[i],
+                  size: phone ? 24 : 20,
+                  color: !enabled
+                      ? scheme.onSurfaceVariant
+                      : i == 2
+                      ? scheme.primary
+                      : scheme.onSurface,
+                ),
+                const SizedBox(height: 2),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    labels[i],
+                    maxLines: 1,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: phone ? 12 : 11,
+                      letterSpacing: 0,
+                      height: 1.1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: enabled ? scheme.onSurface : scheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      return enabled
+          ? button
+          : Tooltip(
+              message: context.words(
+                'Recording requires iOS',
+                'Registrazione disponibile solo su iOS',
+              ),
+              child: button,
+            );
+    }
+
     return LayoutBuilder(
       builder: (context, box) {
         if (box.maxWidth >= wideLayout) {
@@ -124,10 +264,7 @@ class _Shell extends StatelessWidget {
             padding: const EdgeInsets.all(4),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (index, section) in sections.indexed)
-                  _destination(context, index, label(section)),
-              ],
+              children: [for (var i = 0; i < 5; i++) destination(i)],
             ),
           );
           return Scaffold(
@@ -159,97 +296,65 @@ class _Shell extends StatelessWidget {
         return Scaffold(
           extendBody: true,
           body: shell,
-          bottomNavigationBar: SafeArea(
-            key: const ValueKey('navigation-footer'),
-            top: false,
-            minimum: EdgeInsets.fromLTRB(inset, compact ? 4 : 8, inset, 8),
-            child: Glass(
-              radius: compact ? 26 : 32,
-              child: Padding(
-                padding: EdgeInsets.all(compact ? 2 : 5),
-                child: IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (final (index, section) in sections.indexed)
-                        Expanded(
-                          child: _destination(context, index, label(section), tabHeight: tabHeight),
-                        ),
-                    ],
+          bottomNavigationBar: liquid && _native && !enlarged
+              ? SizedBox(
+                  key: const ValueKey('navigation-footer'),
+                  height: 74 + MediaQuery.viewPaddingOf(context).bottom,
+                  child: NativeTabs(
+                    labels: labels,
+                    active: active,
+                    supported: supported,
+                    onSelect: _go,
+                    scheme: scheme,
+                  ),
+                )
+              : SafeArea(
+                  key: const ValueKey('navigation-footer'),
+                  top: false,
+                  minimum: EdgeInsets.fromLTRB(inset, compact ? 4 : 8, inset, 8),
+                  child: Glass(
+                    radius: 40,
+                    child: Padding(
+                      padding: EdgeInsets.all(compact ? 2 : 5),
+                      child: Stack(
+                        children: [
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (var i = 0; i < 5; i++)
+                                  Expanded(child: destination(i, height: tabHeight)),
+                              ],
+                            ),
+                          ),
+                          Positioned.fill(
+                            child: IgnorePointer(
+                              child: Align(
+                                alignment: Alignment((_pressed ?? active) / 2 - 1, 0),
+                                child: FractionallySizedBox(
+                                  widthFactor: .2,
+                                  heightFactor: 1,
+                                  child: DecoratedBox(
+                                    decoration: ShapeDecoration(
+                                      shape: StadiumBorder(
+                                        side: BorderSide(
+                                          color: scheme.primary,
+                                          width: opaque ? 2 : 1,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ),
-          ),
         );
       },
-    );
-  }
-
-  Widget _destination(BuildContext context, int index, String label, {double? tabHeight}) {
-    final phone = tabHeight != null;
-    final active = index == shell.currentIndex;
-    final scheme = Theme.of(context).colorScheme;
-    final color = active
-        ? scheme.primary
-        : phone
-        ? scheme.onSurface
-        : scheme.onSurfaceVariant;
-    final enlarged = phone && MediaQuery.textScalerOf(context).scale(12) > 16;
-    final radius = BorderRadius.circular(phone ? tabHeight / 2 : 21);
-    final button = InkWell(
-      onTap: () => _go(index),
-      borderRadius: radius,
-      child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: tabHeight ?? 48, minWidth: 44),
-        child: Padding(
-          padding: phone ? EdgeInsets.zero : const EdgeInsets.fromLTRB(1, 6, 1, 1),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              LineIcon(sections[index].glyph, size: phone ? 24 : 17, color: color),
-              SizedBox(height: phone ? 2 : 4),
-              Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: phone ? 12 : 10,
-                  letterSpacing: 0,
-                  height: enlarged ? 1.05 : 1.2,
-                  fontWeight: FontWeight.w600,
-                  fontVariations: [FontVariation.weight(phone && !active ? 500 : 650)],
-                  color: color,
-                ),
-              ),
-              if (!phone) ...[
-                const SizedBox(height: 3),
-                Container(
-                  width: 11,
-                  height: 2,
-                  decoration: BoxDecoration(
-                    color: active ? color : Colors.transparent,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
-      ),
-    );
-    return Semantics(
-      selected: active,
-      button: true,
-      child: phone && active
-          ? Ink(
-              decoration: BoxDecoration(
-                borderRadius: radius,
-                color: scheme.primary.withValues(alpha: .12),
-              ),
-              child: button,
-            )
-          : button,
     );
   }
 }

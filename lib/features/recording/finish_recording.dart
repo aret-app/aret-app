@@ -1,11 +1,16 @@
 part of 'recording_widgets.dart';
 
-typedef _Saved = ({String id, String title, int points});
+typedef _Saved = ({String id, String title, int points, bool localOnly});
 
 Future<void> _finish(BuildContext context, ProviderContainer scope) async {
   final status = scope.read(recordingProvider);
-  final id = status.id;
-  if (!status.recording || id == null) return;
+  final paused = scope
+      .read(localRecordingsProvider)
+      .value
+      ?.where((r) => r.id == scope.read(pausedHikeProvider))
+      .firstOrNull;
+  final id = status.id ?? paused?.id;
+  if (id == null) return;
   final router = GoRouter.maybeOf(context);
   final nav = Navigator.of(context, rootNavigator: true);
   final saved = await showModalBottomSheet<_Saved>(
@@ -21,7 +26,11 @@ Future<void> _finish(BuildContext context, ProviderContainer scope) async {
     ),
     builder: (_) => _FinishSheet(
       id: id,
-      title: status.title ?? freeRecordingTitle(DateTime.now(), italian: context.italian),
+      paused: paused,
+      title:
+          status.title ??
+          paused?.title ??
+          freeRecordingTitle(DateTime.now(), italian: context.italian),
     ),
   );
   if (saved == null || !nav.mounted) return;
@@ -32,7 +41,8 @@ Future<void> _finish(BuildContext context, ProviderContainer scope) async {
 }
 
 class _FinishSheet extends ConsumerStatefulWidget {
-  const _FinishSheet({required this.id, required this.title});
+  const _FinishSheet({required this.id, required this.title, this.paused});
+  final LocalRecording? paused;
   final String id, title;
   @override
   ConsumerState<_FinishSheet> createState() => _FinishState();
@@ -50,14 +60,30 @@ class _FinishState extends ConsumerState<_FinishSheet> {
 
   Future<void> stop(bool completed, {bool empty = false}) async {
     final status = ref.read(recordingProvider);
-    if (busy || status.id != widget.id || empty != (status.points == 0)) return;
+    final paused = widget.paused;
+    if (busy || (paused == null && (status.id != widget.id || empty != (status.points == 0)))) {
+      return;
+    }
+    final localOnly = paused?.localOnly ?? ref.read(recordingProvider.notifier).localOnly;
     final title = name.text.trim();
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      if (completed && title != status.title) {
+      if (paused != null) {
+        final recorder = ref.read(recordingProvider.notifier);
+        if (completed) {
+          if (!paused.localOnly && title != paused.title) {
+            await ref.read(trackSyncProvider.notifier).rename(paused.id, title, syncNow: false);
+            if (!mounted) return;
+          }
+          await recorder.finishPaused(paused.id, title);
+          if (mounted && !paused.localOnly) unawaited(ref.read(trackSyncProvider.notifier).sync());
+        } else {
+          recorder.dismissPause();
+        }
+      } else if (completed && title != status.title) {
         await ref.read(trackSyncProvider.notifier).rename(widget.id, title, syncNow: false);
         if (!mounted) return;
         if (ref.read(recordingProvider).id != widget.id) {
@@ -65,11 +91,14 @@ class _FinishState extends ConsumerState<_FinishSheet> {
           return;
         }
       }
-      final points = await ref.read(recordingProvider.notifier).stop(completed: completed);
+      final points =
+          paused?.points ?? await ref.read(recordingProvider.notifier).stop(completed: completed);
       if (!mounted) return;
       Navigator.pop<_Saved>(
         context,
-        completed && points > 0 ? (id: widget.id, title: title, points: points) : null,
+        completed && points > 0
+            ? (id: widget.id, title: title, points: points, localOnly: localOnly)
+            : null,
       );
       if (!completed && points > 0) {
         _tell(
@@ -82,7 +111,7 @@ class _FinishState extends ConsumerState<_FinishSheet> {
       }
     } on Exception catch (e) {
       if (!mounted) return;
-      if (ref.read(recordingProvider).id != widget.id) {
+      if (paused == null && ref.read(recordingProvider).id != widget.id) {
         Navigator.pop(context);
         return;
       }
@@ -114,7 +143,7 @@ class _FinishState extends ConsumerState<_FinishSheet> {
             absorbing: busy,
             child: FinishPanel(
               fixes: ref.watch(recordedFixesProvider(widget.id)),
-              empty: status.points == 0,
+              empty: widget.paused == null && status.points == 0,
               name: name,
               suggested: suggested,
               onSave: () => stop(true),
@@ -418,7 +447,9 @@ class _SummaryState extends ConsumerState<_Summary> {
     final enabled = ref.watch(syncTracksProvider) == true;
     ref.watch(trackSyncProvider);
     final sync = ref.read(trackSyncProvider.notifier).savedStatus(saved.id, saved.points);
-    final message = !enabled
+    final message = saved.localOnly
+        ? context.words('Only on this device', 'Solo sul dispositivo')
+        : !enabled
         ? context.words('Sync off', 'Sincronizzazione disattivata')
         : sync.error != null
         ? context.words('Sync failed', 'Sincronizzazione non riuscita')

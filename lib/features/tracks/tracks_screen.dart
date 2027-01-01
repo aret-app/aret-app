@@ -12,6 +12,7 @@ import 'package:maplibre_gl/maplibre_gl.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/map_with_panel.dart';
 import '../../app/minimal.dart';
@@ -72,56 +73,77 @@ Future<bool> _deleteAfterAsking(
     context: context,
     builder: (context) {
       final colors = Theme.of(context).colorScheme;
+      Widget action(bool delete) => TextButton(
+        style: TextButton.styleFrom(
+          minimumSize: const Size(44, 48),
+          foregroundColor: delete ? colors.error : colors.onSurface,
+          textStyle: Minimal.label.copyWith(
+            fontSize: 15,
+            fontWeight: delete ? FontWeight.w600 : FontWeight.w500,
+          ),
+          shape: const RoundedRectangleBorder(),
+        ),
+        onPressed: () => Navigator.pop(context, delete),
+        child: Text(
+          delete ? context.words('Delete', 'Elimina') : context.words('Cancel', 'Annulla'),
+        ),
+      );
       return Dialog(
+        elevation: 0,
         backgroundColor: colors.surface,
         surfaceTintColor: Colors.transparent,
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 380),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    context.words('Delete activity?', 'Eliminare attività?'),
-                    style: Minimal.heading.copyWith(fontSize: 23),
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(name, style: Minimal.note(context, 17)),
-                const SizedBox(height: 14),
-                Text(context.words('It will be removed $where.', 'Verrà rimossa $where.')),
-                const SizedBox(height: 20),
-                OverflowBar(
-                  alignment: MainAxisAlignment.end,
-                  spacing: 10,
-                  overflowSpacing: 8,
+        insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+        constraints: const BoxConstraints(maxWidth: 300),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        clipBehavior: Clip.antiAlias,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+                child: Column(
                   children: [
-                    OutlinedButton(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.onSurface,
-                        minimumSize: const Size(124, 48),
+                    Semantics(
+                      header: true,
+                      child: Text(
+                        context.words('Delete activity?', 'Eliminare attività?'),
+                        textAlign: TextAlign.center,
+                        style: Minimal.heading,
                       ),
-                      onPressed: () => Navigator.pop(context, false),
-                      child: Text(context.words('Cancel', 'Annulla')),
                     ),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: colors.error,
-                        foregroundColor: colors.onError,
-                        minimumSize: const Size(124, 48),
-                      ),
-                      onPressed: () => Navigator.pop(context, true),
-                      child: Text(context.words('Delete', 'Elimina')),
+                    const SizedBox(height: 6),
+                    Text(name, textAlign: TextAlign.center, style: Minimal.label),
+                    const SizedBox(height: 4),
+                    Text(
+                      context.words('It will be removed $where.', 'Verrà rimossa $where.'),
+                      textAlign: TextAlign.center,
+                      style: Minimal.subtitle(context),
                     ),
                   ],
                 ),
-              ],
-            ),
+              ),
+              Minimal.rule,
+              LayoutBuilder(
+                builder: (context, box) =>
+                    box.maxWidth < MediaQuery.textScalerOf(context).scale(208)
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [action(false), Minimal.rule, action(true)],
+                      )
+                    : IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(child: action(false)),
+                            const VerticalDivider(width: 1, thickness: 1),
+                            Expanded(child: action(true)),
+                          ],
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
       );
@@ -153,7 +175,7 @@ Future<bool> _deleteAfterAsking(
         return false;
       }
       // A first batch may be on its way: the account gets the deletion too (404 if it never got it)
-      if (!account && container.read(syncTracksProvider) == true) {
+      if (!account && !syncer.localOnly(id) && container.read(syncTracksProvider) == true) {
         await syncer.queueDelete(id);
       } else {
         await syncer.forget(id);
@@ -200,12 +222,13 @@ class TracksScreen extends ConsumerWidget {
           child: Material(
             type: MaterialType.transparency,
             child: ListView(
-              padding: const EdgeInsets.all(16),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
               children: [
-                Text(context.words('Tracks', 'Attività'), style: Minimal.title),
+                Text(context.words('Tracks', 'Attività'), style: Minimal.pageTitle),
+                Minimal.subtitleGap,
                 Text(
                   context.words('Your hikes', 'Le tue escursioni'),
-                  style: Minimal.note(context),
+                  style: Minimal.subtitle(context),
                 ),
                 const SizedBox(height: 14),
                 if (running != null)
@@ -222,8 +245,9 @@ class TracksScreen extends ConsumerWidget {
                         MaterialLocalizations.of(context)
                             .formatMonthYear(activity.started.toLocal())
                             .toUpperCase(),
-                        style: Minimal.note(context)
-                            .copyWith(letterSpacing: 1, fontWeight: FontWeight.bold),
+                        style: Minimal.label.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
                       ),
                     ),
                   ActivityCard(activity, key: ValueKey(activity.id)),
@@ -350,6 +374,7 @@ class ActivityCard extends ConsumerWidget {
     final saved = activity?.local;
     String? syncLabel;
     if (saved != null &&
+        !saved.localOnly &&
         saved.completed &&
         saved.points > 0 &&
         ref.watch(syncTracksProvider) == true) {
@@ -641,7 +666,12 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
         const [],
       );
     }
-    if (!_live) return _fitTrace();
+    if (!_live) {
+      if (mounted && line.length > 1) {
+        await layers.showEndpoints(line.first, line.last, italian: context.italian);
+      }
+      return _fitTrace();
+    }
     if (line.isEmpty || _fitted || !mounted) return;
     _fitted = true;
     await layers.fit(line);
@@ -659,6 +689,42 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
     final margin = EdgeInsets.fromLTRB(24, 24, 24, covered + 60);
     if (size.height - margin.vertical < 48 || size.width - margin.horizontal < 48) return;
     await layers.fit(line, margin: margin);
+  }
+
+  Widget? _openMap(List<RecordedFix>? fixes) {
+    if (fixes == null || !fixes.any((fix) => fix.position != fixes.first.position)) return null;
+    return Semantics(
+      button: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () => Navigator.of(context, rootNavigator: true).push<void>(
+          MaterialPageRoute(
+            builder: (_) => _HistoryMap(fixes: fixes, id: widget.id),
+          ),
+        ),
+        child: Align(
+          alignment: Alignment.bottomRight,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Glass(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: 6,
+                  children: [
+                    const Icon(Icons.open_in_full, size: 16),
+                    Flexible(
+                      child: Text(context.words('Open map', 'Apri mappa'), style: Minimal.label),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -701,10 +767,8 @@ class _TrackDetailScreenState extends ConsumerState<TrackDetailScreen> {
           );
         },
       ),
-      // The layers on the map's right edge, as on the other maps, while recording: no radar over
-      // past hikes, and no buttons at all over their still map
       overlay: !_live
-          ? null
+          ? _openMap(fixes.value)
           : SafeArea(
               child: Align(
                 alignment: Alignment.topRight,
@@ -793,6 +857,17 @@ class TrackDetailPanel extends ConsumerWidget {
     final route = running ? status.route : local?.route ?? followed(remote?.route);
     final trace = [for (final fix in fixes.value ?? const <RecordedFix>[]) fix.position];
 
+    final repeat = !running && canRepeat(route, trace)
+        ? _RepeatButton(route: route, trace: trace)
+        : null;
+    final export = !running && local != null
+        ? FilledButton.icon(
+            style: activityAction(context, neutral: true),
+            onPressed: () => exportRecordingGpx(context, id),
+            icon: const Icon(Icons.file_download_outlined),
+            label: Text(context.words('Export GPX', 'Esporta GPX')),
+          )
+        : null;
     // On the phone (sent to the account by the silent upload, if allowed), else on the account
     Future<void> rename(String current) async {
       final name = await askHikeName(context, current);
@@ -833,6 +908,13 @@ class TrackDetailPanel extends ConsumerWidget {
                   : local?.title ?? ((remote?.title ?? '').isEmpty ? null : remote!.title),
               value.first.time,
             ),
+            origin: running || (local == null && remote == null)
+                ? null
+                : local == null
+                ? context.words('Account', 'Account')
+                : ref.watch(trackSyncProvider.notifier).sentToAccount(id)
+                ? context.words('Device and account', 'Dispositivo e account')
+                : context.words('On this device', 'Su questo dispositivo'),
             mark: running
                 ? context.words('In progress', 'In corso')
                 : !(local?.completed ?? remote?.completed ?? true)
@@ -844,23 +926,18 @@ class TrackDetailPanel extends ConsumerWidget {
           AsyncError(:final error) => Text(describeApiError(error, italian: italian)),
           _ => const LinearProgressIndicator(),
         },
-        if (!running && canRepeat(route, trace)) ...[
-          const SizedBox(height: 12),
-          _RepeatButton(route: route, trace: trace),
-        ],
         if (!running && (local != null || remote != null)) ...[
           const SizedBox(height: 12),
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             spacing: 8,
             children: [
-              if (local != null) ...[
-                if (!local.completed) ResumeRecordingButton(id: id),
-                OutlinedButton.icon(
-                  onPressed: () => exportRecordingGpx(context, id),
-                  icon: const Icon(Icons.file_download_outlined),
-                  label: Text(context.words('Export GPX', 'Esporta GPX')),
-                ),
+              if (local != null && !local.completed) ResumeRecordingButton(id: id),
+              if (repeat != null && export != null)
+                ActivityActions(first: repeat, second: export)
+              else ...[
+                ?repeat,
+                ?export,
               ],
               FilledButton.tonalIcon(
                 style: FilledButton.styleFrom(
@@ -926,7 +1003,7 @@ class _RepeatButtonState extends ConsumerState<_RepeatButton> {
               if (mounted) setState(() => _busy = false);
             },
       icon: const Icon(Icons.replay),
-      label: Text(context.words('Repeat', 'Ripeti')),
+      label: Text(context.words('Repeat', 'Ripeti percorso')),
     ),
   );
 }
@@ -938,6 +1015,7 @@ class _Numbers extends StatelessWidget {
     required this.title,
     required this.mark,
     required this.onMark,
+    required this.origin,
     required this.onRename,
     required this.preview,
     required this.onExport,
@@ -947,6 +1025,7 @@ class _Numbers extends StatelessWidget {
   final VoidCallback? onExport;
   final List<RecordedFix> fixes;
   final String title;
+  final String? origin;
   final String? mark;
   final ValueChanged<LatLng?> onMark;
 
@@ -966,27 +1045,25 @@ class _Numbers extends StatelessWidget {
       ('↗ ${metresText(stats.ascentM)}', context.words('Ascent', 'Salita')),
       (hoursMinutes(stats.total.inMinutes), context.words('Total time', 'Tempo totale')),
     ];
-    final secondary = [
-      (hoursMinutes(stats.moving.inMinutes), context.words('Moving time', 'In movimento')),
-      ('↘ ${metresText(stats.descentM)}', context.words('Descent', 'Discesa')),
-      if (stats.highestM case final m?) (metresText(m), context.words('Highest', 'Quota massima')),
-    ];
-    final rows = <(String, String)>[
+    final time = [
+      (context.words('Moving time', 'In movimento'), hoursMinutes(stats.moving.inMinutes)),
       (
         context.words('Breaks', 'Soste'),
         '${stats.breaks} · ${hoursMinutes(stats.breaksTime.inMinutes)}',
       ),
+    ];
+    final altitude = [
+      (context.words('Elevation gain', 'Dislivello positivo'), metresText(stats.ascentM)),
+      (context.words('Descent', 'Discesa'), '↘ ${metresText(stats.descentM)}'),
+      if (stats.highestM case final m?) (context.words('Highest', 'Quota massima'), metresText(m)),
       if (stats.lowestM case final m?) (context.words('Lowest', 'Quota minima'), metresText(m)),
+    ];
+    final speeds = [
       if (stats.averageKmh case final v?)
         (context.words('Average speed', 'Velocità media'), speed(v)),
       if (stats.maxKmh case final v?) (context.words('Top speed', 'Velocità massima'), speed(v)),
     ];
-    final allSamples = hikeProfile(fixes);
-    final measured = [
-      for (final (i, fix) in fixes.indexed)
-        if (fix.elevation != null) i,
-    ];
-    final profile = [for (final i in measured) allSamples[i]];
+    final profile = _Profile.of(fixes);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -996,28 +1073,21 @@ class _Numbers extends StatelessWidget {
             Expanded(
               child: Text(title, style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1)),
             ),
-            PopupMenuButton<String>(
-              tooltip: context.words('Manage activity', 'Gestisci attività'),
-              icon: const Icon(Icons.more_horiz),
-              onSelected: (action) {
-                if (action == 'rename') {
-                  onRename(title);
-                } else {
-                  onExport?.call();
-                }
-              },
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'rename', child: Text(context.words('Rename', 'Rinomina'))),
-                if (onExport != null)
-                  PopupMenuItem(
-                    value: 'export',
-                    child: Text(context.words('Export GPX', 'Esporta GPX')),
-                  ),
-              ],
+            _ActivityMenu(onRename: () => onRename(title), onExport: onExport),
+          ],
+        ),
+        Row(
+          spacing: 8,
+          children: [
+            const Icon(Icons.calendar_today_outlined, size: 16),
+            Expanded(
+              child: Text(
+                [dayAndClock(fixes.first.time, italian: italian), ?origin].join(' · '),
+                style: Minimal.note(context),
+              ),
             ),
           ],
         ),
-        Text(dayAndClock(fixes.first.time, italian: italian)),
         if (mark case final mark?)
           Text(
             mark,
@@ -1032,36 +1102,401 @@ class _Numbers extends StatelessWidget {
             context.words('Not enough points for a trace', 'Punti insufficienti per la traccia'),
             style: Minimal.note(context),
           ),
-        MetricStrip(framed: true, center: true, items: primary),
-        // The profile needs a measured elevation and some ground covered
-        if (profile.length >= 2 && profile.last.distance > profile.first.distance) ...[
-          const SizedBox(height: 12),
+        MetricStrip(
+          framed: true,
+          center: true,
+          items: primary,
+          icons: const [Icons.route_outlined, Icons.landscape_outlined, Icons.timer_outlined],
+        ),
+        if (profile != null) ...[
+          const SizedBox(height: 16),
           Text(context.words('Elevation', 'Altimetria'), style: Minimal.heading),
-          ElevationChart(
-            height: 126,
-            samples: profile,
-            onCursor: (distance) => onMark(
-              distance == null ? null : fixes[measured[nearestSample(profile, distance)]].position,
-            ),
-          ),
+          profile.chart(onMark),
           Text(
             context.words('Elevation as recorded.', 'Quota registrata.'),
             style: theme.textTheme.bodySmall,
           ),
         ],
-        const SizedBox(height: 10),
-        MetricStrip(framed: true, compact: true, items: secondary),
-        for (final (label, value) in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 4),
-            child: Row(
-              children: [
-                Expanded(child: Text(label, style: Minimal.note(context))),
-                Flexible(child: Text(value, style: Minimal.label)),
-              ],
-            ),
+        const SizedBox(height: 20),
+        Text(context.words('Statistics', 'Statistiche'), style: Minimal.heading),
+        for (final (icon, title, rows) in [
+          (Icons.schedule, context.words('Time', 'Tempo'), time),
+          (
+            Icons.landscape_outlined,
+            context.words('Elevation and altitude', 'Dislivello e quota'),
+            altitude,
           ),
+          if (speeds.isNotEmpty) (Icons.speed, context.words('Speed', 'Velocità'), speeds),
+        ]) ...[
+          const Divider(height: 24),
+          Row(
+            spacing: 8,
+            children: [
+              Icon(icon, size: 18, color: theme.colorScheme.primary),
+              Expanded(child: Text(title, style: Minimal.label)),
+            ],
+          ),
+          for (final (label, value) in rows)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 5),
+              child: Row(
+                children: [
+                  Expanded(child: Text(label, style: Minimal.note(context))),
+                  Flexible(
+                    child: Text(value, style: Minimal.label, textAlign: TextAlign.end),
+                  ),
+                ],
+              ),
+            ),
+        ],
       ],
     );
+  }
+}
+
+/// Keep each measured sample paired with its original GPS fix across gaps in elevation.
+class _Profile {
+  const _Profile(this.samples, this.positions);
+  final List<Sample> samples;
+  final List<LatLng> positions;
+
+  static _Profile? of(List<RecordedFix> fixes) {
+    final allSamples = hikeProfile(fixes);
+    final samples = <Sample>[];
+    final positions = <LatLng>[];
+    for (final (i, fix) in fixes.indexed) {
+      if (fix.elevation == null) continue;
+      samples.add(allSamples[i]);
+      positions.add(fix.position);
+    }
+    if (samples.length < 2 || samples.last.distance <= samples.first.distance) return null;
+    return _Profile(samples, positions);
+  }
+
+  ElevationChart chart(ValueChanged<LatLng?> onMark) => ElevationChart(
+    height: 126,
+    samples: samples,
+    onCursor: (distance) =>
+        onMark(distance == null ? null : positions[nearestSample(samples, distance)]),
+  );
+}
+
+/// A snapshot of the saved track. No live location, follow mode or recording controls.
+class _HistoryMap extends ConsumerStatefulWidget {
+  const _HistoryMap({required this.id, required this.fixes});
+  final String id;
+  final List<RecordedFix> fixes;
+  @override
+  ConsumerState<_HistoryMap> createState() => _HistoryMapState();
+}
+
+class _HistoryMapState extends ConsumerState<_HistoryMap> {
+  RouteLayers? _layers;
+  late final _profile = _Profile.of(widget.fixes);
+  late final _paths = recordingLines(
+    widget.fixes,
+    starts: ref.read(sharedPreferencesProvider).getStringList(segmentKey(widget.id)),
+  );
+  late final _line = [for (final fix in widget.fixes) fix.position];
+  EdgeInsets _margin = EdgeInsets.zero;
+
+  void _fit() => _layers?.fit(_line, margin: _margin);
+
+  Future<void> _ready(RouteLayers layers) async {
+    final italian = context.italian;
+    await layers.showRecording(_paths, const []);
+    if (!mounted) return;
+    await layers.showEndpoints(_line.first, _line.last, italian: italian);
+    if (!mounted) return;
+    _layers = layers;
+    _fit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context);
+    return Scaffold(
+      body: LayoutBuilder(
+        builder: (context, box) {
+          final compact = box.maxHeight - safe.vertical < 500;
+          final bottom =
+              safe.bottom +
+              (_paths.isEmpty && !compact ? 64 : 0) +
+              76 +
+              (_profile == null
+                  ? 0
+                  : compact
+                  ? 100
+                  : 178);
+          final margin = EdgeInsets.fromLTRB(
+            safe.left + 28,
+            safe.top + 78,
+            safe.right + 66,
+            bottom,
+          );
+          if (margin != _margin) {
+            _margin = margin;
+            if (_layers != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _fit();
+              });
+            }
+          }
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              MediaQuery(
+                data: MediaQuery.of(context).copyWith(padding: safe.copyWith(bottom: bottom - 60)),
+                child: AretMap(fixed: true, exploreHistory: true, radar: false, onReady: _ready),
+              ),
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    children: [
+                      Glass(
+                        child: Row(
+                          children: [
+                            const BackButton(),
+                            Expanded(
+                              child: Text(
+                                context.words('Recorded route', 'Percorso registrato'),
+                                style: Minimal.label,
+                                textAlign: TextAlign.center,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: context.words('Fit track', 'Inquadra traccia'),
+                              onPressed: _fit,
+                              icon: const Icon(Icons.fit_screen),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: SingleChildScrollView(
+                            child: Glass(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    tooltip: context.words('Zoom in', 'Ingrandisci'),
+                                    onPressed: () =>
+                                        _layers?.map.animateCamera(CameraUpdate.zoomIn()),
+                                    icon: const Icon(Icons.add),
+                                  ),
+                                  IconButton(
+                                    tooltip: context.words('Zoom out', 'Riduci'),
+                                    onPressed: () =>
+                                        _layers?.map.animateCamera(CameraUpdate.zoomOut()),
+                                    icon: const Icon(Icons.remove),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_paths.isEmpty && !compact)
+                        Glass(
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Text(
+                              context.words(
+                                'No continuous GPS segment. Showing endpoints only.',
+                                'Nessun tratto GPS continuo. Solo partenza e arrivo.',
+                              ),
+                              style: Minimal.note(context),
+                            ),
+                          ),
+                        ),
+                      const MapSources(includeRadar: false),
+                      if (_profile case final profile?)
+                        Glass(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (!compact)
+                                  Text(
+                                    context.words('Elevation', 'Altimetria'),
+                                    style: Minimal.label,
+                                  ),
+                                SizedBox(
+                                  height: compact ? 80 : 126,
+                                  child: profile.chart((spot) => _layers?.mark(spot, follow: true)),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+enum _ActivityAction { rename, export }
+
+/// A modal menu at the trailing edge of the detail header. The barrier consumes
+/// outside taps so dismissing the menu cannot also open the underlying map.
+class _ActivityMenu extends ConsumerWidget {
+  const _ActivityMenu({required this.onRename, required this.onExport});
+  final VoidCallback onRename;
+  final VoidCallback? onExport;
+
+  Future<void> _open(BuildContext context) async {
+    final button = context.findRenderObject()! as RenderBox;
+    final overlay =
+        Navigator.of(context, rootNavigator: true).overlay!.context.findRenderObject()!
+            as RenderBox;
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    final action = await showGeneralDialog<_ActivityAction>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.transparent,
+      transitionDuration: reduced ? Duration.zero : const Duration(milliseconds: 160),
+      transitionBuilder: (_, animation, _, child) => FadeTransition(
+        opacity: animation.drive(CurveTween(curve: Curves.easeOut)),
+        child: child,
+      ),
+      pageBuilder: (context, animation, _) {
+        final safe = MediaQuery.paddingOf(context) + const EdgeInsets.all(8);
+        return LayoutBuilder(
+          builder: (context, box) {
+            // Re-evaluate the menu origin if the safe area or screen size changes.
+            if (!button.attached) return const SizedBox.shrink();
+            final anchor = button.localToGlobal(Offset.zero, ancestor: overlay) & button.size;
+            final below = box.maxHeight - safe.bottom - anchor.bottom;
+            final above = anchor.top - safe.top;
+            final rows = onExport == null ? 1.0 : 2.0;
+            final flip =
+                below < MediaQuery.textScalerOf(context).scale(44 * rows + 9) && above > below;
+            final right = math.max(safe.right, box.maxWidth - anchor.right);
+            final scale = animation
+                .drive(CurveTween(curve: Curves.easeOutCubic))
+                .drive(Tween(begin: .95, end: 1.0));
+            return Stack(
+              children: [
+                Positioned(
+                  right: right,
+                  top: flip ? null : anchor.bottom,
+                  bottom: flip ? box.maxHeight - anchor.top : null,
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: math.max(0, box.maxWidth - right - safe.left),
+                      maxHeight: math.max(0, flip ? above : below),
+                    ),
+                    child: ScaleTransition(
+                      alignment: flip ? Alignment.bottomRight : Alignment.topRight,
+                      scale: scale,
+                      child: Consumer(
+                        builder: (context, ref, _) =>
+                            _surface(context, useControlGlass(context, ref)),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    if (!context.mounted) return;
+    switch (action) {
+      case _ActivityAction.rename:
+        onRename();
+      case _ActivityAction.export:
+        onExport?.call();
+      case null:
+        break;
+    }
+  }
+
+  Widget _surface(BuildContext context, bool native) {
+    final colors = Theme.of(context).colorScheme;
+    final contrast = MediaQuery.highContrastOf(context);
+    Widget item(_ActivityAction value, IconData icon, String label) => TextButton(
+      onPressed: () => Navigator.of(context).pop(value),
+      style: TextButton.styleFrom(
+        foregroundColor: colors.onSurface,
+        minimumSize: const Size(0, 44),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      ),
+      child: Row(
+        spacing: 10,
+        children: [
+          Icon(icon, size: 18),
+          Flexible(
+            child: Text(
+              label,
+              style: Minimal.label.copyWith(fontSize: 14, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+    final menu = Material(
+      color: native ? Colors.transparent : colors.surfaceContainerLow,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: native
+            ? BorderSide.none
+            : BorderSide(
+                color: contrast ? colors.onSurface : colors.outlineVariant,
+                width: contrast ? 1.5 : .5,
+              ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(4),
+        child: IntrinsicWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              item(
+                _ActivityAction.rename,
+                Icons.edit_outlined,
+                context.words('Rename', 'Rinomina'),
+              ),
+              if (onExport != null) ...[
+                const Padding(padding: EdgeInsets.symmetric(horizontal: 12), child: Minimal.rule),
+                item(
+                  _ActivityAction.export,
+                  Icons.file_download_outlined,
+                  context.words('Export GPX', 'Esporta GPX'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    return native ? ControlGlass(radius: 16, child: menu) : menu;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final button = IconButton(
+      tooltip: context.words('Manage activity', 'Gestisci attività'),
+      icon: const Icon(Icons.more_horiz),
+      onPressed: () => _open(context),
+    );
+    return useControlGlass(context, ref) ? ControlGlass(radius: 24, child: button) : button;
   }
 }

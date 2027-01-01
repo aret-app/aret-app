@@ -25,9 +25,11 @@ class MapWithPanel extends StatefulWidget {
     required this.map,
     this.panel,
     this.action,
+    this.recordingSheet = false,
     this.overlay,
     this.bottom,
     this.credit,
+    this.creditGap = 0,
     this.compact = false,
     this.profile = false,
     this.focusOverlay,
@@ -46,11 +48,19 @@ class MapWithPanel extends StatefulWidget {
 
   /// An exclusive map mode. The sheet stays mounted with its scroll offset.
   final Widget? focusOverlay;
+
+  /// Lets the exclusive overlay move its controls together without animating the map.
+  static Animation<double> focusProgressOf(BuildContext context) =>
+      context.findAncestorStateOfType<_MapWithPanelState>()?._progress ??
+      const AlwaysStoppedAnimation(1);
   final Widget map;
 
   /// The details; scrolls by itself.
   final Widget? panel;
   final Widget? action;
+
+  /// A rounded inline sheet with room for the four session metrics.
+  final bool recordingSheet;
 
   /// Drawn over the map (e.g. a search bar).
   final Widget? overlay;
@@ -59,19 +69,53 @@ class MapWithPanel extends StatefulWidget {
   final Widget? bottom;
   final Widget? credit;
 
+  /// Extra clearance for floating controls above the navigation bar.
+  final double creditGap;
+
   @override
   State<MapWithPanel> createState() => _MapWithPanelState();
 }
 
-class _MapWithPanelState extends State<MapWithPanel> {
+class _MapWithPanelState extends State<MapWithPanel> with SingleTickerProviderStateMixin {
+  late final _focus = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 260),
+    reverseDuration: const Duration(milliseconds: 210),
+  );
+  late final _progress = _focus.drive(CurveTween(curve: Curves.easeInOutCubic));
+  Widget? _leaving;
+
   final _sheet = DraggableScrollableController();
 
   /// Keeps [MapWithPanel.overlay]'s state (the search field) as it moves above a place panel.
   final _overlay = GlobalKey();
+  final _card = GlobalKey();
+  double _covered = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focusOverlay != null) _focus.value = 1;
+  }
 
   @override
   void didUpdateWidget(MapWithPanel oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if ((widget.focusOverlay == null) != (oldWidget.focusOverlay == null)) {
+      _leaving = null;
+      final open = widget.focusOverlay != null;
+      if (MediaQuery.disableAnimationsOf(context) || MediaQuery.accessibleNavigationOf(context)) {
+        _focus.value = open ? 1 : 0;
+      } else if (open) {
+        _focus.forward();
+      } else {
+        // Keep only the presentation until it slides away. Radar playback has already stopped.
+        _leaving = oldWidget.focusOverlay;
+        _focus.reverse().then((_) {
+          if (mounted && _focus.isDismissed) setState(() => _leaving = null);
+        });
+      }
+    }
     if (oldWidget.profile != widget.profile) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _sheet.isAttached) _sheet.reset();
@@ -81,6 +125,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
 
   @override
   void dispose() {
+    _focus.dispose();
     _sheet.dispose();
     super.dispose();
   }
@@ -89,7 +134,8 @@ class _MapWithPanelState extends State<MapWithPanel> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final panel = widget.panel;
-    final focused = widget.focusOverlay != null;
+    final focus = widget.focusOverlay ?? _leaving;
+    final focused = focus != null;
     // The map keeps its place in the tree (first child) whether or not there is a panel, so
     // showing or hiding the panel never recreates the map
     // [credits]: the height of the credits' row
@@ -134,11 +180,13 @@ class _MapWithPanelState extends State<MapWithPanel> {
           child: widget.map,
         ),
         if (focused)
-          Positioned.fill(child: widget.focusOverlay!)
+          Positioned.fill(child: focus)
         else ...[
           if (overlay != null && inStack)
             Positioned.fill(
-              bottom: covered + (widget.credit == null ? 0 : credits),
+              bottom:
+                  covered +
+                  (widget.credit == null ? 0 : credits + (underSheet ? 0 : widget.creditGap)),
               // On phones it ends above the bar already: its own safe area only at the top
               child: MediaQuery.removePadding(
                 context: context,
@@ -146,7 +194,10 @@ class _MapWithPanelState extends State<MapWithPanel> {
                 child: overlay,
               ),
             ),
-          if (!underSheet) ?bottomWith(credits),
+          if (!underSheet && widget.creditGap > 0)
+            Positioned.fill(bottom: widget.creditGap, child: bottomWith(credits)!)
+          else if (!underSheet)
+            ?bottomWith(credits),
         ],
       ],
     );
@@ -244,16 +295,29 @@ class _MapWithPanelState extends State<MapWithPanel> {
               : panel != null && room(fullCredits) < highest
               ? compactCredits
               : fullCredits;
-          final top = aboveBar(max(folded, min(highest, room(credits))));
+          // Reserve the gap at maximum sheet height, not in the layer layout breakpoint.
+          final top = aboveBar(max(folded, min(highest, room(credits + widget.creditGap))));
           final start = min(aboveBar(initial), top);
           final bottom = bottomWith(credits);
           if (widget.compact && panel != null) {
+            if (widget.recordingSheet) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final size = _card.currentContext?.size;
+                if (mounted && size != null && _covered != size.height) {
+                  setState(() => _covered = size.height);
+                }
+              });
+            }
             return Stack(
               children: [
                 // The credit follows the place panel at its natural height.
                 ListenableBuilder(
                   listenable: _sheet,
-                  builder: (_, _) => mapArea(0, inStack: false, credits: credits),
+                  builder: (_, _) => mapArea(
+                    widget.recordingSheet ? _covered : 0,
+                    inStack: false,
+                    credits: credits,
+                  ),
                 ),
                 Offstage(
                   offstage: focused,
@@ -273,23 +337,49 @@ class _MapWithPanelState extends State<MapWithPanel> {
                           ),
                         ),
                       ),
-                      ConstrainedBox(
-                        constraints: BoxConstraints(maxHeight: height * top),
-                        child: Material(
-                          key: const ValueKey('place-sheet'),
-                          color: theme.colorScheme.surface,
-                          borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-                          child: SingleChildScrollView(
-                            padding: EdgeInsets.fromLTRB(
-                              16 + insets.left,
-                              8,
-                              16 + insets.right,
-                              12 + bar,
+                      if (widget.recordingSheet)
+                        Padding(
+                          key: _card,
+                          padding: EdgeInsets.fromLTRB(
+                            10 + insets.left,
+                            5,
+                            10 + insets.right,
+                            bar + 4,
+                          ),
+                          child: Material(
+                            color: theme.colorScheme.surface,
+                            borderRadius: BorderRadius.circular(24),
+                            clipBehavior: Clip.antiAlias,
+                            child: Padding(
+                              padding: const EdgeInsets.all(1),
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(maxHeight: max(0, visible * .5 - 10)),
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                                  child: panel,
+                                ),
+                              ),
                             ),
-                            child: panel,
+                          ),
+                        )
+                      else
+                        ConstrainedBox(
+                          constraints: BoxConstraints(maxHeight: height * top),
+                          child: Material(
+                            key: const ValueKey('place-sheet'),
+                            color: theme.colorScheme.surface,
+                            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                            child: SingleChildScrollView(
+                              padding: EdgeInsets.fromLTRB(
+                                16 + insets.left,
+                                8,
+                                16 + insets.right,
+                                12 + bar,
+                              ),
+                              child: panel,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                 ),
@@ -356,7 +446,7 @@ class _MapWithPanelState extends State<MapWithPanel> {
                         left: 0,
                         top: 0,
                         right: 0,
-                        bottom: sheet,
+                        bottom: sheet + widget.creditGap,
                         child: MediaQuery.removePadding(
                           context: context,
                           removeBottom: true,
