@@ -596,7 +596,7 @@ void main() {
     expect(tester.getBottomLeft(layer).dy, lessThan(tester.getTopLeft(location).dy));
     expect(
       tester.getBottomLeft(location).dy,
-      lessThanOrEqualTo(tester.getTopLeft(find.byType(RadarBar)).dy),
+      lessThanOrEqualTo(tester.getTopLeft(find.byType(RadarBar)).dy - 12),
     );
     await tester.tap(layer);
     await settle();

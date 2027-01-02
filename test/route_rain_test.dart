@@ -64,6 +64,9 @@ Future<void> openDepartures(WidgetTester tester) async {
   await tester.ensureVisible(details);
   await tester.tap(details);
   await tester.pumpAndSettle();
+  expect(find.textContaining(' → '), findsNothing);
+  await tester.tap(find.text('All departures'));
+  await tester.pumpAndSettle();
 }
 
 const _tourId = 'node/3140315349~way/299132725';
@@ -558,6 +561,9 @@ void main() {
     expect(find.textContaining('Serchio-Garfagnana-Lima'), findsOneWidget);
     // Both answers were fetched at the same instant, even with samples open.
     expect(find.text('Rain if leaving now'), findsOneWidget);
+    await tester.ensureVisible(find.text('Rain if leaving now'));
+    await tester.tap(find.text('Rain if leaving now'));
+    await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('All points'));
     await tester.tap(find.text('All points'));
     await tester.pumpAndSettle();
@@ -677,13 +683,22 @@ void main() {
     expect(find.textContaining('Estimated return'), findsNothing);
     expect(find.textContaining('Sampled points only'), findsOneWidget);
     expect(find.textContaining('alert'), findsNothing);
+    final reference = tester.widget<Text>(find.textContaining('Starting at ')).data!;
+    final first = tomorrow.departures.first;
     await openDepartures(tester);
+    if (reference != 'Starting at ${clock(first.start)}') {
+      final row = find.text('${clock(first.start)} → ${clock(first.end)}');
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
     final points = find.text('Point forecasts');
     await tester.ensureVisible(points);
     await tester.pumpAndSettle();
     await tester.tap(points);
     await tester.pumpAndSettle();
-    final first = tomorrow.departures.first;
+
     expect(find.text('${clock(first.start)} → ${clock(first.end)}'), findsOneWidget);
     expect(find.textContaining(' → '), findsNWidgets(31));
     // The conditions at the start, the high point and the return of the first departure
@@ -704,7 +719,7 @@ void main() {
     expect(find.textContaining('starting at ${clock(later.start)}'), findsOneWidget);
     Navigator.of(tester.element(find.text('Compare departures'))).pop();
     await tester.pumpAndSettle();
-    expect(find.text('Starting at ${clock(first.start)}'), findsOneWidget);
+    expect(find.text(reference), findsOneWidget);
     expectNoDryWords(texts(tester));
     Navigator.of(tester.element(find.text('Sources and limits'))).pop();
     await tester.pumpAndSettle();
@@ -736,7 +751,8 @@ void main() {
     await pickWeatherDay(tester, days[1]);
     expect(find.textContaining('Orange alert'), findsOneWidget);
     expect(find.textContaining(day(DateTime.parse(days[1].date))), findsWidgets);
-    expect(find.textContaining('Bulletin ›'), findsOneWidget);
+    expect(find.textContaining('Bulletin ›'), findsNothing);
+    expect(find.textContaining('Protezione Civile'), findsWidgets);
     expect(find.text('Hike not recommended'), findsOneWidget);
     expect(find.textContaining('Estimated return'), findsNothing);
     await pickWeatherDay(tester, days.last);

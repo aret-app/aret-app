@@ -745,7 +745,7 @@ Comparison compareDay(
 }) {
   final starts = day.departures.where((d) => d.start.isAfter(now)).toList()
     ..sort((a, b) => a.start.compareTo(b.start));
-  final alerts = [...day.alerts, ...extraAlerts];
+  final alerts = [...day.alerts, ...extraAlerts].where((a) => a.date == day.date).toList();
   final legs = _legs(route, answer.durationMin);
   final end = route.positions.lastOrNull;
   final sun = end == null ? null : daylight(day.date, end.latitude, end.longitude);
@@ -765,31 +765,49 @@ Comparison compareDay(
       .where((a) => a.departure.start.isAfter(now.add(WeatherPolicy.lead)))
       .toList();
   final windows = <Window>[];
+  final excluded = <Gap>{};
+  final repeated = <DateTime>{};
+  for (var i = 1; i < candidates.length; i++) {
+    final t = candidates[i].departure.start;
+    if (t.isAtSameMomentAs(candidates[i - 1].departure.start)) repeated.add(t.toUtc());
+  }
   for (var i = 0; i + 2 < candidates.length; i++) {
     final trio = candidates.sublist(i, i + 3);
-    if (trio[1].departure.start.difference(trio.first.departure.start) != delayMargin ||
+    if (trio.any((a) => repeated.contains(a.departure.start.toUtc())) ||
+        trio[1].departure.start.difference(trio.first.departure.start) != delayMargin ||
         trio.last.departure.start.difference(trio[1].departure.start) != WeatherPolicy.reserve) {
-      common.add(Gap.timing);
+      excluded.add(Gap.timing);
       continue;
     }
     windows.add(Window(trio));
   }
-  final issues = {...common, for (final a in candidates) ...a.gaps};
-  // An unchecked bulletin or sparse spacing limits the scope of comparison.
-  // Never relax the timing, return, freshness or per-point data requirements.
-  final comparable = issues.every((g) => g == Gap.stretches || g == Gap.bulletin);
+  // A later incomplete return must not invalidate an unrelated daylight trio.
+  Set<Gap> gapsOf(Window w) => {for (final a in w.scenarios) ...a.gaps};
+  final comparable = windows
+      .where((w) => gapsOf(w).every((g) => g == Gap.stretches || g == Gap.bulletin))
+      .toList();
+  final known = windows.where(
+    (w) => !gapsOf(w).any(const {Gap.stale, Gap.demo, Gap.inconsistent, Gap.timing}.contains),
+  );
   final adverse =
       alerts.isNotEmpty ||
-      (windows.isNotEmpty &&
-          windows.every((w) => w.blocked) &&
-          !issues.any(const {Gap.stale, Gap.demo, Gap.inconsistent, Gap.timing}.contains) &&
-          answer.fetchedAt != null &&
-          answer.status == ForecastStatus.ok);
-  if (windows.length < 2) issues.add(Gap.margin);
-  final eligible = comparable && !adverse && windows.length >= 2
-      ? (windows.where((w) => !w.blocked).toList()..sort((a, b) => _rank(a, b).$1))
+      (answer.fetchedAt != null &&
+          answer.status == ForecastStatus.ok &&
+          (comparable.isNotEmpty
+              ? comparable.every((w) => w.blocked)
+              : known.isNotEmpty && known.every((w) => w.blocked)));
+  final eligible = comparable.length >= 2 && !adverse
+      ? (comparable.where((w) => !w.blocked).toList()..sort((a, b) => _rank(a, b).$1))
       : <Window>[];
   final selected = eligible.firstOrNull;
+  final issues = selected == null
+      ? <Gap>{
+          ...common,
+          ...excluded,
+          for (final a in candidates) ...a.gaps,
+          if (comparable.length < 2) Gap.margin,
+        }
+      : gapsOf(selected);
   final best = issues.isEmpty ? selected : null;
   final state = adverse
       ? Outlook.adverse

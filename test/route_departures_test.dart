@@ -103,7 +103,12 @@ void main() {
     final fifteen = DateTime.utc(2026, 12, 25, 14);
     expect(find.text('Starting at ${clock(fifteen)}'), findsOneWidget);
     expect(find.text('Along the route'), findsOneWidget);
+    await tester.ensureVisible(find.text('Weather details'));
+    await tester.tap(find.text('Weather details'));
+    await tester.pumpAndSettle();
     expect(find.text('High point'), findsOneWidget);
+    Navigator.of(tester.element(find.text('High point'))).pop();
+    await tester.pumpAndSettle();
     expect(find.textContaining('No departures left'), findsNothing);
     expect(find.text('Rain if leaving now'), findsOneWidget, reason: 'kept on today');
     expectWording(tester);

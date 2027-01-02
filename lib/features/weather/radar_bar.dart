@@ -53,19 +53,22 @@ class _RadarBarState extends ConsumerState<RadarBar> {
           if (state.failure case final failure?) _Unavailable(error: failure, onRetry: radar.retry),
           Row(
             children: [
-              IconButton(
-                color: scheme.primary,
-                // One picture can't be animated; the radar adds one every 5 minutes
-                tooltip: value.frames.length < 2
-                    ? context.words(
-                        'Only one observation available.',
-                        'È disponibile una sola osservazione.',
-                      )
-                    : state.playing
-                    ? context.words('Pause', 'Pausa')
-                    : context.words('Play', 'Riproduci'),
-                icon: Icon(state.playing ? Icons.pause : Icons.play_arrow_outlined),
-                onPressed: value.frames.length < 2 ? null : radar.togglePlay,
+              Glass(
+                control: true,
+                child: IconButton(
+                  color: scheme.onSurface,
+                  // One picture can't be animated; the radar adds one every 5 minutes
+                  tooltip: value.frames.length < 2
+                      ? context.words(
+                          'Only one observation available.',
+                          'È disponibile una sola osservazione.',
+                        )
+                      : state.playing
+                      ? context.words('Pause', 'Pausa')
+                      : context.words('Play', 'Riproduci'),
+                  icon: Icon(state.playing ? Icons.pause : Icons.play_arrow_outlined),
+                  onPressed: value.frames.length < 2 ? null : radar.togglePlay,
+                ),
               ),
               Expanded(
                 child: value.frames.length < 2
@@ -75,7 +78,7 @@ class _RadarBarState extends ConsumerState<RadarBar> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Slider(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 18),
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 21),
                             value: _minutes(value.frames, state.index),
                             max: _minutes(value.frames, value.frames.length - 1),
                             divisions: (_minutes(value.frames, value.frames.length - 1) / 5)
@@ -149,27 +152,32 @@ class _RadarBarState extends ConsumerState<RadarBar> {
                 Expanded(
                   child: Text(
                     context.words('Observed precipitation', 'Precipitazioni osservate'),
-                    style: Minimal.label,
+                    style: Minimal.note(context, 12),
                   ),
                 ),
                 if (state.frames.isNotEmpty)
-                  Text(
-                    clock(state.frames[state.index].time),
-                    style: Minimal.heading.copyWith(
-                      color: scheme.primary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                  Flexible(
+                    child: Text(
+                      clock(state.frames[state.index].time),
+                      style: Minimal.heading.copyWith(
+                        color: scheme.primary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
-                IconButton(
-                  tooltip: context.words('Close radar', 'Chiudi radar'),
-                  icon: const Icon(Icons.close, size: 15),
-                  onPressed: () => ref.read(mapLayersProvider.notifier).setRadar(false),
+                Glass(
+                  control: true,
+                  child: IconButton(
+                    tooltip: context.words('Close radar', 'Chiudi radar'),
+                    icon: const Icon(Icons.close, size: 15),
+                    onPressed: () => ref.read(mapLayersProvider.notifier).setRadar(false),
+                  ),
                 ),
               ],
             ),
             SliderTheme(
               data: SliderTheme.of(context).copyWith(
-                trackHeight: 7,
+                trackHeight: 3,
                 inactiveTrackColor: scheme.outlineVariant,
                 activeTickMarkColor: Colors.transparent,
                 inactiveTickMarkColor: Colors.transparent,
@@ -206,14 +214,15 @@ class _RadarFooter extends StatelessWidget {
       children: [
         Row(
           children: [
-            Expanded(
-              child: Text(
-                context.words('Intensity (mm/h)', 'Intensità (mm/h)'),
-                style: Minimal.label,
-              ),
-            ),
-            TextButton(
-              style: TextButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+            Text('mm/h', style: Minimal.note(context, 12)),
+            const SizedBox(width: 8),
+            Expanded(child: _LegendStrip(steps: answer.legend)),
+          ],
+        ),
+        Row(
+          children: [
+            Expanded(child: Text(answer.data.attribution, style: Minimal.note(context, 11))),
+            IconButton(
               onPressed: () => showModalBottomSheet<void>(
                 context: context,
                 showDragHandle: true,
@@ -221,15 +230,11 @@ class _RadarFooter extends StatelessWidget {
                 isScrollControlled: true,
                 builder: (_) => _RadarInfo(answer: answer),
               ),
-              child: Text(
-                context.words('Legend ›', 'Legenda ›'),
-                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold),
-              ),
+              tooltip: context.words('Intensity and sources', 'Intensità e fonti'),
+              icon: const Icon(Icons.info_outline, size: 18),
             ),
           ],
         ),
-        _LegendStrip(steps: answer.legend),
-        Text(answer.data.attribution, style: Minimal.note(context, 10)),
       ],
     );
   }
@@ -296,24 +301,30 @@ class _LegendStrip extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
-      final labels = box.maxWidth >= MediaQuery.textScalerOf(context).scale(30.0 * steps.length);
-      return Row(
-        children: [
-          for (final step in steps)
-            Expanded(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(height: 9, color: RainLegend.colorOf(step)),
-                  if (labels)
-                    Text(
-                      RainLegend._rate(step.fromMmH).replaceAll('.', context.italian ? ',' : '.'),
-                      style: Minimal.note(context, 11),
-                    ),
-                ],
-              ),
-            ),
-        ],
+      final width = MediaQuery.textScalerOf(context).scale(32.0 * steps.length);
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: box.maxWidth < width ? width : box.maxWidth,
+          child: Row(
+            children: [
+              for (final step in steps)
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(height: 9, color: RainLegend.colorOf(step)),
+                      const SizedBox(height: 3),
+                      Text(
+                        RainLegend._rate(step.fromMmH).replaceAll('.', context.italian ? ',' : '.'),
+                        style: Minimal.note(context, 11),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
       );
     },
   );
@@ -502,8 +513,13 @@ class _RadarFocusState extends ConsumerState<RadarFocus> {
     // Only rebuild the glass header when playback crosses local midnight.
     final (active, time) = ref.watch(
       radarProvider.select(
-        (r) =>
-            (r.on, r.frames.isEmpty ? null : DateUtils.dateOnly(r.frames[r.index].time.toLocal())),
+        (r) => (
+          r.on,
+          r.frames.isEmpty ||
+                  DateUtils.isSameDay(r.frames.first.time.toLocal(), r.frames.last.time.toLocal())
+              ? null
+              : DateUtils.dateOnly(r.frames[r.index].time.toLocal()),
+        ),
       ),
     );
     if (active) _selectedDay = time;
@@ -543,7 +559,9 @@ class _RadarFocusState extends ConsumerState<RadarFocus> {
                 child: FadeTransition(
                   opacity: progress,
                   child: ConstrainedBox(
-                    constraints: BoxConstraints(maxHeight: box.maxHeight * .52),
+                    constraints: BoxConstraints(
+                      maxHeight: box.maxHeight * (box.maxHeight < 560 ? .45 : .52),
+                    ),
                     child: IgnorePointer(
                       ignoring: !active,
                       child: still
@@ -608,42 +626,45 @@ class _RadarFocusState extends ConsumerState<RadarFocus> {
         ),
       );
 
-  Widget _panel(BuildContext context) => SingleChildScrollView(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (widget.title case final title?)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(16),
-              child: TextButton.icon(
-                onPressed: close,
-                icon: const Icon(Icons.arrow_back),
-                label: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: Minimal.label),
-                    Text(
-                      context.words('Back to hike', 'Torna all’escursione'),
-                      style: Minimal.note(context),
-                    ),
-                  ],
+  Widget _panel(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 14),
+    child: SingleChildScrollView(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (widget.title case final title?)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Material(
+                color: Theme.of(context).colorScheme.surface,
+                borderRadius: BorderRadius.circular(16),
+                child: TextButton.icon(
+                  onPressed: close,
+                  icon: const Icon(Icons.arrow_back),
+                  label: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: Minimal.label),
+                      Text(
+                        context.words('Back to hike', 'Torna all’escursione'),
+                        style: Minimal.note(context),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
-          ),
-        Center(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: const RadarBar(),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: const RadarBar(),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     ),
   );
 }

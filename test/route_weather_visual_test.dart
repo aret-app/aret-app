@@ -123,13 +123,45 @@ void main() {
           });
         }
 
+        // Relative luminance is unchanged by a luminance-preserving grayscale conversion.
+        void checkStatus(String title, IconData icon) {
+          final label = find.text(title);
+          final fg = t.widget<Text>(label).style!.color!;
+          final card = find.ancestor(of: label, matching: find.byType(Container)).first;
+          final bg = (t.widget<Container>(card).decoration! as BoxDecoration).color!;
+          expect(find.descendant(of: card, matching: find.byIcon(icon)), findsOneWidget);
+          final a = fg.computeLuminance() + .05;
+          final b = bg.computeLuminance() + .05;
+          expect(
+            a > b ? a / b : b / a,
+            greaterThanOrEqualTo(4.5),
+            reason: '$title $palette $brightness',
+          );
+        }
+
         final answer = RouteDaysAnswer.fromJson(body);
         await pickWeatherDay(t, answer.days[1]);
         expect(find.text('SUGGERIMENTO ARET'), findsOneWidget);
         expect(find.textContaining('Rientro stimato'), findsOneWidget);
         expect(find.textContaining('Allerta gialla'), findsNothing);
-        expect(find.text('Rientro'), findsOneWidget);
+        expect(find.text('Cielo limpido'), findsOneWidget);
+        checkStatus('Condizioni meteo favorevoli', Icons.check_circle_outline);
         await save('meteo');
+        final details = find.text('Dettagli meteo');
+        await t.ensureVisible(details);
+        await t.pumpAndSettle();
+        await t.tap(details);
+        await t.pumpAndSettle();
+        expect(find.text('Ritorno'), findsOneWidget);
+        expect(find.text('Punto più alto'), findsWidgets);
+        await t.ensureVisible(find.text('Tutti i punti'));
+        await t.tap(find.text('Tutti i punti'));
+        await t.pumpAndSettle();
+        expect(find.text('Probabilità %'), findsOneWidget);
+        Navigator.of(t.element(find.text('Ritorno'))).pop();
+        await t.pumpAndSettle();
+        await t.ensureVisible(find.byKey(const ValueKey('weather-date')));
+        await t.pumpAndSettle();
         await t.tap(find.byKey(const ValueKey('weather-date')));
         await save('giorni');
         for (final d in answer.days) {
@@ -147,13 +179,17 @@ void main() {
         await pickWeatherDay(t, answer.days[3]);
         expect(find.text('Escursione sconsigliata'), findsOneWidget);
         expect(find.textContaining('Raffiche 72 km/h al rientro'), findsOneWidget);
+        checkStatus('Escursione sconsigliata', Icons.dangerous_outlined);
         await save('raffiche');
-        final compare = find.text('Dettagli e confronto orari');
+        final compare = find.text('Confronta orari');
         await t.ensureVisible(compare);
         await t.pumpAndSettle();
         await t.tap(compare);
         await t.pumpAndSettle();
         expect(find.text('Confronto orari'), findsOneWidget);
+        expect(find.textContaining(' → '), findsNothing);
+        await t.tap(find.text('Tutti gli orari'));
+        await t.pumpAndSettle();
         expect(find.textContaining(' → '), findsNWidgets(answer.days[3].departures.length));
         expect(find.byIcon(Icons.wind_power_outlined), findsWidgets);
         expect(Theme.of(t.element(find.text('Confronto orari'))).brightness, brightness);
@@ -163,7 +199,8 @@ void main() {
         await pickWeatherDay(t, answer.days.last);
         expect(find.text('Da valutare'), findsOneWidget);
         expect(find.textContaining('Bollettino non verificato'), findsOneWidget);
-        expect(find.text('Rientro'), findsOneWidget);
+        expect(find.text('Cielo limpido'), findsOneWidget);
+        checkStatus('Da valutare', Icons.warning_amber_outlined);
         await save('incompleto');
         await t.pumpWidget(const SizedBox());
       });

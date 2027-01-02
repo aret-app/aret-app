@@ -44,6 +44,49 @@ void main() {
     );
   }
 
+  test('unrelated late gaps never suppress the valid morning trio', () {
+    for (final checked in [true, false]) {
+      final result = simulate(
+        checked: checked,
+        change: (i, d) {
+          if (i == 4) d['status'] = 'stale';
+          if (i == 5) ((d['places'] as List).last as Map)['gusts_kmh'] = null;
+          if (i == 6) {
+            final t = DateTime.parse(d['start'] as String);
+            for (final item in [d, ...d['places'] as List]) {
+              for (final k in ['start', 'end', 'arrival']) {
+                if (item[k] != null) {
+                  item[k] = DateTime.parse(item[k] as String)
+                      .add(Duration(hours: 11, minutes: 30))
+                      .toIso8601String();
+                }
+              }
+            }
+            expect(t.hour, 10);
+          }
+        },
+      );
+      expect(result.assessments.last.gaps, contains(Gap.overnight));
+      expect(result.best != null, checked);
+      expect(result.indicative != null, !checked);
+      expect(result.displayed!.scenarios.every((a) => a.departure.start.hour < 9), isTrue);
+      expect(result.gaps, checked ? isEmpty : contains(Gap.bulletin));
+    }
+  });
+  test('a missing stop observation excludes each overlapping trio', () {
+    final result = simulate(
+      change: (i, d) {
+        if (i == 2) ((d['places'] as List).last as Map)['visibility_m'] = null;
+      },
+    );
+    expect(result.best!.start, result.assessments[3].departure.start);
+    expect(result.best!.scenarios, hasLength(3));
+  });
+  test('a pre-dawn start never wins over a supported daylight trio', () {
+    final result = simulate(hour: 3);
+    expect(result.assessments.first.blocked, isTrue);
+    expect(result.best!.start.isAfter(result.assessments.first.departure.start), isTrue);
+  });
   test('three points with gaps and no bulletin allow only a limited comparison', () {
     final partial = simulate(
       minutes: 300,

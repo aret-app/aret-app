@@ -137,7 +137,7 @@ void main() {
     );
     await pickWeatherDay(tester, answer.days[1]);
     expect(find.textContaining('Estimated return'), findsOneWidget, reason: 'a window');
-    expect(find.text('Only a suggestion: judge conditions on site'), findsOneWidget);
+    expect(find.text('Only a suggestion: judge conditions on site'), findsNothing);
     expect(find.textContaining('Wind gusts 50 km/h at the high point'), findsOneWidget);
     expect(find.textContaining('Rain risk 40%'), findsOneWidget);
     expect(tester.widget<Text>(find.text('ARET SUGGESTION')).style?.color, _light.warning);
@@ -147,7 +147,7 @@ void main() {
     expect(find.textContaining('Estimated return'), findsOneWidget);
     expect(find.textContaining('High attention'), findsNothing);
     expect(tester.widget<Text>(find.text('ARET SUGGESTION')).style?.color, _light.green);
-    expect(find.text('Only a suggestion: judge conditions on site'), findsOneWidget);
+    expect(find.text('Only a suggestion: judge conditions on site'), findsNothing);
     await tester.pumpWidget(const SizedBox());
   });
 
@@ -165,7 +165,7 @@ void main() {
     await pickWeatherDay(tester, answer.days[3]);
     expect(find.text('Hike not recommended'), findsOneWidget);
     expect(find.textContaining('Wind gusts 72 km/h on return'), findsOneWidget);
-    expect(find.text('Only a suggestion: judge conditions on site'), findsOneWidget);
+    expect(find.text('Only a suggestion: judge conditions on site'), findsNothing);
     expect(
       tester.widget<Text>(find.text('ARET SUGGESTION')).style?.color,
       Theme.of(tester.element(find.text('ARET SUGGESTION'))).colorScheme.error,
@@ -201,6 +201,29 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a summit requires a peak at the actual high point', (tester) async {
+    final json = fixture('tour_detail_answer');
+    final tour = json['tour'] as Map;
+    final high = tour['highest'] as Map;
+    tour['waypoints'] = [
+      {
+        'kind': 'peak',
+        'id': 'peak-test',
+        'name': 'Test',
+        'position': high['position'],
+        'distance_m': high['distance_m'],
+      },
+    ];
+    final route = RouteView.fromTour(TourDetailAnswer.fromJson(json).tour);
+    final answer = await _page(tester, advice: false, route: route);
+    await pickWeatherDay(tester, answer.days[1]);
+    final details = find.text('Weather details');
+    await tester.ensureVisible(details);
+    await tester.tap(details);
+    await tester.pumpAndSettle();
+    expect(find.text('Summit'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
   testWidgets('a planned round trip is named as one', (tester) async {
     await _page(tester, advice: false, route: reshaped(shortTrip(), 'round trip'));
     expect(find.textContaining('· round trip'), findsOneWidget);

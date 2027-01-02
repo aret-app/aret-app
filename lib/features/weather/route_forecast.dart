@@ -1,13 +1,13 @@
 part of 'rain_along_the_way.dart';
 
 enum _Sky {
-  unknown(Icons.help_outline, 'Unknown', 'N/D'),
+  unknown(Icons.help_outline, 'Not available', 'Non disponibile'),
   clear(Icons.wb_sunny_outlined, 'Clear', 'Cielo limpido'),
   scattered(Icons.cloud_queue, 'Partly cloudy', 'Poco nuvoloso'),
   cloudy(Icons.cloud_outlined, 'Cloudy', 'Nuvole'),
   fog(Icons.foggy, 'Fog', 'Nebbia'),
   rain(Icons.umbrella_outlined, 'Rain', 'Pioggia'),
-  snow(Icons.ac_unit, 'Snow', 'Neve'),
+  snow(Icons.ac_unit, 'Snow', 'Nevica'),
   storm(Icons.thunderstorm_outlined, 'Storm risk', 'Rischio temporali');
 
   const _Sky(this.icon, this.en, this.it);
@@ -32,7 +32,9 @@ enum _Sky {
       icon,
       size: 25,
       semanticLabel: label ? context.words(en, it) : null,
-      color: this == clear
+      color: this == snow
+          ? Theme.of(context).colorScheme.onSurface
+          : this == clear
           ? (dark ? const Color(0xffffd477) : const Color(0xff865700))
           : (dark ? const Color(0xffb5cfe9) : const Color(0xff355976)),
     );
@@ -173,7 +175,9 @@ class _DayRow extends StatelessWidget {
     final temperatures = places.map((p) => p.temperatureC).nonNulls;
     final chances = starts.map((d) => d.maxProbabilityPct).nonNulls;
     final rainy = starts.any(
-      (d) => d.rainLikelyFrom != null || (d.maxProbabilityPct ?? 0) >= likelyPct,
+      (d) =>
+          d.rainLikelyFrom != null ||
+          d.maxProbabilityPct != null && d.maxProbabilityPct! >= likelyPct,
     );
     final sky = starts.any((d) => d.stormRiskFrom != null)
         ? _Sky.storm
@@ -386,7 +390,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
                 !selected.alerts.any((b) => alertLine(a) == alertLine(b)),
           ) ??
           [];
-      final alerts = [...selected.alerts, ...extra];
+      final alerts = [...selected.alerts.where((a) => a.date == selected.date), ...extra];
       // Experimental, and only a suggestion: never computed or shown without the build switch
       final config = ref.watch(appConfigProvider);
       final comparison = config.isDev && config.weatherAdvice
@@ -397,6 +401,12 @@ class _NextDaysState extends ConsumerState<_NextDays> {
           (best == null
               ? null
               : starts.where((d) => d.start.isAtSameMomentAs(best.start)).firstOrNull) ??
+          comparison?.assessments
+              .where(
+                (a) => !a.blocked && a.departure.covered && a.departure.status == ForecastStatus.ok,
+              )
+              .firstOrNull
+              ?.departure ??
           starts
               .where((d) => d.covered && d.status == ForecastStatus.ok && missingPassage(d) == null)
               .firstOrNull ??
@@ -426,15 +436,25 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               spacing: 6,
               children: [
                 for (final d in answer.days)
-                  ChoiceChip(
-                    showCheckmark: false,
+                  Semantics(
                     selected: d == selected,
-                    label: Text(
-                      d.date == italianDate(now)
-                          ? context.words('Today', 'Oggi')
-                          : _date(context, d, now, short: true).split('\n').last,
+                    child: Builder(
+                      builder: (context) {
+                        final button = TextButton(
+                          style: TextButton.styleFrom(
+                            minimumSize: const Size(44, 44),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            foregroundColor: colors.onSurface,
+                          ),
+                          onPressed: () => setState(() => _selected = d),
+                          child: Text(
+                            _date(context, d, now, short: true).split('\n').last,
+                            style: Minimal.label,
+                          ),
+                        );
+                        return d == selected ? Glass(control: true, child: button) : button;
+                      },
                     ),
-                    onSelected: (_) => setState(() => _selected = d),
                   ),
               ],
             ),
@@ -453,7 +473,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
             ),
           if (none || reference != null && isUnavailable(reference.status))
             _Placeholder(text: weatherUnavailable(italian: it)),
-          if (comparison != null) _Advice(widget.route, comparison, answer.fetchedAt),
+
           if (!none && reference != null && !isUnavailable(reference.status)) ...[
             Wrap(
               alignment: WrapAlignment.spaceBetween,
@@ -480,7 +500,7 @@ class _NextDaysState extends ConsumerState<_NextDays> {
               Text(line, style: Minimal.label.copyWith(color: colors.error)),
             _ReturnLight(widget.route, reference),
             const SizedBox(height: 7),
-            _Overview(reference, widget.route),
+            _Conditions(reference),
           ] else if (reference == null && !none)
             Text(
               context.words(
@@ -488,33 +508,81 @@ class _NextDaysState extends ConsumerState<_NextDays> {
                 'Nessuna partenza rimasta per il giorno scelto',
               ),
             ),
-          if (current != null && selected.date == italianDate(now) && !_unavailable(current))
-            _Now(current, widget.updated, dailyAcquisition: answer.fetchedAt),
+          if (comparison != null) _Advice(widget.route, comparison, answer.fetchedAt),
           const SizedBox(height: 10),
           if (starts.isNotEmpty && !none)
-            FilledButton(
-              style: Minimal.action(context, solid: true),
-              onPressed: () => _sheet<void>(
-                context,
-                context.words('Compare departures', 'Confronto orari'),
-                _Manual(
-                  starts,
-                  reference!,
-                  widget.route,
-                  comparison ?? const Comparison(Outlook.incomplete),
+            Glass(
+              control: true,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 48),
+                  foregroundColor: colors.onSurface,
+                ),
+                onPressed: () => _sheet<void>(
+                  context,
+                  context.words('Compare departures', 'Confronto orari'),
+                  _Manual(
+                    starts,
+                    reference!,
+                    widget.route,
+                    comparison ?? const Comparison(Outlook.incomplete),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.calendar_today_outlined, size: 18, color: colors.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        context.words('Details and departure times', 'Confronta orari'),
+                        style: Minimal.label,
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
               ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      context.words('Details and departure times', 'Dettagli e confronto orari'),
-                      style: Minimal.label,
-                    ),
+            ),
+          const SizedBox(height: 8),
+          if (reference != null && !none && !isUnavailable(reference.status))
+            Glass(
+              control: true,
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(44, 48),
+                  foregroundColor: colors.onSurface,
+                ),
+                onPressed: () => _sheet<void>(
+                  context,
+                  context.words('Weather details', 'Dettagli meteo'),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(dayAndClock(reference.start, italian: it), style: Minimal.heading),
+                      _Overview(reference, widget.route),
+                      _ProbabilityPanel(reference),
+                    ],
                   ),
-                  const Icon(Icons.chevron_right),
-                ],
+                ),
+                child: Row(
+                  children: [
+                    Icon(Icons.show_chart, size: 20, color: colors.primary),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        context.words('Weather details', 'Dettagli meteo'),
+                        style: Minimal.label,
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right),
+                  ],
+                ),
               ),
+            ),
+          if (current != null && selected.date == italianDate(now) && !_unavailable(current))
+            Disclosure(
+              title: context.words('Rain if leaving now', 'Pioggia partendo ora'),
+              child: _Now(current, widget.updated, dailyAcquisition: answer.fetchedAt),
             ),
           Minimal.rule,
           // No bulletin for the day yet: a quiet note, never read as "no alerts" (product owner)
@@ -703,6 +771,14 @@ class _Method extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        const SizedBox(height: 6),
+        Text(
+          context.words(
+            'Only a suggestion: judge conditions on site',
+            'Solo un suggerimento: valuta tu le condizioni sul posto',
+          ),
+          style: Minimal.note(context),
+        ),
         Text(
           [
             '↑ ${route.ascentM.round()} m',
@@ -874,7 +950,11 @@ class _Advice extends StatelessWidget {
           Row(
             children: [
               Icon(
-                favourable ? Icons.check_circle_outline : Icons.warning_amber_outlined,
+                adverse
+                    ? Icons.dangerous_outlined
+                    : favourable
+                    ? Icons.check_circle_outline
+                    : Icons.warning_amber_outlined,
                 size: 19,
                 color: tint,
               ),
@@ -896,7 +976,12 @@ class _Advice extends StatelessWidget {
               ),
             ],
           ),
-          Text(heading, style: Minimal.heading.copyWith(fontSize: 19)),
+          Text(heading, style: Minimal.heading.copyWith(fontSize: 17, color: tint)),
+          if (window == null && !adverse)
+            Text(
+              context.words('No comparable window', 'Nessuna fascia valutabile'),
+              style: Minimal.note(context),
+            ),
           if (window != null) ...[
             const SizedBox(height: 4),
             Text(
@@ -904,7 +989,7 @@ class _Advice extends StatelessWidget {
                 if (result.indicative != null)
                   context.words('Indicative window', 'Fascia indicativa')
                 else
-                  context.words('Departure', 'Partenza'),
+                  context.words('Lower exposure', 'Fascia meno esposta'),
                 '${clock(window.start)}–${clock(window.start.add(delayMargin))}',
               ].join(' · '),
               style: Minimal.label,
@@ -918,17 +1003,236 @@ class _Advice extends StatelessWidget {
                 style: Minimal.note(context, 13),
               ),
           ],
+          if (window?.lightLeft case final margin? when !margin.isNegative)
+            Text(
+              context.words(
+                'Daylight margin ${hoursMinutes(margin.inMinutes)}',
+                'Margine di luce ${hoursMinutes(margin.inMinutes)}',
+              ),
+              style: Minimal.note(context, 13),
+            ),
           if (limits.isNotEmpty) Text(limits.join(' · '), style: Minimal.note(context, 13)),
           for (final f in factors) _Reason(_symbol(f.factor), _scenarioReason(context, f)),
-          const SizedBox(height: 6),
-          Text(
-            context.words(
-              'Only a suggestion: judge conditions on site',
-              'Solo un suggerimento: valuta tu le condizioni sul posto',
-            ),
-            style: Minimal.note(context),
-          ),
         ],
+      ),
+    );
+  }
+}
+
+String _highest(BuildContext c, RouteView route) {
+  final h = route.highest;
+  final peak =
+      h != null &&
+      h.position.length >= 2 &&
+      route.placesPassed.any(
+        (p) =>
+            p.kind == 'peak' &&
+            p.position.length >= 2 &&
+            p.position[0] == h.position[0] &&
+            p.position[1] == h.position[1] &&
+            p.distanceM == h.distanceM,
+      );
+  return peak ? c.words('Summit', 'Vetta') : c.words('High point', 'Punto più alto');
+}
+
+class _Conditions extends StatelessWidget {
+  const _Conditions(this.d);
+  final RouteDeparture d;
+  @override
+  Widget build(BuildContext context) {
+    final places = d.places;
+    final sky = places
+        .map(_Sky.at)
+        .fold(
+          d.stormRiskFrom != null ? _Sky.storm : _Sky.unknown,
+          (a, b) => a.index > b.index ? a : b,
+        );
+    final temps = places.map((p) => p.temperatureC).nonNulls;
+    final winds = places.map((p) => p.windKmh).nonNulls;
+    final gusts = places.map((p) => p.gustsKmh).nonNulls;
+    final vis = places.map((p) => p.visibilityM).nonNulls;
+    final wind = [
+      if (winds.isNotEmpty) '${winds.reduce(max).round()}',
+      if (gusts.isNotEmpty) '${gusts.reduce(max).round()}',
+    ].join(' / ');
+    final items = [
+      (
+        Icons.water_drop_outlined,
+        d.maxProbabilityPct == null ? '—' : '${d.maxProbabilityPct!.round()}%',
+        context.words('Rain', 'Pioggia'),
+      ),
+      (
+        Icons.air,
+        wind.isEmpty ? '—' : '$wind km/h',
+        gusts.isEmpty
+            ? context.words('Wind', 'Vento')
+            : winds.isEmpty
+            ? context.words('Gusts', 'Raffiche')
+            : context.words('Wind / gusts', 'Vento / raffiche'),
+      ),
+      (
+        Icons.visibility_outlined,
+        vis.isEmpty ? '—' : '${_number(vis.reduce(min) / 1000, context.italian, 1)} km',
+        context.words('Visibility', 'Visibilità'),
+      ),
+    ];
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            children: [
+              sky.symbol(context),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      context.words(sky.en, sky.it),
+                      style: Minimal.heading.copyWith(fontSize: 21),
+                    ),
+                    if (temps.isNotEmpty)
+                      Text(
+                        '${{temps.reduce(min).round(), temps.reduce(max).round()}.join(" – ")} °C · ${context.words("Sampled points", "Punti campionati")}',
+                        style: Minimal.note(context, 13),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        LayoutBuilder(
+          builder: (context, box) {
+            final small = box.maxWidth < MediaQuery.textScalerOf(context).scale(300);
+            return Wrap(
+              runSpacing: 8,
+              children: [
+                for (final (icon, value, label) in items)
+                  SizedBox(
+                    width: small ? box.maxWidth : box.maxWidth / 3,
+                    child: Flex(
+                      direction: small ? Axis.horizontal : Axis.vertical,
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        Icon(
+                          icon,
+                          size: 20,
+                          color: icon == Icons.water_drop_outlined
+                              ? (Theme.of(context).brightness == Brightness.dark
+                                    ? const Color(0xff9ad4ff)
+                                    : const Color(0xff175684))
+                              : null,
+                        ),
+                        if (small) ...[
+                          Expanded(child: Text(label, style: Minimal.note(context))),
+                          Flexible(child: Text(value, style: Minimal.label)),
+                        ] else ...[
+                          Text(value, style: Minimal.label, textAlign: TextAlign.center),
+                          Text(label, style: Minimal.note(context), textAlign: TextAlign.center),
+                        ],
+                      ],
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+      ],
+    );
+  }
+}
+
+class _ProbabilityPanel extends StatelessWidget {
+  const _ProbabilityPanel(this.d);
+  final RouteDeparture d;
+  @override
+  Widget build(BuildContext context) {
+    final points = [
+      for (final p in d.places)
+        RouteSample(
+          distanceM: p.distanceM,
+          arrival: p.arrival,
+          probabilityPct: p.probabilityPct,
+          precipitationMm: p.precipitationMm,
+          storm: p.storm,
+        ),
+    ]..sort((a, b) => a.distanceM.compareTo(b.distanceM));
+    if (points.isEmpty) return const SizedBox.shrink();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Text(
+          context.words('Rain probability (%)', 'Probabilità di pioggia (%)'),
+          style: Minimal.heading,
+        ),
+        CustomPaint(
+          size: const Size(double.infinity, 60),
+          painter: _Probability(points, Theme.of(context).colorScheme.primary),
+        ),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          children: [
+            for (final p in points)
+              Text(
+                '${clock(p.arrival)} · ${p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%'}',
+                style: Minimal.note(context),
+              ),
+          ],
+        ),
+        _Samples(points),
+      ],
+    );
+  }
+}
+
+class _Samples extends StatelessWidget {
+  const _Samples(this.points);
+  final List<RouteSample> points;
+  @override
+  Widget build(BuildContext context) {
+    final it = context.italian;
+    return Disclosure(
+      title: context.words('All points', 'Tutti i punti'),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Table(
+          defaultColumnWidth: const IntrinsicColumnWidth(),
+          children: [
+            for (final cells in [
+              [
+                context.words('Time', 'Ora'),
+                'km',
+                context.words('Chance %', 'Probabilità %'),
+                'mm/h',
+              ],
+              for (final p in points)
+                [
+                  clock(p.arrival),
+                  _km(p.distanceM, it),
+                  p.probabilityPct == null ? '—' : '${p.probabilityPct!.round()}%',
+                  p.precipitationMm == null ? '—' : _number(p.precipitationMm!, it, 1),
+                  if (p.storm) context.words('Storm risk', 'Rischio temporali'),
+                ],
+            ])
+              TableRow(
+                children: [
+                  for (final (index, v) in cells.take(4).indexed)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 6, 12, 6),
+                      child: Text(
+                        index == 0 && cells.length > 4 ? '$v · ${cells.last}' : v,
+                        style: Minimal.label,
+                      ),
+                    ),
+                ],
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -946,7 +1250,7 @@ class _Overview extends StatelessWidget {
     final visibility = points.map((p) => p.visibilityM).nonNulls;
     final snow = points.map((p) => p.snowfallCm).nonNulls;
     final sampled = context.words('Sampled points', 'Punti disponibili');
-    final altitude = context.words('High point', 'In quota');
+    final altitude = _highest(context, route);
     final stats = <(IconData, String, String, String)>[
       if (d.maxProbabilityPct case final pct?)
         (
@@ -1008,7 +1312,7 @@ class _Overview extends StatelessWidget {
         PlaceKind.end =>
           route.shape == 'one way'
               ? context.words('Finish', 'Arrivo')
-              : context.words('Return', 'Rientro'),
+              : context.words('Return', 'Ritorno'),
         _ => context.words('On route', 'Sul percorso'),
       };
       final wind = [
@@ -1045,7 +1349,14 @@ class _Overview extends StatelessWidget {
         p.temperatureC == null ? '—' : '${p.temperatureC!.round()}°',
         context.words(sky.en, sky.it),
       );
-      final air = pair(wind.isEmpty ? '—' : wind, units);
+      final air = pair(
+        wind.isEmpty ? '—' : wind,
+        [
+          units,
+          if (p.visibilityM case final v?)
+            '${context.words("Visibility", "Visibilità")} ${_number(v / 1000, it, 1)} km',
+        ].join(' · '),
+      );
       return MergeSemantics(
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 11),
@@ -1171,32 +1482,42 @@ class _Reason extends StatelessWidget {
 }
 
 /// Only adjacent departures with the same displayed assessment share a heading.
-typedef _Summary = ({String status, String reason, IconData icon, bool blocked});
+typedef _Summary = ({String status, String reason, IconData icon, bool blocked, bool favourable});
 
-_Summary _summary(BuildContext c, RouteDeparture d, Assessment? a) {
+_Summary _summary(BuildContext c, RouteDeparture d, Comparison result) {
+  final a = result.assessments.where((a) => a.departure == d).firstOrNull;
+  final window = result.windows.where((w) => w.start.isAtSameMomentAs(d.start)).firstOrNull;
+
   final none = isUnavailable(d.status);
   final partial = !d.covered || missingPassage(d) != null;
   final stale = d.status == ForecastStatus.stale;
   final storm = d.stormRiskFrom != null || d.places.any((p) => _Sky.at(p) == _Sky.storm);
   final rain =
       d.rainLikelyFrom != null || d.maxProbabilityPct != null && d.maxProbabilityPct! >= likelyPct;
-  final findings = a?.findings.where((f) => f.level != Attention.observed);
+  final findings = (window?.worst.values ?? a?.findings)?.where(
+    (f) => f.level != Attention.observed,
+  );
   final primary = findings?.fold<Finding?>(
     null,
     (best, f) => best == null || f.level.index > best.level.index ? f : best,
   );
-  final blocked = !none && a?.blocked == true;
+  final blocked = !none && (window?.blocked ?? a?.blocked ?? false);
   final sky = d.places.map(_Sky.at).where((s) => s != _Sky.unknown).firstOrNull;
+  final favourable =
+      !none &&
+      a != null &&
+      result.best != null &&
+      window?.eligible == true &&
+      !partial &&
+      !stale &&
+      (primary == null || primary.level.index < Attention.elevated.index);
   final status = none
       ? c.words('— · No forecast', '— · Senza previsione')
       : blocked
       ? c.words('Hike not recommended', 'Escursione sconsigliata')
       : a == null
       ? ''
-      : !a.eligible ||
-            partial ||
-            stale ||
-            primary != null && primary.level.index >= Attention.elevated.index
+      : !favourable
       ? c.words('Needs assessment', 'Da valutare')
       : c.words('Favourable weather conditions', 'Condizioni meteo favorevoli');
   final reason = [
@@ -1219,13 +1540,17 @@ _Summary _summary(BuildContext c, RouteDeparture d, Assessment? a) {
         ),
       if (partial) c.words('Partial forecast', 'Previsione parziale'),
       if (stale) c.words('Outdated', 'Non aggiornata'),
-      if (a != null && a.gaps.isNotEmpty) _gapLabel(c, a.gaps.first),
+      if (a != null && window == null)
+        _gapLabel(c, Gap.margin)
+      else if (window != null && window.scenarios.any((a) => a.gaps.isNotEmpty))
+        _gapLabel(c, window.scenarios.firstWhere((a) => a.gaps.isNotEmpty).gaps.first),
     ],
   ].join(' · ');
   return (
     status: status,
     reason: reason,
     blocked: blocked,
+    favourable: favourable,
     icon: none
         ? Icons.cloud_off_outlined
         : primary != null
@@ -1240,23 +1565,42 @@ _Summary _summary(BuildContext c, RouteDeparture d, Assessment? a) {
 
 class _ManualState extends State<_Manual> {
   late RouteDeparture? open = widget.reference;
+  final expanded = <DateTime>{};
+  bool all = false;
   @override
   Widget build(BuildContext context) {
     final groups = <(_Summary, List<RouteDeparture>)>[];
     for (final d in widget.starts) {
-      final summary = _summary(
-        context,
-        d,
-        widget.result.assessments.where((a) => a.departure == d).firstOrNull,
-      );
-      if (groups.isEmpty || groups.last.$1 != summary) groups.add((summary, []));
+      final summary = _summary(context, d, widget.result);
+      if (groups.isEmpty ||
+          groups.last.$1 != summary ||
+          d.start.difference(groups.last.$2.last.start) != delayMargin) {
+        groups.add((summary, []));
+      }
       groups.last.$2.add(d);
     }
     final colors = Theme.of(context).colorScheme;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(day(widget.starts.first.start, italian: context.italian), style: Minimal.heading),
+        Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Text(day(widget.starts.first.start, italian: context.italian), style: Minimal.label),
+            TextButton(
+              onPressed: () => setState(() {
+                all = !all;
+                expanded.clear();
+              }),
+              child: Text(
+                all
+                    ? context.words('Group times', 'Raggruppa')
+                    : context.words('All departures', 'Tutti gli orari'),
+              ),
+            ),
+          ],
+        ),
         for (final (summary, starts) in groups)
           Container(
             margin: const EdgeInsets.only(top: 10),
@@ -1266,41 +1610,98 @@ class _ManualState extends State<_Manual> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (summary.status.isNotEmpty)
-                  Text(
-                    summary.status,
-                    style: Minimal.label.copyWith(
-                      color: summary.blocked ? colors.error : colors.onSurface,
-                    ),
-                  ),
-                if (summary.reason.isNotEmpty) _Reason(summary.icon, summary.reason),
-                for (final d in starts) ...[
-                  Semantics(
-                    button: true,
-                    expanded: open == d,
-                    child: InkWell(
-                      onTap: () => setState(() => open = open == d ? null : d),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 48),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                '${clock(d.start)} → ${clock(d.end)}',
-                                style: Minimal.heading,
+                Builder(
+                  builder: (context) {
+                    final first = starts.first.start;
+                    final show = all != expanded.contains(first);
+                    final tint = summary.blocked
+                        ? colors.error
+                        : summary.favourable
+                        ? (colors.brightness == Brightness.dark
+                              ? const Color(0xffb6d5c6)
+                              : const Color(0xff275e46))
+                        : colors.brightness == Brightness.dark
+                        ? const Color(0xffffca75)
+                        : const Color(0xff805000);
+                    return Semantics(
+                      button: true,
+                      expanded: show,
+                      child: InkWell(
+                        onTap: () => setState(() {
+                          if (!expanded.remove(first)) expanded.add(first);
+                        }),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 8),
+                          child: Row(
+                            children: [
+                              Icon(
+                                summary.status.isEmpty
+                                    ? summary.icon
+                                    : summary.blocked
+                                    ? Icons.dangerous_outlined
+                                    : summary.favourable
+                                    ? Icons.check_circle_outline
+                                    : Icons.warning_amber_outlined,
+                                size: 23,
+                                color: summary.status.isEmpty ? colors.onSurface : tint,
                               ),
-                            ),
-                            Icon(open == d ? Icons.expand_less : Icons.expand_more),
-                          ],
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      starts.length == 1
+                                          ? clock(first)
+                                          : '${clock(first)} – ${clock(starts.last.start)}',
+                                      style: Minimal.heading,
+                                    ),
+                                    if (summary.status.isNotEmpty)
+                                      Text(
+                                        summary.status,
+                                        style: Minimal.label.copyWith(color: tint),
+                                      ),
+                                    if (summary.reason.isNotEmpty)
+                                      Text(summary.reason, style: Minimal.note(context, 13)),
+                                  ],
+                                ),
+                              ),
+                              Icon(show ? Icons.expand_less : Icons.expand_more),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                if (all != expanded.contains(starts.first.start))
+                  for (final d in starts) ...[
+                    Semantics(
+                      button: true,
+                      expanded: open == d,
+                      child: InkWell(
+                        onTap: () => setState(() => open = open == d ? null : d),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 48),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  '${clock(d.start)} → ${clock(d.end)}',
+                                  style: Minimal.heading,
+                                ),
+                              ),
+                              Icon(open == d ? Icons.expand_less : Icons.expand_more),
+                            ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (open == d)
-                    _details(context, d)
-                  else if ((returnLight(widget.route, d)?.late.inMinutes ?? 0) > 0)
-                    _ReturnLight(widget.route, d),
-                ],
+                    if (open == d)
+                      _details(context, d)
+                    else if ((returnLight(widget.route, d)?.late.inMinutes ?? 0) > 0)
+                      _ReturnLight(widget.route, d),
+                  ],
               ],
             ),
           ),
@@ -1366,10 +1767,10 @@ class _Places extends StatelessWidget {
                 p.place == PlaceKind.start
                     ? context.words('Start', 'Partenza')
                     : p.place == PlaceKind.highPoint
-                    ? context.words('High point', 'Punto più alto')
+                    ? _highest(context, route)
                     : route.shape == 'one way'
                     ? context.words('Finish', 'Arrivo')
-                    : context.words('Return', 'Rientro'),
+                    : context.words('Return', 'Ritorno'),
                 style: Minimal.label,
               ),
               Text(
@@ -1458,7 +1859,7 @@ class _Probability extends CustomPainter {
       }
       final x = distance == 0 ? 0.5 : (sample.distanceM - samples.first.distanceM) / distance;
       final at = Offset(4 + (size.width - 8) * x, 4 + (size.height - 8) * (1 - pct / 100));
-      if (last != null) {
+      if (last != null && at.dx > last.dx) {
         canvas.drawPath(
           Path()
             ..moveTo(last.dx, last.dy)
@@ -1567,25 +1968,8 @@ class _Now extends StatelessWidget {
               ),
               style: Minimal.note(context),
             ),
-          Disclosure(
-            title: context.words('All points', 'Tutti i punti'),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final p in current.samples)
-                  Text(
-                    [
-                      '${clock(p.arrival)} · ${km(p.distanceM, italian: it)}',
-                      percent(p),
-                      if (p.precipitationMm case final mm?) '${_number(mm, it, 1)} mm/h',
-                      if (p.storm) context.words('Storm risk', 'Rischio temporali'),
-                    ].join(' · '),
-                    style: Minimal.note(context),
-                  ),
-                _CreditLinks(sources: [current.data]),
-              ],
-            ),
-          ),
+          _Samples(points),
+          _CreditLinks(sources: [current.data]),
         ],
       ),
     );

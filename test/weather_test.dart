@@ -169,9 +169,9 @@ void main() {
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       final scope = await radarBar(tester, frames: 24);
       expect(find.byType(Slider), findsOneWidget);
-      await tester.ensureVisible(find.text('Legend ›'));
+      await tester.ensureVisible(find.byTooltip('Intensity and sources'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Legend ›'));
+      await tester.tap(find.byTooltip('Intensity and sources'));
       await tester.pumpAndSettle();
       expect(find.text(' mm/h'), findsOneWidget);
       Navigator.of(tester.element(find.text(' mm/h'))).pop();
@@ -230,7 +230,7 @@ void main() {
     await tester.tap(find.widgetWithIcon(IconButton, Icons.pause));
     await tester.pump();
 
-    await tester.tap(find.text('Legend ›'));
+    await tester.tap(find.byTooltip('Intensity and sources'));
     await tester.pumpAndSettle();
     expect(find.text(' mm/h'), findsOneWidget);
     expect(find.textContaining('${answer.data.attribution} ('), findsOneWidget);
