@@ -679,6 +679,11 @@ void main() {
     await weatherPage(tester, days: 200);
     await pickWeatherDay(tester, RouteDaysAnswer.fromJson(daysFixture()).days.last);
     await openDepartures(tester);
+    final points = find.text('Point forecasts');
+    await tester.ensureVisible(points);
+    await tester.pumpAndSettle();
+    await tester.tap(points);
+    await tester.pumpAndSettle();
     expect(
       find.descendant(of: find.byType(BottomSheet), matching: find.text('High point')),
       findsOneWidget,
@@ -726,9 +731,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Retry'), findsOneWidget);
     expect(find.byType(Slider), findsOneWidget);
-    await tester.ensureVisible(find.text('Legend ›'));
+    await tester.ensureVisible(find.byTooltip('Intensity and sources'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Legend ›'));
+    await tester.tap(find.byTooltip('Intensity and sources'));
     await tester.pumpAndSettle();
     radar.hide();
   });

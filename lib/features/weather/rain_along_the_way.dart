@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/aret_api.dart';
 import '../../app/api_errors.dart';
+import '../../app/glass.dart';
 import '../../app/language.dart';
 import '../../app/minimal.dart';
 import '../../app/providers.dart';
@@ -84,7 +85,7 @@ String _level(AlertLevel level, bool italian) => switch (level) {
   AlertLevelKnown(value: AlertLevelValue.yellow) => italian ? 'gialla' : 'yellow',
   AlertLevelKnown(value: AlertLevelValue.orange) => italian ? 'arancione' : 'orange',
   AlertLevelKnown(value: AlertLevelValue.red) => italian ? 'rossa' : 'red',
-  AlertLevelUnknown(:final rawValue) => rawValue,
+  AlertLevelUnknown() => italian ? 'non disponibile' : 'unavailable',
 };
 
 /// The hazards an alert names, each with its level.
@@ -511,7 +512,7 @@ class _Alert extends StatelessWidget {
         Theme.of(context).colorScheme.surface,
       ),
     };
-    final url = Uri.tryParse(bulletin?.url ?? '');
+
     final full = bulletin != null;
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -530,37 +531,23 @@ class _Alert extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  [
-                    head,
-                    ..._hazards(alert, it).map(
-                      (e) => full && e.$2 != alert.level ? '${e.$1} (${_level(e.$2, it)})' : e.$1,
-                    ),
-                  ].join(' · '),
+                  [head, if (!full) ..._hazards(alert, it).map((e) => e.$1)].join(' · '),
                   style: Minimal.label.copyWith(color: color, fontSize: full ? 16 : 11),
                 ),
               ),
             ],
           ),
+          if (full)
+            for (final (hazard, severity) in _hazards(alert, it))
+              Text(
+                '${hazard[0].toUpperCase()}${hazard.substring(1)} · ${_level(severity, it)}',
+                style: Minimal.label.copyWith(color: color),
+              ),
           Text(
             [alert.zone, _alertDay(alert, it), ?_alertAway(alert, it)].join(' · '),
             style: Minimal.note(context, full ? 13 : 10).copyWith(color: color),
           ),
-          if (full)
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                Text('Protezione Civile', style: Minimal.note(context).copyWith(color: color)),
-                if (url != null && url.scheme == 'https')
-                  TextButton(
-                    onPressed: () => launchUrl(url, webOnlyWindowName: '_blank'),
-                    child: Text(
-                      context.words('Bulletin ›', 'Bollettino ›'),
-                      style: Minimal.label.copyWith(color: color),
-                    ),
-                  ),
-              ],
-            ),
+          if (full) Text('Protezione Civile', style: Minimal.note(context).copyWith(color: color)),
         ],
       ),
     );
@@ -605,31 +592,26 @@ class _WeatherPage extends StatelessWidget {
     return MinimalPage(
       top: 0,
       children: [
-        Semantics(
-          button: true,
-          child: InkWell(
-            onTap: () => Navigator.pop(context),
-            child: Container(
-              alignment: Alignment.centerLeft,
-              constraints: const BoxConstraints(minHeight: 48),
-              child: Row(
+        Row(
+          children: [
+            Glass(control: true, child: BackButton(onPressed: () => Navigator.pop(context))),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.arrow_back, color: Theme.of(context).colorScheme.primary),
-                  const SizedBox(width: 10),
-                  Flexible(child: Text(context.words('Hike', 'Escursione'), style: Minimal.label)),
+                  Text(
+                    context.words('Weather on route', 'Meteo sul percorso'),
+                    style: Minimal.title.copyWith(fontSize: 21),
+                  ),
+                  Text(
+                    '${km(route.lengthM, italian: it)} · ${hoursMinutes(route.durationMin)} · $shape',
+                    style: Minimal.note(context, 13),
+                  ),
                 ],
               ),
             ),
-          ),
-        ),
-
-        Text(
-          context.words('Weather on route', 'Meteo sul percorso'),
-          style: Minimal.title.copyWith(fontSize: 26, letterSpacing: -1),
-        ),
-        Text(
-          '${km(route.lengthM, italian: it)} · ${hoursMinutes(route.durationMin)} · $shape',
-          style: Minimal.note(context, 14),
+          ],
         ),
         const SizedBox(height: 6),
         if (planning)
