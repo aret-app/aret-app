@@ -109,16 +109,115 @@ void main() {
     expect(result.rain, isTrue);
   });
 
+  // Check real departures and their returns, independently of the ranking.
+  void expectComplete(Comparison result, RouteDay day, int first) {
+    expect(result.outlook, Outlook.compared);
+    expect(result.indicative, isNull);
+    final window = result.best!;
+    expect(window.scenarios, hasLength(3));
+    for (final (i, scenario) in window.scenarios.indexed) {
+      final d = scenario.departure;
+      expect(d, same(day.departures[first + i]));
+      expect(d.start.difference(window.start), Duration(minutes: 30 * i));
+      expect(d.end.difference(d.start), Duration(minutes: route.durationMin));
+      expect(d.covered, isTrue);
+      expect(d.status, ForecastStatus.ok);
+      expect(d.maxProbabilityPct, isNotNull);
+      expect(
+        d.places.map((p) => p.place),
+        containsAll([PlaceKind.start, PlaceKind.highPoint, PlaceKind.end]),
+      );
+      expect(d.places.every((p) => p.probabilityPct != null), isTrue);
+      expect(d.places.singleWhere((p) => p.place == PlaceKind.end).arrival, d.end);
+      expect(scenario.gaps, isEmpty);
+      expect(scenario.blocked, isFalse);
+      expect(scenario.lightLeft!, greaterThan(Duration.zero));
+    }
+  }
+
+  for (final (key, index, gap) in [
+    ('unavailable', 2, Gap.missing),
+    ('covered', 2, Gap.missing),
+    ('missing', 2, Gap.missing),
+    ('high point', 0, Gap.summit),
+    ('return', 0, Gap.finish),
+    ('overnight', 0, Gap.overnight),
+  ]) {
+    void damage(Map<String, Object?> d) {
+      final points = d['places'] as List;
+      switch (key) {
+        case 'unavailable':
+          d['status'] = 'unavailable';
+        case 'covered':
+          d['covered'] = false;
+        case 'missing':
+          d['max_probability_pct'] = null;
+        case 'high point':
+          points.removeAt(1);
+        case 'return':
+          (points.last as Map)['probability_pct'] = null;
+        case 'overnight':
+          d['end'] = DateTime.parse(d['end'] as String)
+              .add(const Duration(days: 1))
+              .toIso8601String();
+      }
+    }
+
+    test('$key excludes all overlapping windows but leaves independent starts', () {
+      final data = tomorrow((starts, _, _) => damage(starts[index]));
+      final result = compare(data);
+      final bad = result.assessments[index];
+      expect(bad.gaps, contains(gap));
+      final affected = result.windows.where((w) => w.scenarios.contains(bad));
+      expect(affected, hasLength(index + 1));
+      expect(affected.every((w) => !w.eligible), isTrue);
+      expectComplete(result, data.$2, index + 1);
+    });
+
+    test('no proposal when every trio has a $key gap', () {
+      final result = compare(
+        tomorrow((starts, _, _) {
+          for (var i = 2; i < starts.length; i += 3) {
+            damage(starts[i]);
+          }
+        }),
+      );
+      expect(result.windows, isNotEmpty);
+      expect(result.windows.every((w) => w.scenarios.any((a) => a.gaps.contains(gap))), isTrue);
+      expect(result.outlook, Outlook.incomplete);
+      expect(result.displayed, isNull);
+    });
+  }
+
+  test('a missing departure cannot be bridged or counted as a second window', () {
+    final data = tomorrow((starts, _, _) => starts.removeAt(3));
+    final result = compare(data);
+    expectComplete(result, data.$2, 0);
+    expect(
+      result.windows.every(
+        (w) => w.scenarios.last.departure.start.difference(w.start) == const Duration(hours: 1),
+      ),
+      isTrue,
+    );
+    final single = compare(
+      tomorrow((starts, _, _) {
+        starts.length = 6;
+        starts.removeAt(3);
+      }),
+    );
+    expect(single.windows, hasLength(1));
+    expect(single.gaps, containsAll([Gap.timing, Gap.margin]));
+    expect(single.displayed, isNull);
+  });
+
   for (final key in [
     'storm',
     'alerts',
     'stale',
     'unavailable',
-    'covered',
-    'missing',
+    'timestamp',
     'alerts_checked',
     'demo',
-    'gap',
   ]) {
     test('never a reassuring result: $key', () {
       final result = compare(
@@ -135,17 +234,13 @@ void main() {
             case 'stale':
               answer['stale'] = true;
             case 'unavailable':
-              d[2]['status'] = 'unavailable';
-            case 'covered':
-              d[2]['covered'] = false;
-            case 'missing':
-              d[2]['max_probability_pct'] = null;
+              answer['status'] = 'unavailable';
+            case 'timestamp':
+              answer['fetched_at'] = null;
             case 'alerts_checked':
               day['alerts_checked'] = false;
             case 'demo':
               answer['data'] = fixture('route_days_answer')['data'];
-            case 'gap':
-              d.removeAt(3);
           }
         }),
       );
@@ -154,6 +249,7 @@ void main() {
         'storm' || 'alerts' => Outlook.adverse,
         _ => Outlook.incomplete,
       }, reason: key);
+      if (key != 'alerts_checked') expect(result.indicative, isNull);
       if (key == 'alerts') expect(result.alerts.single.zone, 'Test');
     });
   }
@@ -178,17 +274,12 @@ void main() {
     expect(result.outlook, Outlook.adverse);
   });
 
-  for (final gap in ['high point', 'return', 'horizon', 'age', 'overnight']) {
+  for (final gap in ['horizon', 'age']) {
     test('no window with a gap in $gap coverage', () {
       final result = compare(
         tomorrow((starts, _, answer) {
           final d = starts.first;
-          final points = d['places'] as List;
           switch (gap) {
-            case 'high point':
-              points.removeAt(1);
-            case 'return':
-              (points.last as Map)['probability_pct'] = null;
             case 'horizon':
               answer['forecast_until'] = d['end'];
             case 'age':
@@ -196,15 +287,11 @@ void main() {
                   .subtract(const Duration(hours: 4))
                   .toUtc()
                   .toIso8601String();
-            case 'overnight':
-              d['end'] = DateTime.parse(d['end'] as String)
-                  .add(const Duration(days: 1))
-                  .toIso8601String();
           }
         }),
       );
       expect(result.outlook, Outlook.incomplete);
-      expect(result.best, isNull);
+      expect(result.displayed, isNull);
     });
   }
 
